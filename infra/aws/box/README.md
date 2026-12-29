@@ -37,12 +37,25 @@ Lightsail cannot resize an instance or rerun its launch script in place.
 Deleting the stack keeps the instance and its billing; delete the instance
 itself to stop paying.
 
-## Use
+## Connect
 
-Connect with the browser SSH client in the Lightsail console. Run `docker`
-with `sudo`. No other inbound
-access is open. `/var/lib/box-setup.done` appears when setup has finished, and
+```bash
+box/ssh.sh            # interactive shell
+box/ssh.sh uptime     # one command; stdin and the exit code pass through
+```
+
+The script needs the AWS CLI, `curl`, `node`, and `ssh`, with credentials that
+may call `lightsail:GetInstanceAccessDetails`, `OpenInstancePublicPorts`, and
+`CloseInstancePublicPorts`. It opens port 22 to your public address, connects
+with a short-lived certificate, and closes the port before your session starts.
+Set `BOX_SSH_CIDR` (no wider than /24) if your outbound address varies. If the
+script is killed while connecting, `box/ssh.sh --reset` restores the firewall.
+
+The browser SSH client in the Lightsail console also works. Run `docker` with
+`sudo`. `/var/lib/box-setup.done` appears when setup has finished, and
 `/var/log/box-setup.log` has its output.
+
+## Run containers
 
 Each tenant has a private directory and its own Docker network: `laurelin`,
 `coordinator`, and `sandbox`. Put its Compose file in `/srv/<tenant>` and join
