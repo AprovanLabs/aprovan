@@ -1,3 +1,4 @@
+import type { NetworkPolicy } from "./mount/network-policy.js";
 import type { VirtualProject } from "./vfs/types.js";
 
 /**
@@ -85,6 +86,8 @@ export interface MountOptions {
   call?: ServiceCall;
   /** CSP sandbox attributes for iframe mode */
   sandbox?: string[];
+  /** Overrides the compiler's `network` policy for this widget. */
+  network?: NetworkPolicy;
   /** Initial props/inputs to pass to widget */
   inputs?: Record<string, unknown>;
   /** Label for the widget's source, attached to telemetry events. */
@@ -206,6 +209,11 @@ export interface CompilerOptions {
   image?: string;
   /** Answers service calls from every widget this compiler mounts. */
   call?: ServiceCall;
+  /**
+   * Origins sandboxed widgets may reach. Defaults to `[]` (none), or to `"*"`
+   * when `proxyUrl` is set, matching earlier releases.
+   */
+  network?: NetworkPolicy;
   /** Alternatively, answer calls by POSTing to `<proxyUrl>/<namespace>/<operation>`. */
   proxyUrl?: string;
   /**

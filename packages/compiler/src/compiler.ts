@@ -5,6 +5,7 @@ import { getImageRegistry } from "./images/registry.js";
 import { createHttpProxy } from "./mount/bridge.js";
 import { mountEmbedded } from "./mount/embedded.js";
 import { mountIframe } from "./mount/iframe.js";
+import type { NetworkPolicy } from "./mount/network-policy.js";
 import { callAsProxy, limitToServices } from "./mount/service-call.js";
 import {
   setCdnBaseUrl as setTransformCdnBaseUrl,
@@ -233,6 +234,7 @@ export async function createCompiler(
     registry,
     imageSpec ?? defaultImage!.name,
     defaultImage,
+    options.network ?? (proxyUrl === undefined ? [] : "*"),
     options.telemetry,
   );
 }
@@ -246,6 +248,7 @@ class PatchworkCompiler implements Compiler {
   private registry: ReturnType<typeof getImageRegistry>;
   private imageSpec: string;
   private defaultImage?: LoadedImage;
+  private network: NetworkPolicy;
   private telemetry?: WidgetTelemetryHook;
   /** The exact handle behind each live mount, replaced on reload. */
   private live = new WeakMap<MountedWidget, { inner: MountedWidget; options: MountOptions }>();
@@ -255,7 +258,8 @@ class PatchworkCompiler implements Compiler {
     defaultCall: ServiceCall | undefined,
     registry: ReturnType<typeof getImageRegistry>,
     imageSpec: string,
-    defaultImage?: LoadedImage,
+    defaultImage: LoadedImage | undefined,
+    network: NetworkPolicy,
     telemetry?: WidgetTelemetryHook,
   ) {
     this.fallback = fallback;
@@ -263,6 +267,7 @@ class PatchworkCompiler implements Compiler {
     this.registry = registry;
     this.imageSpec = imageSpec;
     this.defaultImage = defaultImage;
+    this.network = network;
     this.telemetry = telemetry;
   }
 
@@ -505,7 +510,7 @@ class PatchworkCompiler implements Compiler {
     const image = this.imageFor(widget.manifest.image);
     const proxy = this.proxyFor(widget, options.call);
     return (options.mode ?? "iframe") === "iframe"
-      ? mountIframe(widget, options, image, proxy, this.telemetry)
+      ? mountIframe(widget, { ...options, network: options.network ?? this.network }, image, proxy, this.telemetry)
       : mountEmbedded(widget, options, image, proxy);
   }
 

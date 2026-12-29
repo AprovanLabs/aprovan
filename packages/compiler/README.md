@@ -39,6 +39,8 @@ In the browser, esbuild loads its WebAssembly from unpkg. Serve it yourself with
 
 `compiler.mount(widget, { target, inputs?, call? })` creates an iframe with `sandbox="allow-scripts"`. The default export renders as a React component and receives `inputs` as props. A module may export `mount(root, inputs)` instead. The iframe grows to fit its content.
 
+`mount` resolves once the first render is committed. It rejects and removes the iframe if the module fails to load, exports no component, or throws during the first render or its layout effects. Later errors reach `telemetry`.
+
 Pass `sandbox: ["allow-scripts", "allow-forms"]` if the widget submits `<form>` elements. `mode: "embedded"` renders into the host page and is only for trusted code.
 
 To change `inputs`, mount again or reload with new source.
@@ -59,15 +61,29 @@ Inside the widget, `tools.<namespace>.<operation>(args)` reaches the host as `ca
 - `guestScript` on `mount` runs trusted source inside the iframe before the widget, for example to wrap part of `window.tools`.
 - `proxyUrl` answers calls with `POST <proxyUrl>/<namespace>/<operation>` and body `{ args }` when you have no `call`. The server there is responsible for refusing calls.
 
+### Network
+
+The sandbox blocks network access by default. It still loads scripts from the CDN and from the image's own module URLs, and still shows `data:` and `blob:` media. List the origins a widget may reach:
+
+```ts
+await createCompiler({ network: ["https://api.example.com"] });
+await compiler.mount(widget, { target, network: [] }); // per widget
+```
+
+`network: "*"` turns the policy off. The shadcn image loads Tailwind separately, so add `https://cdn.tailwindcss.com` when you use it.
+
 ### Limits
 
-The sandbox is a `srcdoc` iframe with an opaque origin. It has no content security policy, so a widget can make network requests. Do not pass secrets through `inputs` or call results.
+The sandbox is a `srcdoc` iframe with an opaque origin. Its policy is a Content-Security-Policy. That doesn't cover every channel: a widget can still navigate its own frame, use WebRTC, or put data in a script request to the CDN. Don't pass secrets through `inputs` or call results.
 
 ## Migrating to 0.3
 
 `createCompiler`, `compile`, `mount`, `unmount`, `reload`, project helpers, and `proxyUrl` work as before. Code written for the older `patchwork-compiler` package or for 0.2 of this one usually only needs the new package name and version.
 
 Behavior changes:
+
+- A React error on the first render, or a missing default component, now rejects an iframe mount.
+- Compilers created without `proxyUrl` block network access in the sandbox. Compilers that set `proxyUrl`, and direct `mountIframe` callers, keep open access unless they pass `network`.
 
 - Omitting `mode` now mounts in the sandbox. Pass `mode: "embedded"` for the old behavior.
 - Each mount uses its own compiler's handler. Before, every iframe on a page used the first one.

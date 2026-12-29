@@ -4,7 +4,7 @@
  *
  * @example
  * ```typescript
- *  * const compiler = await createCompiler({
+ * const compiler = await createCompiler({
  *   call: (namespace, operation, args) => services(namespace, operation, args),
  * });
  * const widget = await compiler.compile(source, { services: ['store'] });

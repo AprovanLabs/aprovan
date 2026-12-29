@@ -4,7 +4,8 @@
  * For untrusted widgets that need isolation.
  */
 
-import { generateImportMap } from "../transforms/cdn.js";
+import { generateImportMap, getCdnBaseUrl } from "../transforms/cdn.js";
+import { buildNetworkPolicy } from "./network-policy.js";
 import { ParentBridge, generateIframeBridgeScript, inlineJson } from "./bridge.js";
 import { generateIframeMountHelpers } from "./mount-default-export.js";
 import type {
@@ -59,6 +60,7 @@ function generateIframeContent(
   baseUrl: string,
   darkMode: boolean,
   guestScript: string | undefined,
+  policy: string | null,
 ): string {
   const bridgeScript = generateIframeBridgeScript(services, { guestScript });
 
@@ -79,11 +81,11 @@ function generateIframeContent(
 
   const mountScript = `
     // Run image setup inside the iframe (styling/runtime)
-    const imageModuleUrl = ${JSON.stringify(imageModuleUrl)};
+    const imageModuleUrl = ${inlineJson(imageModuleUrl)};
 
     // Preload framework modules declared by the image (if any)
-    const preloadUrls = ${JSON.stringify(preloadUrls)};
-    const globalNames = ${JSON.stringify(globalNames)};
+    const preloadUrls = ${inlineJson(preloadUrls)};
+    const globalNames = ${inlineJson(globalNames)};
     for (let i = 0; i < preloadUrls.length; i++) {
       const url = preloadUrls[i];
       const name = globalNames[i];
@@ -113,7 +115,7 @@ function generateIframeContent(
     }
 
     function getGlobalsFromConfig() {
-      const names = ${JSON.stringify(globalNames)};
+      const names = ${inlineJson(globalNames)};
       return names.map((n) => window[n]).filter(Boolean);
     }
 
@@ -156,7 +158,7 @@ function generateIframeContent(
         window.parent.postMessage({ type: 'widget-mounted' }, '*');
       } catch (e) {
         console.error('[patchwork-iframe] Failed to mount widget:', e);
-        window.parent.postMessage({ type: 'widget-error', error: e.message }, '*');
+        window.parent.postMessage({ type: 'widget-error', error: (e && e.message) || String(e) }, '*');
       } finally {
         URL.revokeObjectURL(url);
       }
@@ -181,17 +183,17 @@ function generateIframeContent(
 
   return `<!DOCTYPE html>
 <html>
-<head>
+<head>${policy ? `\n  <meta http-equiv="Content-Security-Policy" content="${policy.replace(/&/g, "&amp;").replace(/"/g, "&quot;")}">` : ""}
   <base href="${baseUrl}">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body { font-family: system-ui, -apple-system, sans-serif; }
-    ${css}
+    ${policy ? css.replace(/<\/(style)/gi, "<\\/$1") : css}
   </style>
   <script type="importmap">
-    ${JSON.stringify({ imports: importMap }, null, 2)}
+    ${inlineJson({ imports: importMap })}
   </script>
 </head>
 <body>
@@ -225,6 +227,14 @@ export async function mountIframe(
   telemetry?: WidgetTelemetryHook,
 ): Promise<MountedWidget> {
   const { target, sandbox = DEFAULT_SANDBOX, inputs = {} } = options;
+  const policy =
+    options.network === undefined
+      ? null
+      : buildNetworkPolicy(
+          options.network,
+          [getCdnBaseUrl(), image?.moduleUrl ?? "", ...(image?.config?.framework?.preload ?? [])],
+          document.baseURI,
+        );
   const mountId = generateMountId();
 
   // Create iframe
@@ -252,7 +262,7 @@ export async function mountIframe(
   const darkMode =
     typeof document !== "undefined" &&
     document.documentElement.classList.contains("dark");
-  const content = generateIframeContent(image, inputs, services, baseUrl, darkMode, options.guestScript);
+  const content = generateIframeContent(image, inputs, services, baseUrl, darkMode, options.guestScript, policy);
   iframe.srcdoc = content;
 
   // Append to target

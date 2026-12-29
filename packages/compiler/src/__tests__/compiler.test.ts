@@ -172,3 +172,32 @@ it("loads images from cdnBaseUrl and widget imports from widgetCdnBaseUrl", asyn
   expect(w.code).toContain("https://esm.sh/clsx");
   expect(w.manifest.image).toBe("@x/image");
 });
+
+describe("network policy", () => {
+  const csp = (m: MountedWidget) =>
+    new JSDOM(m.iframe!.srcdoc.split("<body>")[0]).window.document.head.firstElementChild!.getAttribute("content");
+
+  it("denies by default and keeps the runtime CDN for scripts", async () => {
+    const policy = csp(await mount(await createCompiler(), []));
+    expect(policy).toContain("default-src 'none'");
+    expect(policy).toContain("script-src 'unsafe-inline' blob: data: https://esm.sh;");
+    expect(policy).toContain("connect-src 'none'");
+  });
+
+  it("allows listed origins, per compiler or per mount", async () => {
+    const c = await createCompiler({ network: ["https://api.test/v1"] });
+    expect(csp(await mount(c, []))).toContain("connect-src https://api.test;");
+    expect(csp(await mount(c, [], { network: [] }))).toContain("connect-src 'none'");
+    expect(csp(await mount(c, [], { network: "*" }))).toBeNull();
+  });
+
+  it("rejects malformed origins", async () => {
+    await expect(mount(await createCompiler(), [], { network: ["https://*.test"] })).rejects.toThrow(/Invalid network origin/);
+    await expect(mount(await createCompiler(), [], { network: ["api.test"] })).rejects.toThrow(/Invalid network origin/);
+  });
+
+  it("stays off for proxyUrl unless requested", async () => {
+    expect(csp(await mount(await createCompiler({ proxyUrl: "https://api.test" }), []))).toBeNull();
+    expect(csp(await mount(await createCompiler({ proxyUrl: "https://api.test", network: [] }), []))).toContain("connect-src 'none'");
+  });
+});

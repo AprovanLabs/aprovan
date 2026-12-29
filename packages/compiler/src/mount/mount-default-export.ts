@@ -205,6 +205,58 @@ export function generateIframeMountHelpers(): string {
       return null;
     }
 
+    function pickReact(globals, name) {
+      for (const obj of globals) {
+        if (obj && typeof obj[name] === 'function') return obj[name];
+        if (obj && obj.default && typeof obj.default[name] === 'function') return obj.default[name];
+      }
+      return null;
+    }
+
+    function isExoticComponent(value) {
+      // memo, forwardRef and lazy return objects tagged with $$typeof.
+      return value !== null && typeof value === 'object' && typeof value.$$typeof === 'symbol';
+    }
+
+    function errorText(e) {
+      return (e && e.message) ? e.message : String(e);
+    }
+
+    // Commits asynchronously. Wait for the first commit and reject if it failed.
+    function renderFirst(reactRoot, createElement, Base, element) {
+      return new Promise((resolve, reject) => {
+        let settled = false;
+        let failure = null;
+        const fail = (error) => { if (!failure) failure = { error }; };
+        const settle = () => {
+          if (settled) return;
+          // Errors thrown by layout effects are delivered later in this same task.
+          setTimeout(() => {
+            if (settled) return;
+            settled = true;
+            if (failure) reject(new Error(errorText(failure.error)));
+            else resolve();
+          }, 0);
+        };
+        class Guard extends Base {
+          constructor(props) { super(props); this.state = { failed: false }; }
+          static getDerivedStateFromError(error) { if (!settled) fail(error); return { failed: true }; }
+          componentDidCatch(error) {
+            if (settled) setTimeout(() => { throw error; }, 0);
+            else { fail(error); settle(); }
+          }
+          componentDidMount() { settle(); }
+          render() { return this.state.failed ? null : this.props.children; }
+        }
+        try {
+          reactRoot.render(createElement(Guard, null, element));
+        } catch (e) {
+          settled = true;
+          reject(e);
+        }
+      });
+    }
+
     async function mountDefaultExport(mod, root, inputs, globals) {
       if (typeof mod?.mount === 'function') {
         const cleanup = await mod.mount(root, inputs);
@@ -219,9 +271,8 @@ export function generateIframeMountHelpers(): string {
       }
 
       const Component = mod?.default;
-      if (typeof Component !== 'function') {
-        root.textContent = 'Widget did not export a default component.';
-        return;
+      if (typeof Component !== 'function' && !isExoticComponent(Component)) {
+        throw new Error('Widget did not export a default component.');
       }
 
       if (isAsyncFunction(Component)) {
@@ -238,8 +289,11 @@ export function generateIframeMountHelpers(): string {
       const renderer = pickRenderer(globals);
 
       if (createElement && renderer?.kind === 'root') {
-        const r = renderer.createRoot(root);
-        r.render(createElement(Component, inputs));
+        const Base = pickReact(globals, 'Component');
+        const r = renderer.createRoot(root, Base ? { onCaughtError: () => {} } : undefined);
+        const element = createElement(Component, inputs);
+        if (Base && r) await renderFirst(r, createElement, Base, element);
+        else r.render(element);
         if (typeof r.unmount === 'function') window.__PATCHWORK_CLEANUP__ = () => r.unmount();
         return;
       }
