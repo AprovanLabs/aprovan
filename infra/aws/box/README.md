@@ -37,12 +37,53 @@ Lightsail cannot resize an instance or rerun its launch script in place.
 Deleting the stack keeps the instance and its billing; delete the instance
 itself to stop paying.
 
-## Use
+## Connect
 
-Connect with the browser SSH client in the Lightsail console. Run `docker`
-with `sudo`. No other inbound
-access is open. `/var/lib/box-setup.done` appears when setup has finished, and
+```bash
+box/ssh.sh            # interactive shell
+box/ssh.sh uptime     # one command; stdin and the exit code pass through
+```
+
+The script needs the AWS CLI, `curl`, `node`, and `ssh`, with credentials that
+may call `lightsail:GetInstanceAccessDetails`, `OpenInstancePublicPorts`, and
+`CloseInstancePublicPorts`. It opens port 22 to your public address, connects
+with a short-lived certificate, and closes the port before your session starts.
+Set `BOX_SSH_CIDR` (no wider than /24) if your outbound address varies. If the
+script is killed while connecting, `box/ssh.sh --reset` restores the firewall.
+
+The browser SSH client in the Lightsail console also works. Run `docker` with
+`sudo`. `/var/lib/box-setup.done` appears when setup has finished, and
 `/var/log/box-setup.log` has its output.
+
+## Laurelin
+
+```bash
+box/laurelin.sh start [MINUTES]   # online for 60 minutes by default, 480 at most
+box/laurelin.sh status
+box/laurelin.sh stop
+box/laurelin.sh install [EXPERIMENTS_DIR]   # build or update, and enroll once
+box/laurelin.sh remove
+```
+
+In the Laurelin console, open the node `prd-use2-box` and its **Box terminal**
+tab. The node connects outward, so no port opens. The simulated desktop and
+emulator beside it come from Laurelin and do nothing.
+
+The node runs only on request. An online node polls hosted Laurelin every 1.5
+seconds, which measured on another node costs roughly $4 a month in Lambda and
+DynamoDB usage. It also uses about 150–300 MB of memory.
+
+Laurelin has no shell of its own, so the terminal is a web terminal in a
+headless browser inside the node's container. That container sits on the
+`laurelin` network with no access to the host, Docker, or other tenants. Files
+in `/work` persist. Anyone who can control this node's screens in Laurelin can
+use the terminal.
+
+`install` needs Docker and a checkout of `AprovanLabs/experiments` with
+dependencies installed, plus AWS access to Laurelin's store to create a
+one-time enrollment key. Only the node's own token is kept on the box.
+
+## Run containers
 
 Each tenant has a private directory and its own Docker network: `laurelin`,
 `coordinator`, and `sandbox`. Put its Compose file in `/srv/<tenant>` and join
