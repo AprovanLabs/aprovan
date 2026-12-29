@@ -1,11 +1,10 @@
 import { AlertCircle, Loader2 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type {
   Checker,
   Compiler,
   Manifest,
   MountedWidget,
-  PluginRegistry,
 } from '@aprovan/patchwork';
 
 export interface WidgetPreviewProps {
@@ -22,8 +21,8 @@ export interface WidgetPreviewProps {
    * sitting in the preview body.
    */
   onError?: (error: string) => void;
-  /** Host plugins (telemetry override, notification payload, …). */
-  plugins?: PluginRegistry;
+  /** Script run inside the sandbox before the widget (see MountOptions). */
+  guestScript?: string;
   /** Injected typechecker — runs on the compile that precedes preview. */
   checker?: Checker;
 }
@@ -45,7 +44,7 @@ export function WidgetPreview({
   enabled = true,
   sourcePath,
   onError,
-  plugins: pluginsProp,
+  guestScript,
   checker,
 }: WidgetPreviewProps) {
   const [loading, setLoading] = useState(false);
@@ -56,8 +55,6 @@ export function WidgetPreview({
   // compile-and-mount effect on every parent render.
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
-
-  const plugins = useMemo(() => pluginsProp, [pluginsProp]);
 
   useEffect(() => {
     if (!enabled || !compiler || !containerRef.current) return;
@@ -101,7 +98,7 @@ export function WidgetPreview({
           mode: 'iframe',
           sandbox: ['allow-scripts', 'allow-same-origin'],
           ...(sourcePath ? { sourcePath } : {}),
-          ...(plugins ? { plugins } : {}),
+          ...(guestScript ? { guestScript } : {}),
         });
 
         if (cancelled) {
@@ -137,7 +134,7 @@ export function WidgetPreview({
         mountedRef.current = null;
       }
     };
-  }, [code, compiler, enabled, services, sourcePath, plugins, checker]);
+  }, [code, compiler, enabled, services, sourcePath, guestScript, checker]);
 
   return (
     <>

@@ -21,8 +21,6 @@
  * single allow-list entry, which is what an allow-list *editor* needs.
  */
 
-import { NATIVE_APP_NAMESPACES } from "@aprovan/patchwork/namespace-core";
-
 // ---------------------------------------------------------------------------
 // Transport
 // ---------------------------------------------------------------------------
@@ -809,7 +807,11 @@ export function normalizeChannels(raw: unknown): AppChannel[] {
 // Capabilities — "three ways data is reached"
 // ---------------------------------------------------------------------------
 
-export { NATIVE_APP_NAMESPACES };
+/**
+ * Mirrors the gateway's list in `server/workspace/src/apps/native-namespaces.ts`,
+ * which owns it. `native-namespaces.test.ts` there keeps the two equal.
+ */
+export const NATIVE_APP_NAMESPACES = ["vfs", "keyvalue", "events", "notifications", "telemetry", "agents"] as const;
 
 const NATIVE_LABELS: Record<string, { label: string; detail: string }> = {
   vfs: {

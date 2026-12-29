@@ -30,7 +30,7 @@
 import {
   NATIVE_APP_NAMESPACES,
   type NativeAppNamespace,
-} from "@aprovan/patchwork/namespace-core";
+} from "./native-namespaces.js";
 import {
   evaluateDispatch,
   type DispatchDecision,
@@ -46,7 +46,7 @@ export type { AppRequirement };
 export { NATIVE_APP_NAMESPACES, type NativeAppNamespace };
 
 /** The auto-partitioned first-party namespaces an app session may call.
- *  Defined once in `@aprovan/patchwork/namespace-core`.
+ *  Defined once in `./native-namespaces.js`.
  *  `notifications` is scoped per (app, user) by construction: an app can
  *  only notify its own current user, and only embed choices whose calls it
  *  could make itself (see notifications/service.ts). `telemetry` is

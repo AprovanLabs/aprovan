@@ -1,32 +1,5 @@
-/**
- * Shared type-bundle helpers + on-demand provider mounts (editor-consolidation Stream 6).
- */
-
 import { describe, expect, it, vi } from "vitest";
-import { toPascalCase } from "../transforms/identifier-case.js";
-import {
-  emitProviderModuleIndex,
-  providerModuleName,
-  resolveOnDemandProviderMounts,
-} from "../transforms/provider-types-bundle.js";
-
-describe("toPascalCase", () => {
-  it("matches the registry/bundler derivation", () => {
-    expect(toPascalCase("github")).toBe("Github");
-    expect(toPascalCase("google/books")).toBe("GoogleBooks");
-    expect(toPascalCase("synthetic.new")).toBe("SyntheticNew");
-    expect(toPascalCase("HTTPSConnection")).toBe("HttpsConnection");
-  });
-});
-
-describe("emitProviderModuleIndex", () => {
-  it("emits factory + default client with shared PascalCase", () => {
-    const dts = emitProviderModuleIndex("google/books", "./types/index.js");
-    expect(dts).toContain('import type { GoogleBooksClient } from "./types/index.js"');
-    expect(dts).toContain("export declare function createGoogleBooksClient(");
-    expect(providerModuleName("google/books")).toBe("@utdk/google/books");
-  });
-});
+import { resolveOnDemandProviderMounts } from "../lazy-types";
 
 describe("resolveOnDemandProviderMounts", () => {
   it("fetches only referenced providers — not the full catalogue", async () => {

@@ -16,11 +16,12 @@ import {
   resolveEntry,
   type VirtualFile,
   type VirtualProject,
-  type WatchCallback,
 } from "@aprovan/patchwork";
 import type { WidgetVfs } from "@aprovan/editor";
 import { GATEWAY_BASE } from "./gateway";
 import { gatewayFetch } from "./gateway-fetch";
+
+type WatchCallback = (event: "create" | "update" | "delete", path: string) => void;
 
 const watchers = new Set<WatchCallback>();
 const normalize = (path: string) => path.replace(/^\/+|\/+$/g, "");

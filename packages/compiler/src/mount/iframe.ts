@@ -5,8 +5,7 @@
  */
 
 import { generateImportMap } from "../transforms/cdn.js";
-import { ParentBridge, generateIframeBridgeScript } from "./bridge.js";
-import { TELEMETRY_IFRAME_BIND } from "../plugins/telemetry-iframe-bind.js";
+import { ParentBridge, generateIframeBridgeScript, inlineJson } from "./bridge.js";
 import { generateIframeMountHelpers } from "./mount-default-export.js";
 import type {
   CompiledWidget,
@@ -22,15 +21,9 @@ let mountCounter = 0;
 // Shared bridge for all iframes
 let sharedBridge: ParentBridge | null = null;
 
-/**
- * Get or create the shared parent bridge
- */
-function getParentBridge(proxy: Proxy, telemetry?: WidgetTelemetryHook): ParentBridge {
-  if (!sharedBridge) {
-    sharedBridge = new ParentBridge(proxy, telemetry);
-  } else if (telemetry) {
-    sharedBridge.setTelemetry(telemetry);
-  }
+/** Get or create the shared parent bridge. Each mount binds its own proxy. */
+function getParentBridge(proxy: Proxy): ParentBridge {
+  sharedBridge ??= new ParentBridge(proxy);
   return sharedBridge;
 }
 
@@ -45,23 +38,14 @@ function generateMountId(): string {
  * Default sandbox attributes for iframes (production)
  *
  * By default, iframes are strictly sandboxed without same-origin access.
- * This is the safest option when widgets load all dependencies from external CDNs.
  */
 const DEFAULT_SANDBOX = ["allow-scripts"];
 
 /**
- * Development sandbox attributes - includes allow-same-origin
+ * Development sandbox attributes, which include allow-same-origin.
  *
- * allow-same-origin is required when:
- * - Fetching modules from the parent origin (e.g., /_local-packages/ in dev)
- * - Using import maps that reference parent-relative URLs
- * - Accessing the parent's CDN proxy
- *
- * Note: This does NOT allow the iframe to access parent's DOM or cookies,
- * but it does allow same-origin network requests.
- *
- * WARNING: Combining allow-scripts + allow-same-origin allows the iframe to
- * escape its sandbox. Only use in development or when hosting on a separate subdomain.
+ * WARNING: Combining allow-scripts and allow-same-origin lets the iframe
+ * escape its sandbox when the content shares the host's origin.
  */
 export const DEV_SANDBOX = ["allow-scripts", "allow-same-origin"];
 
@@ -74,15 +58,9 @@ function generateIframeContent(
   services: string[],
   baseUrl: string,
   darkMode: boolean,
-  mountOptions: Pick<MountOptions, "plugins" | "sourcePath">,
+  guestScript: string | undefined,
 ): string {
-  const pluginContext = { sourcePath: mountOptions.sourcePath };
-  const bridgeScript = generateIframeBridgeScript(services, {
-    staticOverrides: mountOptions.plugins?.staticOverrides(pluginContext),
-    telemetryBind: mountOptions.plugins?.hasTelemetryOverride()
-      ? TELEMETRY_IFRAME_BIND
-      : undefined,
-  });
+  const bridgeScript = generateIframeBridgeScript(services, { guestScript });
 
   // Generate import map from image dependencies and manifest packages
   const packages = {
@@ -226,7 +204,7 @@ function generateIframeContent(
 
   <!-- Widget Inputs -->
   <script>
-    window.__PATCHWORK_INPUTS__ = ${JSON.stringify(inputs)};
+    window.__PATCHWORK_INPUTS__ = ${inlineJson(inputs)};
   </script>
 
   <script type="module">
@@ -248,7 +226,6 @@ export async function mountIframe(
 ): Promise<MountedWidget> {
   const { target, sandbox = DEFAULT_SANDBOX, inputs = {} } = options;
   const mountId = generateMountId();
-  const effectiveProxy = options.plugins?.wrapProxy(proxy) ?? proxy;
 
   // Create iframe
   const iframe = document.createElement("iframe");
@@ -260,23 +237,22 @@ export async function mountIframe(
   // Register with bridge before loading content. The meta attributes every
   // service call and console line from this iframe to its widget source; the
   // per-mount traceId groups one instance's activity into one trace.
-  const bridge = getParentBridge(effectiveProxy, telemetry);
+  const bridge = getParentBridge(proxy);
   bridge.registerIframe(iframe, {
     widgetId: mountId,
     ...(options.sourcePath ? { path: options.sourcePath } : {}),
     traceId: `wt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
-  });
+  }, { proxy, telemetry });
 
   // Generate and set iframe content (without widget code)
   // Use window.location.origin as base URL so relative paths like /_local-packages/ resolve correctly
   const services = widget.manifest.services || [];
   const baseUrl = typeof window !== "undefined" ? window.location.origin : "";
-  // Widgets inherit the host page's theme (`.dark` on <html>, the shadcn
-  // convention every Aprovan app uses) so embedded surfaces match the app.
+  // Widgets inherit the host page's theme (`.dark` on <html>).
   const darkMode =
     typeof document !== "undefined" &&
     document.documentElement.classList.contains("dark");
-  const content = generateIframeContent(image, inputs, services, baseUrl, darkMode, options);
+  const content = generateIframeContent(image, inputs, services, baseUrl, darkMode, options.guestScript);
   iframe.srcdoc = content;
 
   // Append to target
@@ -294,45 +270,50 @@ export async function mountIframe(
   };
   window.addEventListener("message", handleResize);
 
-  // Wait for iframe to signal ready, then send widget code
-  await new Promise<void>((resolve, reject) => {
-    const timeout = setTimeout(() => {
-      cleanup();
-      reject(new Error("Iframe mount timeout"));
-    }, 30000);
-
-    const handleMessage = (event: MessageEvent) => {
-      if (event.source !== iframe.contentWindow) return;
-
-      if (event.data?.type === "widget-ready") {
-        // Send widget code and origin for URL rewriting
-        iframe.contentWindow?.postMessage(
-          { type: "widget-code", code: widget.code, origin: baseUrl },
-          "*",
-        );
-      } else if (event.data?.type === "widget-mounted") {
-        cleanup();
-        resolve();
-      } else if (event.data?.type === "widget-error") {
-        cleanup();
-        reject(new Error(event.data.error || "Widget mount failed"));
-      }
-    };
-
-    const cleanup = () => {
-      clearTimeout(timeout);
-      window.removeEventListener("message", handleMessage);
-    };
-
-    window.addEventListener("message", handleMessage);
-  });
-
   // Create unmount function
   const unmount = () => {
     window.removeEventListener("message", handleResize);
     bridge.unregisterIframe(iframe);
     iframe.remove();
   };
+
+  // Wait for iframe to signal ready, then send widget code
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        cleanup();
+        reject(new Error("Iframe mount timeout"));
+      }, 30000);
+
+      const handleMessage = (event: MessageEvent) => {
+        if (event.source !== iframe.contentWindow) return;
+
+        if (event.data?.type === "widget-ready") {
+          // Send widget code and origin for URL rewriting
+          iframe.contentWindow?.postMessage(
+            { type: "widget-code", code: widget.code, origin: baseUrl },
+            "*",
+          );
+        } else if (event.data?.type === "widget-mounted") {
+          cleanup();
+          resolve();
+        } else if (event.data?.type === "widget-error") {
+          cleanup();
+          reject(new Error(event.data.error || "Widget mount failed"));
+        }
+      };
+
+      const cleanup = () => {
+        clearTimeout(timeout);
+        window.removeEventListener("message", handleMessage);
+      };
+
+      window.addEventListener("message", handleMessage);
+    });
+  } catch (error) {
+    unmount();
+    throw error;
+  }
 
   return {
     id: mountId,
@@ -344,34 +325,6 @@ export async function mountIframe(
     sandbox,
     unmount,
   };
-}
-
-/**
- * Hot reload an iframe widget
- */
-export async function reloadIframe(
-  mounted: MountedWidget,
-  widget: CompiledWidget,
-  image: LoadedImage | null,
-  proxy: Proxy,
-  telemetry?: WidgetTelemetryHook,
-): Promise<MountedWidget> {
-  // Unmount existing
-  mounted.unmount();
-
-  // Remount with new widget
-  return mountIframe(
-    widget,
-    {
-      target: mounted.target,
-      mode: "iframe",
-      sandbox: mounted.sandbox,
-      inputs: mounted.inputs,
-    },
-    image,
-    proxy,
-    telemetry,
-  );
 }
 
 /**

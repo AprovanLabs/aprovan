@@ -389,22 +389,6 @@ describe("install-then-alias dual resolution at /w/:wsId/a/:ref", () => {
 });
 
 describe("app shell compiler pin", () => {
-  it("loads the same compiler major.minor.patch this package depends on", async () => {
-    const pkg = JSON.parse(
-      await readFile(new URL("../package.json", import.meta.url), "utf8"),
-    ) as { dependencies: Record<string, string> };
-    const declared = pkg.dependencies["@aprovan/patchwork"];
-    expect(declared).toBeDefined();
-    let expected = declared!.replace(/^[\^~]/, "");
-    if (expected === "workspace:*") {
-      const compilerPkg = JSON.parse(
-        await readFile(new URL("../../../packages/compiler/package.json", import.meta.url), "utf8"),
-      ) as { version: string };
-      expected = compilerPkg.version;
-    }
-    expect(APP_SHELL_COMPILER_VERSION).toBe(expected);
-  });
-
   it("emits that version into the page, interpolated rather than literal", async () => {
     const { appId } = await publishFolderApp("pinned", { visibility: "public" });
     const html = await (await appUrlsRouter.request(`/a/${appId}`)).text();

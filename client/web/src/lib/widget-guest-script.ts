@@ -1,9 +1,15 @@
-/** Guest snippet injected into iframe sandboxes when a telemetry override is registered. */
-export const TELEMETRY_IFRAME_BIND = String.raw`
+/**
+ * Host-supplied additions to a widget's `tools` root, delivered through
+ * Patchwork's `guestScript` mount option.
+ */
+
+/** Facade that adds `withSpan` to the widget's `tools.telemetry`. */
+const TELEMETRY_FACADE = String.raw`
+
 (() => {
   const raw = globalThis.tools && globalThis.tools.telemetry;
   if (!raw) return;
-  if (Object.prototype.hasOwnProperty.call(raw, "__aprovanSdkBound")) return;
+  if (Object.prototype.hasOwnProperty.call(raw, "__sdkBound")) return;
   const call = (path, args) => {
     let target = raw;
     const parts = path.split(".");
@@ -39,7 +45,7 @@ export const TELEMETRY_IFRAME_BIND = String.raw`
         throw err;
       }
     },
-    __aprovanSdkBound: true,
+    __sdkBound: true,
   };
   if (globalThis.tools) globalThis.tools.telemetry = new Proxy(facade, {
     get: function (t, prop) {
@@ -50,3 +56,12 @@ export const TELEMETRY_IFRAME_BIND = String.raw`
   });
 })();
 `;
+
+/** Notification payload as `tools.notification`, plus the telemetry facade. */
+export function notificationGuestScript(payload: unknown): string {
+  const value =
+    payload && typeof payload === "object" ? payload : { value: payload };
+  // The script is inlined in HTML, so payload text must not close the tag.
+  const json = JSON.stringify(value).replace(/</g, "\\u003c");
+  return `window.tools.notification = ${json};${TELEMETRY_FACADE}`;
+}

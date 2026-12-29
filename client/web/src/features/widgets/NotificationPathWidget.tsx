@@ -2,15 +2,12 @@ import { useEffect, useMemo, useState } from "react";
 import { WidgetPreview } from "@aprovan/editor";
 import type { Compiler } from "@aprovan/patchwork";
 import { readFile } from "@/lib/workspace-vfs";
-import {
-  createWidgetPlugins,
-  registerNotificationOverride,
-} from "@/lib/widget-plugins";
+import { notificationGuestScript } from "@/lib/widget-guest-script";
 
 /**
  * A workspace-path notification widget: the file compiles through the
  * ordinary patchwork pipeline (sandboxed iframe). The notification payload
- * is delivered as a plugin-provided `tools.notification` namespace.
+ * is delivered as a host-provided `tools.notification` namespace.
  */
 export function NotificationPathWidget({
   path,
@@ -38,11 +35,7 @@ export function NotificationPathWidget({
     };
   }, [path]);
 
-  const plugins = useMemo(() => {
-    const registry = createWidgetPlugins({ path, sourcePath: path });
-    registerNotificationOverride(registry, data);
-    return registry;
-  }, [data, path]);
+  const guestScript = useMemo(() => notificationGuestScript(data), [data]);
 
   if (!code || !compiler) return null;
   return (
@@ -52,7 +45,7 @@ export function NotificationPathWidget({
         compiler={compiler}
         services={services}
         sourcePath={path}
-        plugins={plugins}
+        guestScript={guestScript}
       />
     </div>
   );

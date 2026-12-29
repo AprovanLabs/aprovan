@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
   createCompiler,
-  helperEsmBaseUrl,
   type Compiler,
 } from "@aprovan/patchwork";
 import type { ServiceInfo } from "@aprovan/editor";
@@ -44,7 +43,7 @@ export async function resolveWidgetCdnBaseUrl(
 ): Promise<string> {
   try {
     const helperOrigin = await getDesktopHelperUrl();
-    if (helperOrigin) return helperEsmBaseUrl(helperOrigin);
+    if (helperOrigin) return `${helperOrigin.replace(/\/+$/, "")}/esm`;
   } catch {
     // Helper probe is best-effort — fall through to the public default.
   }

@@ -1,12 +1,6 @@
 /**
- * The two facts about service namespaces that every layer needs, in a module
- * that imports nothing.
- *
- * This is the sole definition of the installed first-party namespace set.
- * Hosts, the type generator, the dependency scanner, and the gateway's
- * capabilities surface all import from here (published as the dependency-free
- * subpath `@aprovan/patchwork/namespace-core`) so they cannot disagree.
- * Nothing on that path may reach esbuild-wasm or DOM code.
+ * Service namespaces of Workspace apps. This module and `namespace-types.ts`
+ * import nothing else, because the web client bundles them for its checker.
  */
 
 /**

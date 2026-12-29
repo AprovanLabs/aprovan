@@ -1,16 +1,6 @@
-/**
- * `tools` assembly — the single host-side constructor of namespace proxies.
- *
- * Algorithm matches `@utdk/remote`'s `createNamespaceProxy` (depth-0 / `.client`
- * configure, depth ≥ 1 dispatch) including call-site options. Kept local so
- * the compiler builds against published `@utdk/remote@^0.1.1` while the
- * companion registry PR ships those enhancements as 0.1.2. Iframe bootstrap
- * uses the same algorithm via {@link IFRAME_NAMESPACE_PROXY_SOURCE}.
- */
+/** Builds the `tools` root that embedded widgets call through. */
 
-import { extractNamespaces } from "../namespace-core.js";
-import type { PluginRegistry } from "../plugins/registry.js";
-import type { OverrideContext } from "../plugins/registry.js";
+import { extractNamespaces } from "../namespaces.js";
 
 /** Call-site pin carried with every dispatch from a configured node. */
 export interface ToolsCallPin {
@@ -29,9 +19,6 @@ export interface AssembleToolsOptions {
   /** Service names or dotted paths; reduced to namespace roots. */
   namespaces: string[];
   transport: ToolsTransport;
-  plugins?: PluginRegistry;
-  /** Host context forwarded to override factories. */
-  pluginContext?: OverrideContext;
 }
 
 export type NamespaceNode = ((
@@ -116,36 +103,12 @@ export function createCallableNamespaceNode(
   return createNestedProxy("", pin);
 }
 
-/**
- * Build the `tools` root from a namespace set and transport.
- * The only place namespace proxies are constructed in this package.
- */
-export function assembleTools(
-  options: AssembleToolsOptions,
-): Record<string, unknown> {
-  const { namespaces, transport, plugins, pluginContext = {} } = options;
-  const uniqueNamespaces = new Set(extractNamespaces(namespaces));
-  if (plugins) {
-    for (const ns of plugins.providedNamespaces()) uniqueNamespaces.add(ns);
-  }
-
-  const wrappedTransport = plugins?.wrapTransport(transport) ?? transport;
+/** Build the `tools` root from a namespace set and transport. */
+export function assembleTools({ namespaces, transport }: AssembleToolsOptions): Record<string, NamespaceNode> {
   const tools: Record<string, NamespaceNode> = {};
-
-  for (const namespace of uniqueNamespaces) {
-    if (
-      plugins?.providedNamespaces().includes(namespace) &&
-      !extractNamespaces(namespaces).includes(namespace)
-    ) {
-      continue;
-    }
-    tools[namespace] = createCallableNamespaceNode(namespace, wrappedTransport);
+  for (const namespace of extractNamespaces(namespaces)) {
+    tools[namespace] = createCallableNamespaceNode(namespace, transport);
   }
-
-  if (plugins) {
-    return plugins.applyOverrides(tools, pluginContext);
-  }
-
   return tools;
 }
 
