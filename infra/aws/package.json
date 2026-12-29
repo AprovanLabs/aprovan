@@ -12,7 +12,9 @@
     "typecheck": "tsc --noEmit",
     "synth": "cdk synth",
     "cdk": "cdk",
-    "deploy": "cdk deploy --all --require-approval never"
+    "deploy": "cdk deploy --all --require-approval never",
+    "box:diff": "tsc -p tsconfig.box.json && cdk diff --app \"node dist/box.js\" -o cdk.out/box",
+    "box:deploy": "tsc -p tsconfig.box.json && cdk deploy --all --app \"node dist/box.js\" -o cdk.out/box"
   },
   "dependencies": {
     "@aprovan/cdk": "workspace:*",
