@@ -39,7 +39,8 @@ itself to stop paying.
 
 ## Use
 
-Connect with the browser SSH client in the Lightsail console. No other inbound
+Connect with the browser SSH client in the Lightsail console. Run `docker`
+with `sudo`. No other inbound
 access is open. `/var/lib/box-setup.done` appears when setup has finished, and
 `/var/log/box-setup.log` has its output.
 
@@ -64,7 +65,7 @@ the same network.
 
 ## What fits
 
-The OS and Docker take roughly 250–300 MB, leaving about 700 MB. A 2 GB swap
+After a fresh boot, about 550 MB of the 909 MB visible to Linux is available. A 2 GB swap
 file absorbs spikes but is slow.
 
 - A freshly started coordinator used about 200 MB and a Laurelin control plane
@@ -77,8 +78,10 @@ file absorbs spikes but is slow.
 
 ## Isolation
 
-- The instance has no IAM role and no AWS credentials. Keep it that way, and
-  leave Lightsail VPC peering off.
+- The instance has no IAM role or credentials from this account. Lightsail
+  exposes its own AWS-managed `AmazonLightsailInstanceRole` to the host, and
+  containers cannot reach it. Add no AWS credentials, and leave Lightsail VPC
+  peering off.
 - Containers cannot open connections to the host, to other tenants' networks,
   to instance metadata, or to private address ranges. Tenants talk only over
   public endpoints with scoped credentials.
