@@ -61,7 +61,7 @@ Secrets use `/` instead of `-` to separate groups:
 
 - `aprovan-prd-use2-main`: Shared Aprovan infra
 - `docs-prd-use2-domain`: docs.aprovan.com
-- `aprovan-glb-billing`: Aprovan billing
+- `aprovan-glb-billing`: Aprovan billing. An AWS Budgets monthly cost budget for the whole account, defined in `infra/aws/templates/billing.yml` and deployed in `us-east-2`. Through its SNS topic, it emails the stack's `Email` parameter when forecast spend passes the $50 budget and when actual spend passes $50, $100, $500, and $1,000.
 - `aprovan-prd-use2-core`: Shared Aprovan resources
 
 ### Legacy Stacks
