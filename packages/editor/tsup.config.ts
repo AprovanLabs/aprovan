@@ -14,7 +14,6 @@ export default defineConfig({
     "react",
     "react-dom",
     "@aprovan/patchwork",
-    "@aprovan/patchwork/namespace-types",
     "@utdk/remote",
   ],
   treeshake: true,

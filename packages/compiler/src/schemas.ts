@@ -130,8 +130,9 @@ export const MountOptionsSchema = z.object({
   target: z.custom<HTMLElement>((v) => v instanceof HTMLElement, {
     message: 'Expected HTMLElement',
   }),
-  mode: MountModeSchema,
+  mode: MountModeSchema.optional(),
   sandbox: z.array(z.string()).optional(),
+  network: z.union([z.array(z.string()), z.literal('*')]).optional(),
   inputs: z.record(z.string(), z.unknown()).optional(),
 });
 

@@ -2,9 +2,9 @@
  * Service bridge - handles communication between widgets and service proxy
  */
 
-import { extractNamespaces } from "../namespace-core.js";
+import { extractNamespaces } from "../namespaces.js";
 import { IFRAME_NAMESPACE_PROXY_SOURCE } from "./iframe-proxy-source.js";
-import { answerServiceCall } from "./sandbox-host.js";
+import { answerServiceCall } from "./service-call.js";
 import type {
   BridgeMessage,
   ServiceCallPayload,
@@ -24,9 +24,7 @@ function generateMessageId(): string {
 /**
  * Create a service proxy that calls the backend via HTTP.
  *
- * `fetchImpl` lets the host app supply an authorizing fetch (e.g. patchwork's
- * gateway fetch, which attaches the bearer token and CloudFront OAC payload
- * hash); defaults to the global `fetch`.
+ * `fetchImpl` lets the host supply an authorizing fetch.
  */
 export function createHttpProxy(
   proxyUrl: string,
@@ -123,27 +121,27 @@ export function createHttpProxy(
   };
 }
 
-/**
- * Extract unique namespace names from services array.
- *
- * Defined in `namespace-core.ts` (a leaf module the dependency-free
- * `namespace-types` entry can also reach) and re-exported here, where callers
- * have always imported it from.
- */
-export { extractNamespaces } from "../namespace-core.js";
+export { extractNamespaces };
+
+/** Per-iframe settings that override the bridge defaults. */
+export interface IframeBinding {
+  proxy: Proxy;
+  telemetry?: WidgetTelemetryHook;
+}
+
+/** JSON that is safe to inline inside a <script> element. */
+export function inlineJson(value: unknown): string {
+  return JSON.stringify(value).replace(/</g, "\\u003c");
+}
 
 /**
- * Parent-side bridge for iframe communication
- *
+ * Parent-side bridge for iframe communication.
  * Listens for postMessage events from iframes and proxies service calls.
  */
 export class ParentBridge {
   private proxy: Proxy;
   private telemetry?: WidgetTelemetryHook;
-  private pendingCalls = new Map<
-    string,
-    { resolve: (value: unknown) => void; reject: (error: Error) => void }
-  >();
+  private bindings = new WeakMap<HTMLIFrameElement, IframeBinding>();
   private iframes = new Set<HTMLIFrameElement>();
   private iframeMeta = new WeakMap<HTMLIFrameElement, WidgetCallMeta>();
   private messageHandler: (event: MessageEvent) => void;
@@ -157,16 +155,16 @@ export class ParentBridge {
     }
   }
 
-  /** Late-bind the telemetry hook (the shared bridge outlives compilers). */
-  setTelemetry(telemetry: WidgetTelemetryHook | undefined): void {
-    this.telemetry = telemetry;
-  }
-
   /**
    * Register an iframe to receive messages from. `meta` attributes the
    * iframe's service calls and console output to a widget source.
    */
-  registerIframe(iframe: HTMLIFrameElement, meta?: WidgetCallMeta): void {
+  registerIframe(
+    iframe: HTMLIFrameElement,
+    meta?: WidgetCallMeta,
+    binding?: IframeBinding,
+  ): void {
+    if (binding) this.bindings.set(iframe, binding);
     this.iframes.add(iframe);
     if (meta) this.iframeMeta.set(iframe, meta);
   }
@@ -177,6 +175,7 @@ export class ParentBridge {
   unregisterIframe(iframe: HTMLIFrameElement): void {
     this.iframes.delete(iframe);
     this.iframeMeta.delete(iframe);
+    this.bindings.delete(iframe);
   }
 
   /**
@@ -195,6 +194,9 @@ export class ParentBridge {
     const message = event.data as BridgeMessage;
     if (!message || typeof message !== "object") return;
     const meta = this.iframeMeta.get(sourceIframe);
+    const binding = this.bindings.get(sourceIframe);
+    const proxy = binding?.proxy ?? this.proxy;
+    const telemetry = binding ? binding.telemetry : this.telemetry;
 
     // Console output and uncaught errors from inside the sandbox.
     if ((message as { type?: string }).type === "widget-log") {
@@ -211,7 +213,7 @@ export class ParentBridge {
         payload.level === "error"
           ? payload.level
           : "info";
-      this.telemetry?.({
+      telemetry?.({
         kind: payload.uncaught ? "error" : "log",
         at: new Date().toISOString(),
         ...(meta ?? {}),
@@ -225,7 +227,7 @@ export class ParentBridge {
     if (message.type === "service-call") {
       const payload = message.payload as ServiceCallPayload;
       const win = sourceIframe.contentWindow;
-      if (!win) return;
+      if (!win || !payload || typeof payload !== "object") return;
       const pin =
         payload.profile !== undefined || payload.options !== undefined
           ? {
@@ -234,7 +236,7 @@ export class ParentBridge {
             }
           : undefined;
       await answerServiceCall(win, message.id, payload, (namespace, procedure, args) =>
-        this.proxy.call(namespace, procedure, args, meta, pin),
+        proxy.call(namespace, procedure, args, meta, pin),
       );
     }
   }
@@ -247,7 +249,6 @@ export class ParentBridge {
       window.removeEventListener("message", this.messageHandler);
     }
     this.iframes.clear();
-    this.pendingCalls.clear();
   }
 }
 
@@ -335,20 +336,12 @@ export function createIframeProxy(): Proxy {
  */
 export function generateIframeBridgeScript(
   services: string[],
-  options: {
-    staticOverrides?: Record<string, unknown>;
-    telemetryBind?: string;
-  } = {},
+  options: { guestScript?: string } = {},
 ): string {
   const uniqueNamespaces = extractNamespaces(services);
   const toolsAssignments = uniqueNamespaces
-    .map((ns) => `tools[${JSON.stringify(ns)}] = createNamespaceNode(${JSON.stringify(ns)});`)
+    .map((ns) => `tools[${inlineJson(ns)}] = createNamespaceNode(${inlineJson(ns)});`)
     .join("\n  ");
-  const overrideAssign =
-    options.staticOverrides && Object.keys(options.staticOverrides).length > 0
-      ? `\n  Object.assign(tools, ${JSON.stringify(options.staticOverrides)});`
-      : "";
-  const telemetryBind = options.telemetryBind ?? "";
 
   return `
 (function() {
@@ -434,14 +427,12 @@ export function generateIframeBridgeScript(
     });
   }
 
-  // Namespace proxy factory — serialization of @utdk/remote's algorithm
-  // (see iframe-proxy-source.ts). Host-side construction uses @utdk/remote.
   ${IFRAME_NAMESPACE_PROXY_SOURCE}
 
   var tools = {};
-  ${toolsAssignments}${overrideAssign}
+  ${toolsAssignments}
   window.tools = tools;
-  ${telemetryBind}
+  ${options.guestScript ?? ""}
 })();
 `;
 }

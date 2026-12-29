@@ -6,7 +6,6 @@ import type { Plugin } from "esbuild-wasm";
 import {
   setCdnBaseUrl,
   getCdnBaseUrl,
-  helperEsmBaseUrl,
   formatUnresolvedDependencyError,
   toEsmShUrl,
   isBareImport,
@@ -20,7 +19,6 @@ import {
 export {
   setCdnBaseUrl,
   getCdnBaseUrl,
-  helperEsmBaseUrl,
   formatUnresolvedDependencyError,
   toEsmShUrl,
   isBareImport,

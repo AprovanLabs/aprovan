@@ -1,9 +1,12 @@
 import * as esbuild from "esbuild-wasm";
 import { setCdnBaseUrl as setImageCdnBaseUrl } from "./images/loader.js";
+import { reactImage } from "./images/react.js";
 import { getImageRegistry } from "./images/registry.js";
 import { createHttpProxy } from "./mount/bridge.js";
-import { mountEmbedded, reloadEmbedded } from "./mount/embedded.js";
-import { mountIframe, reloadIframe } from "./mount/iframe.js";
+import { mountEmbedded } from "./mount/embedded.js";
+import { mountIframe } from "./mount/iframe.js";
+import type { NetworkPolicy } from "./mount/network-policy.js";
+import { callAsProxy, limitToServices } from "./mount/service-call.js";
 import {
   setCdnBaseUrl as setTransformCdnBaseUrl,
   cdnTransformPlugin,
@@ -22,6 +25,8 @@ import type {
   MountedWidget,
   MountOptions,
   Proxy,
+  ServiceCall,
+  WidgetCallMeta,
   WidgetTelemetryHook,
 } from "./types.js";
 import type { VirtualProject } from "./vfs/types.js";
@@ -74,9 +79,13 @@ async function initEsbuild(
 
   esbuildInitPromise = (async () => {
     try {
-      await esbuild.initialize({
-        wasmURL: wasmUrl,
-      });
+      try {
+        await esbuild.initialize({ wasmURL: wasmUrl });
+      } catch (error) {
+        // The Node build of esbuild-wasm rejects wasmURL and loads its own copy.
+        if (!(error instanceof Error && error.message.includes("only works in the browser"))) throw error;
+        await esbuild.initialize({});
+      }
       esbuildInitialized = true;
     } catch (error) {
       // If already initialized (e.g., HMR or multiple compiler instances)
@@ -146,16 +155,54 @@ function hashContent(content: string): string {
   return Math.abs(hash).toString(16).padStart(8, "0");
 }
 
+/** Report each call to the telemetry hook. */
+function observeCalls(proxy: Proxy, hook?: WidgetTelemetryHook): Proxy {
+  if (!hook) return proxy;
+  return {
+    async call(namespace, procedure, args, meta?: WidgetCallMeta) {
+      const startedAt = Date.now();
+      const emit = (ok: boolean, error?: string) =>
+        hook({
+          kind: "service-call",
+          at: new Date(startedAt).toISOString(),
+          ...(meta ?? {}),
+          namespace,
+          procedure,
+          durationMs: Date.now() - startedAt,
+          ok,
+          ...(error ? { error } : {}),
+        });
+      try {
+        const result = await proxy.call(namespace, procedure, args, meta);
+        emit(true);
+        return result;
+      } catch (error) {
+        emit(false, error instanceof Error ? error.message : String(error));
+        throw error;
+      }
+    },
+  };
+}
+
+const NO_SERVICES: Proxy = {
+  async call(namespace, operation) {
+    throw new Error(`No service handler for ${namespace}.${operation}; pass \`call\` to the host`);
+  },
+};
+
 /**
  * Create a compiler instance
  */
 export async function createCompiler(
-  options: CompilerOptions,
+  options: CompilerOptions = {},
 ): Promise<Compiler> {
   // Initialize esbuild-wasm
   await initEsbuild(options.urlOverrides);
 
   const { image: imageSpec, proxyUrl, cdnBaseUrl, widgetCdnBaseUrl } = options;
+  if (options.call && proxyUrl !== undefined) {
+    throw new Error("createCompiler: pass either `call` or `proxyUrl`, not both");
+  }
 
   // Set CDN base URLs (can be different for image loading vs widget imports)
   if (cdnBaseUrl) {
@@ -170,33 +217,57 @@ export async function createCompiler(
 
   const registry = getImageRegistry();
 
-  // Pre-load the initial image
-  await registry.preload(imageSpec);
+  const defaultImage = imageSpec ? undefined : reactImage();
+  if (imageSpec) await registry.preload(imageSpec);
 
-  // Create service proxy (telemetry hook observes calls + attributes them)
-  const proxy: Proxy = createHttpProxy(proxyUrl, options.proxyFetch, {
-    hook: options.telemetry,
-    sessionId: options.telemetrySessionId,
-  });
+  const fallback =
+    proxyUrl === undefined
+      ? NO_SERVICES
+      : createHttpProxy(proxyUrl, options.proxyFetch, {
+          hook: options.telemetry,
+          sessionId: options.telemetrySessionId,
+        });
 
-  return new PatchworkCompiler(proxy, registry, options.telemetry);
+  return new PatchworkCompiler(
+    fallback,
+    options.call,
+    registry,
+    imageSpec ?? defaultImage!.name,
+    defaultImage,
+    options.network ?? (proxyUrl === undefined ? [] : "*"),
+    options.telemetry,
+  );
 }
 
 /**
  * Patchwork compiler implementation
  */
 class PatchworkCompiler implements Compiler {
-  private proxy: Proxy;
+  private fallback: Proxy;
+  private defaultCall?: ServiceCall;
   private registry: ReturnType<typeof getImageRegistry>;
+  private imageSpec: string;
+  private defaultImage?: LoadedImage;
+  private network: NetworkPolicy;
   private telemetry?: WidgetTelemetryHook;
+  /** The exact handle behind each live mount, replaced on reload. */
+  private live = new WeakMap<MountedWidget, { inner: MountedWidget; options: MountOptions }>();
 
   constructor(
-    proxy: Proxy,
+    fallback: Proxy,
+    defaultCall: ServiceCall | undefined,
     registry: ReturnType<typeof getImageRegistry>,
+    imageSpec: string,
+    defaultImage: LoadedImage | undefined,
+    network: NetworkPolicy,
     telemetry?: WidgetTelemetryHook,
   ) {
-    this.proxy = proxy;
+    this.fallback = fallback;
+    this.defaultCall = defaultCall;
     this.registry = registry;
+    this.imageSpec = imageSpec;
+    this.defaultImage = defaultImage;
+    this.network = network;
     this.telemetry = telemetry;
   }
 
@@ -211,14 +282,38 @@ class PatchworkCompiler implements Compiler {
    * Check if an image is loaded
    */
   isImageLoaded(spec: string): boolean {
-    return this.registry.has(spec);
+    return this.imageFor(spec) !== null;
   }
 
   /**
    * Get a loaded image (manifest config, runtime prompt, …)
    */
   getImage(spec: string): LoadedImage | undefined {
-    return this.registry.get(spec);
+    return this.imageFor(spec) ?? undefined;
+  }
+
+  private imageFor(spec: string): LoadedImage | null {
+    if (this.defaultImage && spec === this.defaultImage.name) return this.defaultImage;
+    return this.registry.get(spec) || null;
+  }
+
+  private withDefaults(manifest: Partial<Manifest> = {}): Manifest {
+    return {
+      name: "widget",
+      version: "0.0.0",
+      platform: this.imageFor(manifest.image ?? this.imageSpec)?.config.platform ?? "browser",
+      image: this.imageSpec,
+      ...Object.fromEntries(Object.entries(manifest).filter(([, v]) => v !== undefined)),
+    };
+  }
+
+  /**
+   * Handlers receive calls only for declared namespaces. The older `proxyUrl`
+   * transport leaves that decision entirely to the server behind it.
+   */
+  private proxyFor(widget: CompiledWidget, call = this.defaultCall): Proxy {
+    if (!call) return this.fallback;
+    return observeCalls(limitToServices(callAsProxy(call), widget.manifest.services ?? []), this.telemetry);
   }
 
   /**
@@ -226,20 +321,13 @@ class PatchworkCompiler implements Compiler {
    */
   async compile(
     source: string | VirtualProject,
-    manifest: Manifest,
+    manifest?: Partial<Manifest>,
     options: CompileOptions = {},
   ): Promise<CompiledWidget> {
     try {
-      return await this.buildWidget(source, manifest, options);
+      return await this.buildWidget(source, this.withDefaults(manifest), options);
     } catch (error) {
-      // A failed compile is the single most actionable piece of evidence about
-      // a widget, and until this hook existed it went only to whatever host
-      // component happened to call compile() — into React state, rendered
-      // once, never recorded. It never reached the logs buffer, so
-      // "fix it" prompts shipped without the error that motivated them.
-      // Reported here rather than at each call site so every host (chat, the
-      // editor preview, the live app page, the MCP runtime) gets it from
-      // having wired `telemetry` at all.
+      // Record failed compiles so hosts see them alongside runtime events.
       this.telemetry?.({
         kind: "error",
         at: new Date().toISOString(),
@@ -271,14 +359,14 @@ class PatchworkCompiler implements Compiler {
     const loader = entryExt === "ts" || entryExt === "tsx" ? "tsx" : "jsx";
 
     // Get image from registry based on manifest
-    const image = this.registry.get(manifest.image) || null;
+    const image = this.imageFor(manifest.image);
 
     // Get config from image (with proper typing)
     const esbuildConfig = image?.config.esbuild || {};
     const frameworkConfig = image?.config.framework || {};
 
-    // Floor the target at es2022: top-level await is required by workflow
-    // scripts, and older published image configs still pin es2020.
+    // Floor the target at es2022 so top-level await compiles; older published
+    // image configs still pin es2020.
     const target = floorTarget(esbuildConfig.target || "es2022");
     const format = esbuildConfig.format || "esm";
     const jsx = esbuildConfig.jsx ?? "automatic";
@@ -397,18 +485,11 @@ class PatchworkCompiler implements Compiler {
     widget: CompiledWidget,
     options: MountOptions,
   ): Promise<MountedWidget> {
-    const image = this.registry.get(widget.manifest.image) || null;
+    let inner: MountedWidget;
     try {
-      if (options.mode === "iframe") {
-        return await mountIframe(widget, options, image, this.proxy, this.telemetry);
-      }
-      return await mountEmbedded(widget, options, image, this.proxy);
+      inner = await this.attach(widget, options);
     } catch (error) {
-      // Mount is where a CDN module that compiled fine fails to link — the
-      // "does not provide an export named 'X'" class. In iframe mode the
-      // sandbox's own console.error is mirrored out, but embedded mode has no
-      // such mirror and neither path recorded the rejection that the host
-      // actually shows the user. Recording it here covers both.
+      // Mount is where a CDN module that compiled fine fails to link.
       this.telemetry?.({
         kind: "error",
         at: new Date().toISOString(),
@@ -419,6 +500,18 @@ class PatchworkCompiler implements Compiler {
       });
       throw error;
     }
+    // One stable handle for the host, even after a reload replaces the frame.
+    const handle: MountedWidget = { ...inner, unmount: () => this.live.get(handle)?.inner.unmount() };
+    this.live.set(handle, { inner, options });
+    return handle;
+  }
+
+  private attach(widget: CompiledWidget, options: MountOptions): Promise<MountedWidget> {
+    const image = this.imageFor(widget.manifest.image);
+    const proxy = this.proxyFor(widget, options.call);
+    return (options.mode ?? "iframe") === "iframe"
+      ? mountIframe(widget, { ...options, network: options.network ?? this.network }, image, proxy, this.telemetry)
+      : mountEmbedded(widget, options, image, proxy);
   }
 
   /**
@@ -429,22 +522,19 @@ class PatchworkCompiler implements Compiler {
   }
 
   /**
-   * Hot reload a mounted widget
+   * Recompile and remount a widget with its original options and, unless a
+   * new one is given, its original manifest.
    */
   async reload(
     mounted: MountedWidget,
     source: string | VirtualProject,
-    manifest: Manifest,
+    manifest?: Partial<Manifest>,
   ): Promise<void> {
-    // Compile new version
-    const widget = await this.compile(source, manifest);
-    const image = this.registry.get(widget.manifest.image) || null;
-
-    // Reload based on mode
-    if (mounted.mode === "iframe") {
-      await reloadIframe(mounted, widget, image, this.proxy, this.telemetry);
-    } else {
-      await reloadEmbedded(mounted, widget, image, this.proxy);
-    }
+    const entry = this.live.get(mounted);
+    if (!entry) throw new Error("reload: this widget was not mounted by this compiler");
+    const widget = await this.compile(source, manifest ?? mounted.widget.manifest);
+    entry.inner.unmount();
+    entry.inner = await this.attach(widget, entry.options);
+    Object.assign(mounted, { ...entry.inner, unmount: mounted.unmount });
   }
 }

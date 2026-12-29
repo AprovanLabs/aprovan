@@ -109,17 +109,12 @@ export async function mountEmbedded(
     document.head.appendChild(style);
   }
 
-  const effectiveProxy = options.plugins?.wrapProxy(proxy) ?? proxy;
-
   // Install the assembled tools root
   const services = widget.manifest.services || [];
-  const pluginContext = { sourcePath: options.sourcePath };
   const tools = assembleTools({
     namespaces: services,
     transport: (namespace, procedure, args, pin) =>
-      effectiveProxy.call(namespace, procedure, args, undefined, pin),
-    plugins: options.plugins,
-    pluginContext,
+      proxy.call(namespace, procedure, args, undefined, pin),
   });
   installTools(window, tools);
 
@@ -210,25 +205,4 @@ export async function mountEmbedded(
     inputs,
     unmount,
   };
-}
-
-/**
- * Hot reload an embedded widget
- */
-export async function reloadEmbedded(
-  mounted: MountedWidget,
-  widget: CompiledWidget,
-  image: LoadedImage | null,
-  proxy: Proxy
-): Promise<MountedWidget> {
-  // Unmount existing
-  mounted.unmount();
-
-  // Remount with new widget
-  return mountEmbedded(
-    widget,
-    { target: mounted.target, mode: "embedded", inputs: mounted.inputs },
-    image,
-    proxy
-  );
 }

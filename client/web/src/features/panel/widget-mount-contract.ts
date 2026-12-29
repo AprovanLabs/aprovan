@@ -20,10 +20,9 @@ export type WidgetMountHost = "chat" | "panel";
 
 export type WidgetMountExtras = {
   sourcePath?: string;
-  plugins?: import("@aprovan/patchwork").PluginRegistry;
 };
 
-/** Mount options both hosts apply (aside from `target` / plugins / sourcePath). */
+/** Mount options both hosts apply (aside from `target` / sourcePath). */
 export function widgetMountContract(host: WidgetMountHost): {
   host: WidgetMountHost;
   mode: typeof WIDGET_MOUNT_MODE;
@@ -45,7 +44,6 @@ export function buildWidgetMountOptions(
   mode: typeof WIDGET_MOUNT_MODE;
   sandbox: string[];
   sourcePath?: string;
-  plugins?: import("@aprovan/patchwork").PluginRegistry;
 } {
   const contract = widgetMountContract(host);
   return {
@@ -53,6 +51,5 @@ export function buildWidgetMountOptions(
     mode: contract.mode,
     sandbox: contract.sandbox,
     ...(extras.sourcePath ? { sourcePath: extras.sourcePath } : {}),
-    ...(extras.plugins ? { plugins: extras.plugins } : {}),
   };
 }

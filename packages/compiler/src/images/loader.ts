@@ -5,11 +5,19 @@
  */
 
 import { safeParseImageConfig, DEFAULT_IMAGE_CONFIG } from "../schemas.js";
-import { getCdnBaseUrl, setCdnBaseUrl, parsePackageSpec } from "../cdn-config.js";
+import { getCdnBaseUrl as getWidgetCdnBaseUrl, parsePackageSpec } from "../cdn-config.js";
 import type { LoadedImage } from "../types.js";
 
-// Re-export for backward compatibility
-export { setCdnBaseUrl, getCdnBaseUrl };
+// Image packages can come from a different host than widget imports.
+let imageCdnBaseUrl: string | undefined;
+
+export function setCdnBaseUrl(url: string): void {
+  imageCdnBaseUrl = url;
+}
+
+export function getCdnBaseUrl(): string {
+  return imageCdnBaseUrl ?? getWidgetCdnBaseUrl();
+}
 
 export interface ImagePackageJson {
   name: string;

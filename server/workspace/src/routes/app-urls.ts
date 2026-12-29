@@ -58,13 +58,9 @@ import { readRegistration } from "../workflows/store.js";
  * The compiler the app page loads from esm.sh, and the widget image it
  * compiles against.
  *
- * The compiler version MUST track this package's own `@aprovan/patchwork`
- * dependency — `tests/app-urls.test.ts` asserts it, because drift here is
- * silent and severe. Widgets reach server namespaces only through the global
- * `tools` root assembled by this compiler; there are no bare namespace import
- * specifiers to claim. The exact pin remains for reproducible esm.sh caching
- * (unversioned "latest" redirects are cached for hours), not because npm
- * package name collisions could hijack `vfs`/`events`/`agents` anymore.
+ * This loads the published package from esm.sh. Apps reach server namespaces
+ * through the global `tools` root, over the `proxyUrl` contract. The exact
+ * pin keeps the page reproducible.
  */
 export const APP_SHELL_COMPILER_VERSION = "0.2.1";
 const APP_SHELL_IMAGE_VERSION = "0.1.4";

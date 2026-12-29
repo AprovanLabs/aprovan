@@ -5,7 +5,6 @@ import type {
   Manifest,
   MountedWidget,
   MountOptions,
-  PluginRegistry,
 } from "@aprovan/patchwork";
 import { buildWidgetMountOptions } from "./widget-mount-contract";
 
@@ -29,7 +28,6 @@ export function PanelWidgetHost({
   services,
   enabled = true,
   sourcePath,
-  plugins,
   onError,
   onMountedHeight,
 }: {
@@ -38,7 +36,6 @@ export function PanelWidgetHost({
   services?: string[];
   enabled?: boolean;
   sourcePath?: string;
-  plugins?: PluginRegistry;
   onError?: (error: string) => void;
   /** Fired when the mounted iframe reports a content height. */
   onMountedHeight?: (height: number) => void;
@@ -69,7 +66,6 @@ export function PanelWidgetHost({
 
         const mountOpts = buildWidgetMountOptions(containerRef.current, "panel", {
           ...(sourcePath ? { sourcePath } : {}),
-          ...(plugins ? { plugins } : {}),
         }) as MountOptions;
 
         const mounted = await compiler.mount(widget, mountOpts);
@@ -102,7 +98,7 @@ export function PanelWidgetHost({
         mountedRef.current = null;
       }
     };
-  }, [code, compiler, enabled, services, sourcePath, plugins]);
+  }, [code, compiler, enabled, services, sourcePath]);
 
   useEffect(() => {
     const el = containerRef.current;

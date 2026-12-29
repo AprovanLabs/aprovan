@@ -1,13 +1,4 @@
-/**
- * Iframe-side namespace proxy factory source.
- *
- * The iframe bootstrap cannot import `@utdk/remote` (null-origin srcdoc, no
- * bundler), so this string is the transport-adapted serialization of the same
- * depth-0 configure / depth ≥ 1 dispatch algorithm. Host-side construction
- * always goes through `@utdk/remote` via {@link createCallableNamespaceNode}.
- *
- * Keep this in lockstep with `@utdk/remote`'s `proxy.ts`.
- */
+/** The `tools` proxy inside the iframe. Mirrors `createCallableNamespaceNode`. */
 export const IFRAME_NAMESPACE_PROXY_SOURCE = `
 function createNamespaceNode(namespace, pin) {
   function nested(path, callPin) {

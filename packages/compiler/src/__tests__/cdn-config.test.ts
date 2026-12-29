@@ -3,27 +3,17 @@ import {
   DEFAULT_CDN_BASE,
   formatUnresolvedDependencyError,
   getCdnBaseUrl,
-  helperEsmBaseUrl,
   setCdnBaseUrl,
   toEsmShUrl,
 } from "../cdn-config.js";
 
-describe("cdn-config helper seam", () => {
+describe("cdn-config", () => {
   afterEach(() => {
     setCdnBaseUrl(DEFAULT_CDN_BASE);
   });
 
-  it("helperEsmBaseUrl appends /esm for setCdnBaseUrl", () => {
-    expect(helperEsmBaseUrl("http://127.0.0.1:4242")).toBe(
-      "http://127.0.0.1:4242/esm",
-    );
-    expect(helperEsmBaseUrl("http://127.0.0.1:4242/")).toBe(
-      "http://127.0.0.1:4242/esm",
-    );
-  });
-
-  it("setCdnBaseUrl points toEsmShUrl at the helper when configured", () => {
-    setCdnBaseUrl(helperEsmBaseUrl("http://127.0.0.1:9"));
+  it("setCdnBaseUrl points toEsmShUrl at another host", () => {
+    setCdnBaseUrl("http://127.0.0.1:9/esm");
     expect(getCdnBaseUrl()).toBe("http://127.0.0.1:9/esm");
     expect(toEsmShUrl("react", "18")).toBe("http://127.0.0.1:9/esm/react@18");
   });

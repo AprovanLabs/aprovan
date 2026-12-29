@@ -113,9 +113,6 @@ importers:
       '@tiptap/starter-kit':
         specifier: ^3.19.0
         version: 3.20.0
-      '@utdk/telemetry':
-        specifier: ^0.3.0
-        version: 0.3.0
       '@xyflow/react':
         specifier: ^12.8.2
         version: 12.11.2(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(immer@11.1.15)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
@@ -365,9 +362,6 @@ importers:
 
   packages/compiler:
     dependencies:
-      '@utdk/remote':
-        specifier: ^0.1.1
-        version: 0.1.1
       esbuild-wasm:
         specifier: ^0.27.2
         version: 0.27.3
@@ -384,6 +378,12 @@ importers:
       jsdom:
         specifier: ^30.0.1
         version: 30.0.1(@noble/hashes@2.3.0)
+      react:
+        specifier: 19.2.7
+        version: 19.2.7
+      react-dom:
+        specifier: 19.2.7
+        version: 19.2.7(react@19.2.7)
       tsup:
         specifier: ^8.3.5
         version: 8.5.1(jiti@2.7.0)(postcss@8.5.6)(tsx@4.21.0)(typescript@5.9.3)(yaml@2.9.0)
@@ -690,9 +690,6 @@ importers:
 
   packages/ui:
     dependencies:
-      '@aprovan/patchwork':
-        specifier: workspace:*
-        version: link:../compiler
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -736,9 +733,6 @@ importers:
       '@aprovan/node':
         specifier: workspace:*
         version: link:../../packages/node
-      '@aprovan/patchwork':
-        specifier: workspace:*
-        version: link:../../packages/compiler
       '@aprovan/registry-server':
         specifier: ^0.3.0
         version: 0.3.0(zod@3.25.76)
@@ -4979,10 +4973,6 @@ packages:
 
   '@utdk/mcp-core@0.1.2':
     resolution: {integrity: sha512-drhxZ6sKqQrBvgNuu/JXGFJ5hRV+qwHxMzVBebzcJcNPP8mrkSwpiRy6YqzunSKcReB3y4ezAGGx7/uP1RtN0A==}
-    engines: {node: '>=20.0.0'}
-
-  '@utdk/remote@0.1.1':
-    resolution: {integrity: sha512-KGTIFoGENtVQL+PVu7s3AqEb0U4Ad1/cX9rrszsONcouGIYidmi+VadjfjSTPTW+ZiNcIY+QPJyZBpP6SCyTBA==}
     engines: {node: '>=20.0.0'}
 
   '@utdk/remote@0.1.4':
@@ -14487,8 +14477,6 @@ snapshots:
       - debug
       - pg-native
       - supports-color
-
-  '@utdk/remote@0.1.1': {}
 
   '@utdk/remote@0.1.4': {}
 

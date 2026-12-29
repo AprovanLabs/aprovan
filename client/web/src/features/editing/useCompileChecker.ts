@@ -18,7 +18,11 @@ export function useCompileChecker(namespaces: string[]): Checker | undefined {
 
     void (async () => {
       const { createProjectChecker } = await import("@aprovan/editor/ts");
-      const built = await createProjectChecker({ namespaces: ns });
+      const { generateNamespaceTypes } = await import("@workspace-sdk");
+      const built = await createProjectChecker({
+        namespaces: ns,
+        sdkDts: generateNamespaceTypes(ns, [], { serviceRoot: "tools" }),
+      });
       if (cancelled) {
         built.dispose();
         return;

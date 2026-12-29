@@ -78,7 +78,13 @@ export default defineConfig(async () => {
         },
       }),
     ],
-    resolve: { alias: { "@": path.resolve(__dirname, "./src") } },
+    resolve: {
+      alias: {
+        "@": path.resolve(__dirname, "./src"),
+        // Pure, dependency-free generator shared with the gateway.
+        "@workspace-sdk": path.resolve(__dirname, "../../server/workspace/src/apps/namespace-types.ts"),
+      },
+    },
     server: {
       proxy: {
         "/gateway": {

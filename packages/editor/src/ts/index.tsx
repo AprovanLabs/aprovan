@@ -399,12 +399,20 @@ export function createChecker(env: TypeEnvironment): Checker {
 }
 
 export interface CheckerFactoryOptions {
-  /** Service namespaces available to the project (feeds generateNamespaceTypes). */
+  /** Service namespaces available to the project. */
   namespaces: string[];
-  /** Optional precomputed ambient SDK dts (defaults to generateNamespaceTypes). */
+  /** Ambient SDK dts from the host. Defaults to untyped `tools.<namespace>` entries. */
   sdkDts?: string;
   /** Extra virtual files to mount (provider bundles, plugins, …). */
   files?: Record<string, string>;
+}
+
+/** Untyped `tools` root; hosts with real signatures pass `sdkDts`. */
+function defaultSdkDts(namespaces: string[]): string {
+  const roots = [...new Set(namespaces.map((n) => n.split(".")[0] ?? ""))].filter(Boolean);
+  if (roots.length === 0) return "";
+  const members = roots.map((n) => `  ${JSON.stringify(n)}: any;`).join("\n");
+  return `declare const tools: {\n${members}\n};\n`;
 }
 
 /**
@@ -414,10 +422,7 @@ export interface CheckerFactoryOptions {
 export async function createProjectChecker(
   options: CheckerFactoryOptions,
 ): Promise<{ checker: Checker; environment: TypeEnvironment; dispose: () => void }> {
-  const { generateNamespaceTypes } = await import("@aprovan/patchwork/namespace-types");
-  const sdk =
-    options.sdkDts ??
-    generateNamespaceTypes(options.namespaces, [], { serviceRoot: "tools" });
+  const sdk = options.sdkDts ?? defaultSdkDts(options.namespaces);
   const files: Record<string, string> = {
     [AMBIENT_FALLBACK_PATH]: AMBIENT_FALLBACK,
     "/__sdk__.d.ts": sdk,

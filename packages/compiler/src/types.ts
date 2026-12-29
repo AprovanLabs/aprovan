@@ -1,5 +1,5 @@
+import type { NetworkPolicy } from "./mount/network-policy.js";
 import type { VirtualProject } from "./vfs/types.js";
-import type { PluginRegistry } from "./plugins/registry.js";
 
 /**
  * Core types for the Patchwork compiler
@@ -27,11 +27,7 @@ export interface InputSpec {
   description?: string;
 }
 
-/**
- * A single typecheck finding. Formatted into the runtime's existing
- * `Compile failed:` error-telemetry path so the logs panel, problem digest,
- * and self-heal loop pick it up unchanged.
- */
+/** A single typecheck finding. */
 export interface Diagnostic {
   file: string;
   line: number;
@@ -54,16 +50,10 @@ export interface Checker {
 export interface CompileOptions {
   /**
    * When true and a `checker` is supplied, run typechecking before the
-   * esbuild pass. Without a checker the flag is a no-op (call sites already
-   * pass it today; Stream 8 wires the implementation).
+   * esbuild pass. Without a checker the flag is a no-op.
    */
   typescript?: boolean;
-  /**
-   * Workspace path of the source being compiled, for telemetry attribution —
-   * the same role `MountOptions.sourcePath` plays. Without it a compile error
-   * is recorded unattributed, which still reaches every path's problem digest
-   * but cannot be filtered to the file that caused it.
-   */
+  /** Label for the source being compiled, attached to telemetry events. */
   sourcePath?: string;
   /** Optional injected typechecker. See {@link Checker}. */
   checker?: Checker;
@@ -87,16 +77,27 @@ export type MountMode = "embedded" | "iframe";
 export interface MountOptions {
   /** Target DOM element to mount into */
   target: HTMLElement;
-  /** Mount mode: embedded (trusted) or iframe (sandboxed) */
-  mode: MountMode;
+  /** Mount mode: iframe (sandboxed, the default) or embedded (trusted) */
+  mode?: MountMode;
+  /**
+   * Answers this widget's service calls. Overrides the compiler's `call`.
+   * Only namespaces listed in the manifest's `services` are forwarded.
+   */
+  call?: ServiceCall;
   /** CSP sandbox attributes for iframe mode */
   sandbox?: string[];
+  /** Overrides the compiler's `network` policy for this widget. */
+  network?: NetworkPolicy;
   /** Initial props/inputs to pass to widget */
   inputs?: Record<string, unknown>;
-  /** Workspace path of the widget's source, for telemetry attribution. */
+  /** Label for the widget's source, attached to telemetry events. */
   sourcePath?: string;
-  /** Host plugins registered before sandbox creation. */
-  plugins?: PluginRegistry;
+  /**
+   * Iframe mode only. Trusted JavaScript source that runs inside the sandbox
+   * after `tools` is installed and before the widget loads. Hosts use it to
+   * add data or wrappers to `window.tools`. Escape `<` in any inlined data.
+   */
+  guestScript?: string;
 }
 
 // Mounted widget handle
@@ -201,22 +202,26 @@ export interface LoadedImage {
 
 // Compiler factory options
 export interface CompilerOptions {
-  /** Image package to use (e.g., '@aprovan/patchwork-image-shadcnshadcn') */
-  image: string;
-  /** Backend proxy URL for service calls */
-  proxyUrl: string;
   /**
-   * Fetch implementation for service-proxy calls. Lets the host app attach
-   * auth (e.g. gateway bearer token + CloudFront OAC payload hash).
+   * Image package that provides the widget runtime, such as the shadcn
+   * image. Omit for plain React.
+   */
+  image?: string;
+  /** Answers service calls from every widget this compiler mounts. */
+  call?: ServiceCall;
+  /**
+   * Origins sandboxed widgets may reach. Defaults to `[]` (none), or to `"*"`
+   * when `proxyUrl` is set, matching earlier releases.
+   */
+  network?: NetworkPolicy;
+  /** Alternatively, answer calls by POSTing to `<proxyUrl>/<namespace>/<operation>`. */
+  proxyUrl?: string;
+  /**
+   * Fetch implementation for `proxyUrl` calls, e.g. to attach auth headers.
    * Defaults to the global `fetch`.
    */
   proxyFetch?: typeof fetch;
-  /**
-   * Observer for widget runtime events (console output, uncaught errors,
-   * service calls). Service-call attribution also rides to the gateway as
-   * an `X-Telemetry-Source` header, so dispatch spans land in the workspace
-   * telemetry store already tagged with the widget's path.
-   */
+  /** Observer for widget runtime events (console output, errors, service calls). */
   telemetry?: WidgetTelemetryHook;
   /** Session id to include in service-call attribution. */
   telemetrySessionId?: () => string | undefined;
@@ -243,10 +248,10 @@ export interface Compiler {
   /** Get a loaded image (manifest config, runtime prompt, …). */
   getImage(spec: string): LoadedImage | undefined;
 
-  /** Compile widget source to ESM */
+  /** Compile widget source to ESM. Omitted manifest fields get defaults. */
   compile(
     source: string | VirtualProject,
-    manifest: Manifest,
+    manifest?: Partial<Manifest>,
     options?: CompileOptions,
   ): Promise<CompiledWidget>;
 
@@ -260,9 +265,20 @@ export interface Compiler {
   reload(
     mounted: MountedWidget,
     source: string | VirtualProject,
-    manifest: Manifest,
+    manifest?: Partial<Manifest>,
   ): Promise<void>;
 }
+
+/**
+ * The host's answer to a widget's service call. Inside the widget,
+ * `tools.github.repos.list({ per_page: 5 })` arrives here as
+ * `call("github", "repos.list", { per_page: 5 })`. Throw or reject to refuse.
+ */
+export type ServiceCall = (
+  namespace: string,
+  operation: string,
+  args: Record<string, unknown>,
+) => unknown | Promise<unknown>;
 
 /**
  * Service proxy interface - abstracts service calls to backend
@@ -284,7 +300,7 @@ export interface Proxy {
 
 /** Per-call attribution threaded from a mount to the HTTP proxy. */
 export interface WidgetCallMeta {
-  /** Workspace path of the widget's source file, when known. */
+  /** The mount's `sourcePath`, when known. */
   path?: string;
   /** Mount instance id. */
   widgetId?: string;
@@ -292,12 +308,7 @@ export interface WidgetCallMeta {
   traceId?: string;
 }
 
-/**
- * A runtime event observed for a mounted widget: console output, an uncaught
- * error, or a service call. The host app decides what to do with them —
- * patchwork buffers them for the editor's Logs panel and ships console/error
- * events to the gateway's `telemetry` service.
- */
+/** A runtime event observed for a mounted widget: console output, an error, or a service call. */
 export interface WidgetRuntimeEvent {
   kind: "log" | "error" | "service-call";
   at: string;
@@ -317,29 +328,6 @@ export interface WidgetRuntimeEvent {
 }
 
 export type WidgetTelemetryHook = (event: WidgetRuntimeEvent) => void;
-
-/**
- * Service call handler - function that handles calls for a specific namespace
- */
-export type ServiceCallHandler = (
-  procedure: string,
-  args: unknown[],
-) => Promise<unknown>;
-
-/**
- * Global interface definition for code generation
- *
- * Describes available global namespaces and their methods that widgets can call.
- * Used during compilation to generate proper TypeScript declarations.
- */
-export interface GlobalInterfaceDefinition {
-  /** Namespace name (e.g., 'git', 'github') */
-  name: string;
-  /** Methods available on this namespace (supports nested paths like 'repos.list') */
-  methods: string[];
-  /** Optional TypeScript type definitions for methods */
-  types?: string;
-}
 
 // Message types for iframe bridge
 export type BridgeMessageType = "service-call" | "service-result" | "error";
