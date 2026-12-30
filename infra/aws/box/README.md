@@ -95,7 +95,7 @@ The browser SSH client in the Lightsail console also works. Run `docker` with
 Tenants share port 443 through the [shared router](ROUTER.md).
 
 Each tenant has a private directory and its own Docker network: `laurelin`,
-`coordinator`, `sandbox`, and `zolvery`. Put its Compose file in
+`coordinator`, `sandbox`, `zolvery`, and `registry`. Put its Compose file in
 `/srv/<tenant>` and join only that network:
 
 ```yaml
@@ -147,6 +147,14 @@ uses up to 200 MB more. One access key in a root-owned file under
 IP. Copies of its data may last at most 30 days, which limits how long manual
 snapshots and retired instances can be kept.
 [zolvery/README.md](zolvery/README.md) covers setup, deploys, and backups.
+
+## Hosted Registry
+
+The invite-only hosted Registry service runs in the `registry` tenant at
+https://registry.aprovan.com. Its server is capped at 384 MB and half a CPU, its
+proxy at 64 MB, and both are stopped first when memory runs out. It holds no
+AWS credentials. [registry/README.md](registry/README.md) covers deploys and
+invitations.
 
 ## What fits
 

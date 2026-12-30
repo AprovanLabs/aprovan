@@ -11,6 +11,7 @@ and they never install or change the router themselves.
 ```
 TENANT       HOSTNAME               PORT  [proxy]
 coordinator  *                      443
+registry     registry.aprovan.com     10443 proxy
 laurelin     laurelin.aprovan.com   8443  proxy
 zolvery      zolvery.com            9443  proxy
 zolvery      www.zolvery.com        9443  proxy

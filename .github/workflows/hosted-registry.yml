@@ -1,0 +1,41 @@
+name: Hosted Registry
+
+# Verifies @aprovan/session and @aprovan/hosted-registry. Deploys are manual.
+
+on:
+  pull_request:
+    paths: &paths
+      - "packages/session/**"
+      - "packages/hosted-registry/**"
+      - "packages/ui/src/theme.css"
+      - "infra/aws/box/registry/**"
+      - ".github/workflows/hosted-registry.yml"
+  push:
+    branches: [main]
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hosted-registry-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  HUSKY: 0
+  TURBO_TELEMETRY_DISABLED: 1
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: pnpm install --frozen-lockfile --filter '@aprovan/hosted-registry...'
+      - run: pnpm turbo run test --filter '@aprovan/hosted-registry...'
+      - run: bash -n infra/aws/box/registry/deploy.sh && bash -n infra/aws/box/registry/host.sh
