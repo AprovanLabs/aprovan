@@ -6,6 +6,7 @@ export {
   type FailureKind,
   type Fold,
   isSandboxError,
+  MAX_DEPTH,
   type Json,
   type Limits,
   SandboxError,

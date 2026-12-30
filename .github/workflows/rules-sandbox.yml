@@ -7,11 +7,13 @@ on:
   pull_request:
     paths:
       - "packages/rules-sandbox/**"
+      - "pnpm-lock.yaml"
       - ".github/workflows/rules-sandbox.yml"
   push:
     branches: [main]
     paths:
       - "packages/rules-sandbox/**"
+      - "pnpm-lock.yaml"
       - ".github/workflows/rules-sandbox.yml"
   workflow_dispatch:
 

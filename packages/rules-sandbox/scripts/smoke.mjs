@@ -56,9 +56,10 @@ const program = '(s, m, seed) => s + m * seed';
 const box = await main.createSandbox();
 assert.equal(await main.createRules(box, program).apply(1, 2, 3), 7);
 
-const worker = host.createWorker(() => host.connectWorker(new Worker(new URL('./worker.mjs', import.meta.url))));
+const worker = host.createWorker(() => host.connectWorker(new Worker(new URL('./worker.mjs', import.meta.url), { resourceLimits: { stackSizeMb: 1 } })));
 const rules = host.createRules(worker, program);
 assert.deepEqual(await rules.replay(0, [1, 2, 3], 2, { chunk: 2 }), { state: 12, applied: 3 });
+await assert.rejects(worker.run('(function f() { return f() + 1; })', []), (e) => e.kind === 'memory');
 await assert.rejects(worker.run('(', []), (e) => e instanceof main.SandboxError && e.kind === 'program');
 
 const strict = host.createWorker(

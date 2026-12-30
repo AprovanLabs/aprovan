@@ -20,6 +20,9 @@ to WebAssembly. It moved here from Zolvery's `packages/sandbox`.
 - Work is metered by interpreter checks and by fuel counted inside the
   engine's WebAssembly. Memory, stack, input, and output are capped. The
   engine binary is pinned by hash.
+- The stack is capped at 128 KiB, because metering enlarges host frames and
+  a larger stack lets Chromium workers fail earlier than Node. Nesting of
+  inputs and outputs is capped at 256 levels, and workers exchange JSON text.
 - One `Executor` interface covers the in-thread sandbox and a supervised
   worker. `createRules` adds `apply` and chunked `replay` on top of it.
 - The supervised worker, with its wall-clock backstop and bounded queue,
@@ -38,7 +41,7 @@ to WebAssembly. It moved here from Zolvery's `packages/sandbox`.
 ## Consequences
 
 - Each run reparses its program, so long replays batch moves in chunks.
-- Upgrading the engine or changing metering can change results. Such a
-  change must also change `ENGINE`.
+- Upgrading the engine or changing metering or limits can change results.
+  Such a change must also change `ENGINE`, which carries a revision.
 - The package stays out of `publish.yml` until npm publishing works again.
 - Zolvery keeps its copy until a release exists.

@@ -85,7 +85,46 @@ describe('rules', () => {
     await expect(rules.replay(0, [1, -1])).rejects.toMatchObject({
       kind: 'thrown',
       message: 'negative',
+      moveIndex: 1,
     });
+    await expect(
+      rules.replay(0, [1, 2, 3, 4, -1, 5], null, { chunk: 3 }),
+    ).rejects.toMatchObject({ moveIndex: 4 });
+    const colon = createRules(box, '() => { throw new Error("9:x"); }');
+    await expect(colon.replay(0, [1])).rejects.toMatchObject({
+      message: '9:x',
+      moveIndex: 0,
+    });
+    for (const p of ['(', '() => ({ toJSON() { throw new Error("x"); } })']) {
+      const e = await createRules(box, p)
+        .replay(0, [1])
+        .catch((e) => e);
+      expect(e.name).toBe('SandboxError');
+      expect(e.moveIndex).toBeUndefined();
+    }
+  });
+
+  it('copies the state when no move is applied', async () => {
+    const rules = createRules<S, number, number>(box, counter);
+    const state = { n: 1 };
+    for (const out of [
+      await rules.replay(state, []),
+      await rules.replay(state, [1], 1, { until: () => true }),
+    ]) {
+      expect(out.state).toEqual(state);
+      expect(out.state).not.toBe(state);
+    }
+  });
+
+  it('refuses unknown options', async () => {
+    expect(() => createRules(box, counter, { limit: {} } as any)).toThrow(
+      TypeError,
+    );
+    const rules = createRules(box, counter);
+    for (const bad of [{ chunks: 2 }, { until: 1 }, { onChunk: 'x' }])
+      await expect(rules.replay(0, [], 1, bad as any)).rejects.toThrow(
+        TypeError,
+      );
   });
 
   it('keeps folding intact when the program tampers with builtins', async () => {

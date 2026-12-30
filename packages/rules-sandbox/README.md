@@ -53,6 +53,10 @@ app.step;
 
 Every move in a replay receives the same `seed`. A program that draws random numbers should keep a cursor in its state. Within a chunk, state stays in memory. Between chunks it passes through JSON and the next chunk starts in a fresh engine, so keep `chunk` fixed when results must match.
 
+A replay can differ from repeated `apply` calls when a program keeps state outside its return value, such as a module variable, or returns values JSON changes, such as `NaN` or `undefined` fields. Keep all state in the return value and make it plain JSON. Use `chunk: 1` to match `apply`.
+
+Limits apply per chunk, so a replay can spend up to `ceil(moves / chunk)` budgets. Bound the total with `maxMoves`, `chunk`, and `limits.ticks`, or throw from `onChunk` once a replay has taken too long.
+
 The type parameters describe the expected result. Validate results from untrusted programs.
 
 ### Executors
@@ -80,13 +84,18 @@ import { Worker } from 'node:worker_threads';
 import { connectWorker, createRules, createWorker } from '@aprovan/rules-sandbox/host';
 
 const worker = createWorker(
-  () => connectWorker(new Worker(new URL('./worker.js', import.meta.url))),
+  () =>
+    connectWorker(
+      new Worker(new URL('./worker.js', import.meta.url), {
+        resourceLimits: { maxOldGenerationSizeMb: 128 },
+      }),
+    ),
   { timeoutMs: 5000, queue: 64 },
 );
 const rules = createRules(worker, program);
 ```
 
-In a browser, pass `self` to `serveWorker` and a web `Worker` to `connectWorker`. The `/host` entry has everything except `createSandbox` and doesn't load the engine.
+On Node, set `resourceLimits` so the worker's own heap is capped too. Leave its `stackSizeMb` at 1 or more. In a browser, pass `self` to `serveWorker` and a web `Worker` to `connectWorker`. The `/host` entry has everything except `createSandbox` and doesn't load the engine.
 
 `createWorker` runs one call at a time on a single worker. It starts the worker on demand and replaces one that fails or overruns.
 
@@ -98,6 +107,10 @@ In a browser, pass `self` to `serveWorker` and a web `Worker` to `connectWorker`
 | `waitMs` | 5000 | Longest a call waits. |
 | `idleMs` | 60000 | An unused worker stops after this long. |
 
+On a slow or CPU-capped host, `timeoutMs` can pass before a full budget is spent, and the run then fails with `engine` where other hosts report `budget`. Raise `timeoutMs` or lower `ticks` there.
+
+Calls over the `programChars` or `inputChars` they carry are refused before they queue. So are calls over the limits of the sandbox in the worker, once a worker has started and when `serveWorker` was given that sandbox directly.
+
 `stats()` reports `{ waiting, busy, alive }` and `close()` shuts the worker down. Scheduling across tenants belongs in the host, in front of this queue.
 
 ### Errors
@@ -108,19 +121,21 @@ Failures reject with a `SandboxError`. `isSandboxError(e)` also recognizes error
 | --- | --- |
 | `budget` | The program used up its work budget. |
 | `memory` | The program used too much memory or stack. |
-| `size` | The program, input, output, or replay was too large. |
+| `size` | The program, input, output, or replay was too large, or a value was nested too deeply. |
 | `program` | The program is malformed, failed to load, or isn't a synchronous function. |
 | `thrown` | The function threw. |
 | `engine` | The engine or worker failed, or the worker overran `timeoutMs`. |
 | `busy` | The queue was full or closed, or the call waited too long. The run never started. |
 
-`engine` and `busy` depend on the host. The others are reproducible. Messages of `program` and `thrown` can contain text chosen by the program, so don't show them to other users unfiltered. Invalid limits and inputs that JSON can't encode throw a `TypeError` or `RangeError`.
+When a move throws during `fold` or `replay`, `moveIndex` holds its index in `moves`. It is absent when no single move is to blame, as with `budget`, `size`, and most `memory` failures.
+
+`engine` and `busy` depend on the host. The others are reproducible. A program can imitate `memory` by throwing an error with the engine's wording, so treat that kind as a failure and draw no further conclusions from it. Messages of `program` and `thrown` can contain text chosen by the program, so don't show them to other users unfiltered. Unknown options, invalid limits, and inputs that JSON can't encode throw a `TypeError` or `RangeError`.
 
 ## Guarantees
 
 - Each run gets a fresh engine instance. Nothing survives between runs.
 - The program has no I/O, clock, or randomness. `Date`, `Promise`, `WeakRef`, `performance`, and `SharedArrayBuffer` are absent, and `Math.random` throws. Pass any seed or time as an argument.
-- The same program, arguments, and limits give the same result or the same failure under the same `ENGINE`. Store `ENGINE` beside anything you may replay later.
+- The same program, arguments, and limits give the same result or the same failure under the same `ENGINE`. Store `ENGINE` beside anything you may replay later. It names the engine build and this package's revision of its metering and limits, as in `quickjs-wasi@3.12.0+r1`.
 
 The engine is pinned to one exact build, and `createSandbox` refuses any other binary. Results are guaranteed between two runs in this sandbox. Native JavaScript engines can differ in `Math` functions such as `sin` and `pow`.
 
@@ -132,9 +147,13 @@ Set limits in `createSandbox`, in `createRules`, or on a single call. The most s
 | --- | --- |
 | `ticks` | 2000 interrupt checks, roughly 10,000 operations each |
 | `memoryBytes` | 32 MiB |
-| `stackBytes` | 256 KiB, at most 512 KiB |
+| `stackBytes` | 128 KiB, which is also the most allowed |
 | `programChars` | 4 Mi characters |
 | `inputChars`, `outputChars` | 2 Mi characters of JSON |
+
+`stackBytes` allows about 500 nested calls of a plain function. A larger stack would let a browser worker run out of its own stack before the engine does, and hosts would disagree.
+
+Each input or output value may nest arrays and objects at most `MAX_DEPTH` (256) levels deep. Deeper values fail with `size`. Output far deeper than that, past about 1,600 levels, exhausts the engine's stack first and fails with `memory`.
 
 `ticks` also bounds the work builtins do between interrupt checks, such as a string search or a walk over a sparse array. `createSandbox` rewrites the engine so that every function call and loop iteration in its WebAssembly spends fuel. A run gets 20 million units plus 250,000 per tick, roughly a second or two at the default. Code heavy on builtins can run out of fuel before ticks. Either limit fails with `budget`, at the same point on every host. Fuel tracks time only loosely, so large budgets still need a worker's `timeoutMs`.
 
@@ -157,7 +176,7 @@ pnpm --filter @aprovan/rules-sandbox check     # types, tests, build, and a smok
 pnpm --filter @aprovan/rules-sandbox release   # dry run of a GitHub release
 ```
 
-`release --yes` publishes from a clean `main`. Add `--npm` to publish the same tarball to npm. If a change can alter results or where a budget runs out, change `ENGINE` too.
+`release --yes` publishes from a clean `main`. `release --npm --yes` then publishes that release's tarball to npm. If a change can alter results or where a limit is hit, raise the revision in `ENGINE` and update the cutoffs pinned in the tests.
 
 ## License
 

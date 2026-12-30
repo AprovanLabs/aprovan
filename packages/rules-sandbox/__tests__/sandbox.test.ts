@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
-import { DEFAULT_STACK_SIZE, MAX_STACK_SIZE } from 'quickjs-wasi';
+import { MAX_STACK_SIZE } from 'quickjs-wasi';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   createSandbox,
@@ -9,6 +9,7 @@ import {
   ENGINE,
   type Executor,
   isSandboxError,
+  MAX_DEPTH,
   type SandboxError,
 } from '../src/index.js';
 import { sha256 } from '../src/sha256.js';
@@ -121,16 +122,9 @@ describe('sandbox', () => {
       );
     expect(await outcome(1000)).toBe('ok');
     expect(await outcome(1e9)).toBe('budget');
-    // Find the edge, then check that it stays put.
-    let lo = 1000;
-    let hi = 2e6;
-    while (hi - lo > 1) {
-      const mid = Math.floor((lo + hi) / 2);
-      if ((await outcome(mid)) === 'ok') lo = mid;
-      else hi = mid;
-    }
-    expect(await outcome(lo)).toBe('ok');
-    expect(await outcome(hi)).toBe('budget');
+    expect(await outcome(767_647)).toBe('ok');
+    expect(await outcome(767_647)).toBe('ok');
+    expect(await outcome(767_648)).toBe('budget');
   });
 
   it('spends the same budget every time', async () => {
@@ -169,15 +163,96 @@ describe('sandbox', () => {
     ).toBe(2);
   });
 
-  it('names the pinned engine', () => {
-    const pkg = JSON.parse(
-      readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
-    );
-    expect(ENGINE).toBe(`quickjs-wasi@${pkg.dependencies['quickjs-wasi']}`);
+  it('pins exact cutoffs to the engine revision', async () => {
+    // When a cutoff moves, raise the revision in ENGINE and record the new
+    // numbers here.
+    const pinned = {
+      engine: 'quickjs-wasi@3.12.0+r1',
+      stackBytes: 128 * 1024,
+      depth: 256,
+      cutoffs: [
+        [
+          '(n) => { const a = []; a.length = n; a.reverse(); return 1; }',
+          767_647,
+          'budget',
+        ],
+        [
+          '(n) => { let s = 0; for (let i = 0; i < n; i++) s += i; return s; }',
+          24_991,
+          'budget',
+        ],
+        [
+          '(n) => { const f = (k) => (k ? f(k - 1) + 1 : 0); return f(n); }',
+          507,
+          'memory',
+        ],
+      ] as const,
+    };
+    expect(ENGINE).toBe(pinned.engine);
+    expect(DEFAULT_LIMITS.stackBytes).toBe(pinned.stackBytes);
+    expect(MAX_DEPTH).toBe(pinned.depth);
+    for (const [program, most, over] of pinned.cutoffs) {
+      await box.run(program, [most], { ticks: 5 });
+      await expect(
+        box.run(program, [most + 1], { ticks: 5 }),
+      ).rejects.toMatchObject({ kind: over });
+    }
   });
 
-  it('matches the engine stack sizes', () => {
-    expect(DEFAULT_LIMITS.stackBytes).toBe(DEFAULT_STACK_SIZE);
+  it('keeps the stack within what browser workers allow', async () => {
+    expect(DEFAULT_LIMITS.stackBytes).toBeLessThanOrEqual(MAX_STACK_SIZE);
+    await expect(
+      createSandbox({ limits: { stackBytes: 128 * 1024 + 1 } }),
+    ).rejects.toThrow(RangeError);
+  });
+
+  it('refuses unknown options', async () => {
+    await expect(createSandbox({ limit: {} } as any)).rejects.toThrow(
+      /Unknown sandbox option "limit"/,
+    );
+    await expect(
+      box.fold('(s) => s', { state: 0, moves: [], sed: 1 } as any),
+    ).rejects.toThrow(/Unknown fold option/);
+  });
+
+  it('bounds nesting depth in both directions', async () => {
+    const roomy = await createSandbox();
+    const nest = (n: number) => {
+      let v: unknown = 0;
+      for (let i = 0; i < n; i++) v = i % 2 ? [v] : { v };
+      return v;
+    };
+    const size = { kind: 'size' };
+    const make =
+      '(n) => { let v = 0; for (let i = 0; i < n; i++) v = [v]; return v; }';
+    expect(await roomy.run(make, [MAX_DEPTH])).toHaveLength(1);
+    for (const n of [MAX_DEPTH + 1, 1000])
+      await expect(roomy.run(make, [n])).rejects.toMatchObject(size);
+    // Past what the engine itself can encode, the failure is still a limit.
+    await expect(roomy.run(make, [3000])).rejects.toMatchObject({
+      kind: 'memory',
+    });
+
+    const fits = nest(MAX_DEPTH);
+    const over = nest(MAX_DEPTH + 1);
+    expect(await roomy.run('(v) => v', [fits])).toEqual(fits);
+    for (const v of [over, nest(100_000)])
+      await expect(roomy.run('() => 1', [v])).rejects.toMatchObject(size);
+    const text = '[{"\\'.repeat(400) + '[{'.repeat(400);
+    expect(await roomy.run('(v) => v', [text])).toBe(text);
+
+    expect(
+      await roomy.fold('(s, m) => m', { state: fits, moves: [fits] }),
+    ).toEqual(fits);
+    for (const fold of [
+      { state: over, moves: [] },
+      { state: 0, moves: [over] },
+      { state: 0, moves: [], seed: over },
+    ])
+      await expect(roomy.fold('(s) => s', fold)).rejects.toMatchObject(size);
+    await expect(
+      roomy.fold('(s) => [s]', { state: fits, moves: [1] }),
+    ).rejects.toMatchObject(size);
   });
 
   it('refuses limits that would switch a cap off', async () => {

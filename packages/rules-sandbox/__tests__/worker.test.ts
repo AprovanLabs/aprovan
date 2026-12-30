@@ -81,6 +81,28 @@ describe('worker transport', () => {
     await expect(h.run('ok', [])).rejects.toMatchObject({ kind: 'engine' });
   });
 
+  it('sends results as JSON text', async () => {
+    const { port1, port2 } = new MessageChannel();
+    serveWorker(port2, createSandbox());
+    const sent: any[] = [];
+    port1.on('message', (m) => sent.push(m));
+    const h = connectWorker(port1);
+    const deep = await h.run(
+      '() => { let v = 0; for (let i = 0; i < 256; i++) v = [v]; return v; }',
+      [],
+    );
+    expect(sent[1].output).toBe(JSON.stringify(deep));
+    expect(sent[1].output).toHaveLength(513);
+    await expect(
+      h.fold('(s, m, seed) => { if (m === seed) throw new Error("x"); }', {
+        state: 0,
+        moves: [1, 2],
+        seed: 2,
+      }),
+    ).rejects.toMatchObject({ kind: 'thrown', moveIndex: 1 });
+    h.kill();
+  });
+
   it('speaks to browser-style ports', async () => {
     const { port1, port2 } = new globalThis.MessageChannel();
     const web = (p: MessagePort) => ({
@@ -229,6 +251,34 @@ describe('supervised worker', () => {
     expect(() => createWorker(() => pair(never), { timeoutMs: 0 })).toThrow(
       RangeError,
     );
+  });
+
+  it('refuses oversized calls before queueing them', async () => {
+    let spawned = 0;
+    const exec = createWorker(
+      () => {
+        spawned++;
+        return pair(createSandbox({ limits: { inputChars: 100 } }));
+      },
+      { queue: 0 },
+    );
+    const size = { kind: 'size' };
+    await expect(
+      exec.run('() => 1', [], { programChars: 3 }),
+    ).rejects.toMatchObject(size);
+    expect(spawned).toBe(0);
+    await exec.run('() => 1', []);
+    const running = exec.run('() => 2', []);
+    await expect(exec.run('() => 1', ['x'.repeat(200)])).rejects.toMatchObject(
+      size,
+    );
+    expect(await running).toBe(2);
+    expect(
+      await exec.run('(s) => s.length', ['x'.repeat(200)], {
+        inputChars: 500,
+      }),
+    ).toBe(200);
+    exec.close();
   });
 
   it('runs rules on a real sandbox', async () => {

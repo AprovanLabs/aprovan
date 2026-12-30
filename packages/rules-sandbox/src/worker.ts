@@ -4,6 +4,8 @@ import {
   checkCounts,
   checkLimits,
   checkProgram,
+  checkSizes,
+  decodeFold,
   type Executor,
   encodeArgs,
   encodeFold,
@@ -12,6 +14,7 @@ import {
   type Limits,
   MAX_MESSAGE,
   SandboxError,
+  sandboxLimits,
 } from './contract.js';
 
 type Listener = (event: any) => void;
@@ -36,9 +39,13 @@ interface Request {
   limits?: Partial<Limits>;
 }
 type Reply =
-  | { ready: true }
-  | { id: number; value: unknown }
-  | { id: number; error: { kind: FailureKind; message: string } };
+  | { ready: true; limits?: Limits }
+  // Results travel as JSON text, which every host's structured clone accepts.
+  | { id: number; output: string }
+  | {
+      id: number;
+      error: { kind: FailureKind; message: string; moveIndex?: number };
+    };
 
 function listen(port: Port, event: string, fn: Listener) {
   if (typeof port.on === 'function') port.on(event, fn);
@@ -62,20 +69,29 @@ export function serveWorker(
 ): void {
   const ready = Promise.resolve(executor);
   // A worker that failed to load is ready too: its calls fail at once.
-  const announce = () => port.postMessage({ ready: true } satisfies Reply);
-  ready.then(announce, announce);
+  const announce = (limits?: Limits) =>
+    port.postMessage({ ready: true, limits } satisfies Reply);
+  ready.then(
+    (ex) => announce(sandboxLimits.get(ex)),
+    () => announce(),
+  );
   receive(port, async ({ id, fold, program, input, limits }: Request) => {
     let reply: Reply;
     try {
       const ex = await ready;
       const value = fold
-        ? await ex.fold(program, decode(input), limits)
+        ? await ex.fold(program, decodeFold(input), limits)
         : await ex.run(program, JSON.parse(input), limits);
-      reply = { id, value };
+      reply = { id, output: JSON.stringify(value) ?? 'null' };
       port.postMessage(reply);
     } catch (e) {
-      const kind = isSandboxError(e) ? e.kind : 'engine';
-      reply = { id, error: { kind, message: text(e, 'The engine failed') } };
+      const message = text(e, 'The engine failed');
+      reply = {
+        id,
+        error: isSandboxError(e)
+          ? { kind: e.kind, message, moveIndex: e.moveIndex }
+          : { kind: 'engine', message },
+      };
       port.postMessage(reply);
     }
   });
@@ -113,15 +129,26 @@ export function connectWorker(port: Port): WorkerHandle {
   };
 
   receive(port, (reply: Reply) => {
+    if ('ready' in reply) {
+      if (reply.limits) sandboxLimits.set(handle, reply.limits);
+      loaded();
+      return;
+    }
     loaded();
-    if ('ready' in reply) return;
     const p = pending.get(reply.id);
     if (!p) return;
     pending.delete(reply.id);
     if (!pending.size) port.unref?.();
-    if ('error' in reply)
-      p.no(new SandboxError(reply.error.kind, reply.error.message));
-    else p.ok(reply.value);
+    if ('error' in reply) {
+      const { kind, message, moveIndex } = reply.error;
+      p.no(new SandboxError(kind, message, moveIndex));
+      return;
+    }
+    try {
+      p.ok(JSON.parse(reply.output));
+    } catch {
+      p.no(new SandboxError('engine', 'The worker sent an unreadable reply'));
+    }
   });
   listen(port, 'error', (e) => fail(text(e, "The worker couldn't start")));
   listen(port, 'messageerror', () =>
@@ -165,16 +192,11 @@ type Send = (call: Call) => Promise<unknown>;
 // Lets a supervisor hand its encoded input straight to a connected worker.
 const senders = new WeakMap<WorkerHandle, Send>();
 
-const decode = (input: string) => {
-  const [state, moves, seed] = JSON.parse(input);
-  return { state, moves, seed };
-};
-
 const deliver = (w: WorkerHandle, c: Call): Promise<unknown> => {
   const send = senders.get(w);
   if (send) return send(c);
   return c.fold
-    ? w.fold(c.program, decode(c.input), c.limits)
+    ? w.fold(c.program, decodeFold(c.input), c.limits)
     : w.run(c.program, JSON.parse(c.input), c.limits);
 };
 
@@ -186,12 +208,11 @@ function executorOf(send: Send): Executor {
     limits?: Partial<Limits>,
   ) => {
     checkProgram(program);
-    return send({
-      fold,
-      program,
-      input: encode(),
-      limits: limits === undefined ? undefined : checkLimits(limits),
-    });
+    const own = limits === undefined ? undefined : checkLimits(limits);
+    if (own) checkSizes(own, program);
+    const input = encode();
+    if (own) checkSizes(own, program, input);
+    return send({ fold, program, input, limits: own });
   };
   return {
     run: (program, args, limits) =>
@@ -202,7 +223,11 @@ function executorOf(send: Send): Executor {
 }
 
 export interface WorkerOptions {
-  /** Wall-clock limit on one run. The worker is killed when it passes. */
+  /**
+   * Wall-clock limit on one run. The worker is killed when it passes. Keep it
+   * well above the time a full budget takes on the slowest host, or runs that
+   * should end in `budget` end in `engine`.
+   */
   timeoutMs: number;
   /** Wall-clock limit on starting a worker. */
   startMs: number;
@@ -281,6 +306,8 @@ export function createWorker(
   let busy = false;
   let closed = false;
   let idle: Timer | undefined;
+  // What the last worker enforced, so oversized calls never take a place.
+  let known: Partial<Limits> = {};
 
   const drop = (
     w: Live,
@@ -331,6 +358,7 @@ export function createWorker(
       if (!w.started) {
         await within(w, o.startMs, w.handle.ready!);
         w.started = true;
+        known = sandboxLimits.get(w.handle) ?? {};
       }
       return await within(w, o.timeoutMs, job.call(w.handle));
     } catch (e) {
@@ -377,7 +405,10 @@ export function createWorker(
     });
 
   return {
-    ...executorOf((c) => enqueue((w) => deliver(w, c))),
+    ...executorOf(async (c) => {
+      if (!closed) checkSizes({ ...known, ...c.limits }, c.program, c.input);
+      return enqueue((w) => deliver(w, c));
+    }),
     stats: () => ({ waiting: jobs.length, busy, alive: live !== null }),
     close() {
       closed = true;

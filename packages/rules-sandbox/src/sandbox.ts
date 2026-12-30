@@ -1,9 +1,12 @@
 import { loadWasm } from '#wasm';
 import { Intrinsics, JSException, QuickJS } from 'quickjs-wasi';
 import {
+  checkKeys,
   checkLimits,
   checkProgram,
+  checkSizes,
   DEFAULT_LIMITS,
+  deepError,
   ENGINE,
   type Executor,
   encodeArgs,
@@ -12,6 +15,8 @@ import {
   type Limits,
   MAX_MESSAGE,
   SandboxError,
+  sandboxLimits,
+  tooDeep,
 } from './contract.js';
 import { meter, REFILL, SLICE } from './meter.js';
 import { sha256 } from './sha256.js';
@@ -34,14 +39,14 @@ const ENGINE_SHA256 =
 // first; fuel stops builtins that do a lot of work without a tick.
 const FUEL_BASE = 20_000_000;
 const FUEL_PER_TICK = 250_000;
+// `atob` and `btoa` bring `DOMException` with them. All three are deterministic.
 const INTRINSICS =
   (Intrinsics.ALL &
     ~(
       Intrinsics.DATE |
       Intrinsics.PROMISE |
       Intrinsics.WEAK_REF |
-      Intrinsics.PERFORMANCE |
-      Intrinsics.DOM_EXCEPTION
+      Intrinsics.PERFORMANCE
     )) >>>
   0;
 
@@ -64,7 +69,7 @@ const wasi = (memory: WebAssembly.Memory, refill: () => boolean) => ({
 
 // Runs before the program and keeps its own references, so the program
 // cannot change how results and errors are encoded.
-const prelude = (helpers: string, call: string) => `(() => {
+const prelude = (helpers: string, call: string, where = '') => `(() => {
   'use strict';
   const { parse, stringify } = JSON;
   const { apply } = Reflect;
@@ -85,7 +90,7 @@ const prelude = (helpers: string, call: string) => `(() => {
     } catch (e) {
       let m = '';
       try { m = str(e !== null && typeof e === 'object' ? e.message : e); } catch {}
-      return 'e' + slice(m, 0, ${MAX_MESSAGE});
+      return 'e' + ${where}slice(m, 0, ${MAX_MESSAGE});
     }
   };
 })()`;
@@ -96,20 +101,23 @@ const RUN = prelude('', 'apply(fn, undefined, parse(input))');
 const FOLD = prelude(
   `
   const bare = Object.setPrototypeOf;
+  let at = '';
   const fold = (fn, input) => {
-    const moves = input[1];
-    const n = moves.length;
-    const args = bare([null, null, input[2]], null);
+    const n = input.length;
+    const args = bare([null, null, input[1]], null);
     let state = input[0];
-    for (let i = 0; i < n; i++) {
+    for (let i = 2; i < n; i++) {
+      at = i - 2;
       args[0] = state;
-      args[1] = moves[i];
+      args[1] = input[i];
       state = apply(fn, undefined, args);
       if (state === undefined) state = null;
     }
+    at = '';
     return state;
   };`,
   'fold(fn, parse(input))',
+  "at + ':' + ",
 );
 
 function classify(message: string, fallback: FailureKind): SandboxError {
@@ -161,6 +169,7 @@ const loadShared = () =>
 export async function createSandbox(
   options: SandboxOptions = {},
 ): Promise<Executor> {
+  checkKeys<SandboxOptions>(options, { limits: true, wasm: true }, 'sandbox');
   const base: Limits = { ...DEFAULT_LIMITS, ...checkLimits(options.limits) };
   const wasm =
     options.wasm === undefined
@@ -175,12 +184,9 @@ export async function createSandbox(
   ): Promise<unknown> {
     const limits = own === undefined ? base : { ...base, ...checkLimits(own) };
     checkProgram(program);
-    if (program.length > limits.programChars) {
-      throw new SandboxError('size', 'The program is too large');
-    }
+    checkSizes(limits, program);
     const input = encode();
-    if (input.length > limits.inputChars)
-      throw new SandboxError('size', 'The input is too large');
+    checkSizes(limits, program, input);
 
     let ticks = 0;
     // The engine starts with one slice.
@@ -225,8 +231,16 @@ export async function createSandbox(
       if (spent()) throw budget();
       if (out === 's')
         throw new SandboxError('size', 'The output is too large');
-      if (out[0] === 'e') throw classify(out.slice(1), 'thrown');
-      return JSON.parse(out.slice(1));
+      if (out[0] === 'e') {
+        if (driver !== FOLD) throw classify(out.slice(1), 'thrown');
+        const cut = out.indexOf(':');
+        const e = classify(out.slice(cut + 1), 'thrown');
+        if (cut === 1) throw e;
+        throw new SandboxError(e.kind, e.message, Number(out.slice(1, cut)));
+      }
+      const json = out.slice(1);
+      if (tooDeep(json)) throw deepError('output');
+      return JSON.parse(json);
     } catch (e) {
       if (e instanceof SandboxError) throw e;
       if (spent()) throw budget();
@@ -237,10 +251,12 @@ export async function createSandbox(
     }
   }
 
-  return {
+  const box: Executor = {
     run: (program, args, limits) =>
       execute(RUN, program, () => encodeArgs(args), limits),
     fold: (program, fold, limits) =>
       execute(FOLD, program, () => encodeFold(fold), limits),
   };
+  sandboxLimits.set(box, base);
+  return box;
 }

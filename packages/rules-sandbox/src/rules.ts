@@ -1,8 +1,11 @@
 import {
   checkCounts,
+  checkKeys,
   checkLimits,
   checkProgram,
+  copyJson,
   type Executor,
+  isSandboxError,
   type Limits,
   SandboxError,
 } from './contract.js';
@@ -10,7 +13,10 @@ import {
 export interface ReplayLimits {
   /** Moves applied in one run. */
   chunk: number;
-  /** Most moves one replay accepts. */
+  /**
+   * Most moves one replay accepts. With `chunk` and `limits.ticks` it bounds
+   * the work of the whole replay.
+   */
   maxMoves: number;
 }
 
@@ -47,7 +53,9 @@ export interface Rules<S = unknown, M = unknown, Seed = unknown> {
   /**
    * Applies moves in order, `chunk` at a time. Each chunk is one run in a
    * fresh engine instance, and state crosses between chunks as JSON. The same
-   * inputs and `chunk` give the same result.
+   * inputs and `chunk` give the same result. A program that keeps state
+   * outside its return value, or returns values JSON changes, can give a
+   * different result than repeated `apply` calls.
    */
   replay(
     state: S,
@@ -74,6 +82,7 @@ export function createRules<S = unknown, M = unknown, Seed = unknown>(
   options: RulesOptions = {},
 ): Rules<S, M, Seed> {
   checkProgram(program);
+  checkKeys<RulesOptions>(options, { limits: true }, 'rules');
   const base = checkLimits(options.limits);
   const fold = async (
     state: S,
@@ -88,6 +97,20 @@ export function createRules<S = unknown, M = unknown, Seed = unknown>(
 
     async replay(state, moves, seed, o = {}) {
       if (!Array.isArray(moves)) throw new TypeError('moves must be an array');
+      checkKeys<ReplayOptions<S>>(
+        o,
+        {
+          chunk: true,
+          maxMoves: true,
+          limits: true,
+          until: true,
+          onChunk: true,
+        },
+        'replay',
+      );
+      for (const k of ['until', 'onChunk'] as const)
+        if (o[k] !== undefined && typeof o[k] !== 'function')
+          throw new TypeError(`${k} must be a function`);
       const { chunk, maxMoves } = {
         ...DEFAULT_REPLAY,
         ...checkCounts<ReplayLimits>(
@@ -104,11 +127,17 @@ export function createRules<S = unknown, M = unknown, Seed = unknown>(
       let applied = 0;
       while (applied < total && !o.until?.(state)) {
         const part = moves.slice(applied, applied + chunk);
-        state = await fold(state, part, seed, limits);
+        try {
+          state = await fold(state, part, seed, limits);
+        } catch (e) {
+          if (isSandboxError(e) && e.moveIndex !== undefined)
+            throw new SandboxError(e.kind, e.message, applied + e.moveIndex);
+          throw e;
+        }
         applied += part.length;
         await o.onChunk?.(state, applied);
       }
-      return { state, applied };
+      return { state: applied ? state : (copyJson(state) as S), applied };
     },
   };
 }
