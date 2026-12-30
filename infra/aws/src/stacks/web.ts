@@ -56,32 +56,17 @@ export class WebStack extends Stack {
 function handler(event) {
   var request = event.request;
   var uri = request.uri;
-  if (uri === "/chat" || uri.startsWith("/chat/")) {
-    var newUri = "/workspace" + uri.slice("/chat".length);
-    var qs = request.querystring;
-    var pairs = [];
-    for (var key in qs) {
-      var param = qs[key];
-      var values = param.multiValue
-        ? param.multiValue.map(function (v) { return v.value; })
-        : [param.value];
-      for (var i = 0; i < values.length; i++) {
-        pairs.push(encodeURIComponent(key) + "=" + encodeURIComponent(values[i]));
-      }
+  // Browsers fetch these to drop the retired Chat app's service worker.
+  if (uri === "/chat/sw.js" || uri === "/workspace/sw.js") return request;
+  var retired = ["/chat", "/workspace", "/share"];
+  for (var i = 0; i < retired.length; i++) {
+    if (uri === retired[i] || uri.startsWith(retired[i] + "/")) {
+      return {
+        statusCode: 302,
+        statusDescription: "Found",
+        headers: { location: { value: "/" } },
+      };
     }
-    return {
-      statusCode: 301,
-      statusDescription: "Moved Permanently",
-      headers: {
-        location: { value: newUri + (pairs.length ? "?" + pairs.join("&") : "") },
-      },
-    };
-  }
-  // Anonymous share landing (/share/:key) is a client route outside the
-  // /workspace/ Vite base; serve the SPA shell so deep links work.
-  if (uri === "/share" || uri.startsWith("/share/")) {
-    request.uri = "/workspace/index.html";
-    return request;
   }
   if (!request.uri.includes(".") && !request.uri.endsWith("/")) request.uri += "/";
   if (request.uri.endsWith("/")) request.uri += "index.html";
@@ -123,7 +108,8 @@ function handler(event) {
     };
 
     // The Lab's Lambda, deployed from the experiments repo. Its
-    // configure-cloudfront-lab-gate.sh script looks for this origin id.
+    // configure-cloudfront-lab-gate.sh script rewrites these routes on every
+    // Lab publish and looks for this origin id, so keep the two in step.
     const labUrl = StringParameter.valueForStringParameter(
       this,
       `/aprovan/${environmentName}/lab/function-url`,

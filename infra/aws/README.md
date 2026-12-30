@@ -34,5 +34,14 @@ stack and asks before applying. Both refuse when the stack doesn't exist.
 - The Lab and hosted Laurelin depend on the `lab`, `lab/*`, and `api/lab/*`
   routes and on the `/lab` sign-in addresses. `api/lab/*` must stay ahead of
   `api/*`. The Lab origin comes from `/aprovan/prd/lab/function-url` in
-  `us-east-1`.
+  `us-east-1`. Every Lab publish rewrites those routes with
+  `configure-cloudfront-lab-gate.sh` in the experiments repo, so change both
+  together.
 - After a deploy, check the homepage, `/lab/`, and `/api/lab/`.
+
+## Retired Chat app
+
+The edge function redirects `/chat`, `/workspace`, and `/share` to the
+homepage. `legacy-chat/sw.js` is served at `/chat/sw.js` and
+`/workspace/sw.js` to remove the old app's service worker from browsers.
+`legacy-chat/retire-service-worker.sh` publishes it.
