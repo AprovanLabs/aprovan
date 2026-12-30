@@ -42,7 +42,7 @@ host() { "$BOX/ssh.sh" "sudo bash /srv/zolvery/host.sh $*" </dev/null; }
 send() {
   local run=/srv/zolvery/host.sh
   [ "$1" != install ] || run="\$t/host.sh"
-  tar -C "$TMP/in" -c . | "$BOX/ssh.sh" "sudo bash -c 'set -e; umask 077; t=\$(mktemp -d); trap \"rm -rf \$t\" EXIT; tar -x -C \$t; bash $run $1 \$t ${*:2}'"
+  tar -C "$TMP/in" -c . | "$BOX/ssh.sh" "sudo bash -c 'set -e; umask 077; install -d -m 700 /srv/zolvery/incoming; t=\$(mktemp -d -p /srv/zolvery/incoming); trap \"rm -rf \$t\" EXIT; tar -x -C \$t; bash $run $1 \$t ${*:2}'"
 }
 box_ip() {
   aws lightsail get-static-ip --region "$REGION" --static-ip-name "$IP_NAME" --output json |
@@ -55,7 +55,10 @@ output() {
 keys() { aws iam list-access-keys --user-name "$1" --query 'AccessKeyMetadata[].AccessKeyId' --output text; }
 fetch() {
   [[ "$1" =~ ^zolvery-[0-9]{8}-[0-9]{6}\.tar\.gz$ ]] || die "give a name from: deploy.sh backups"
-  local bucket; bucket="$(output Bucket)"
+  local bucket born
+  born="$(date -u -d "$(sed -E 's/zolvery-(....)(..)(..)-(..)(..)(..).*/\1-\2-\3 \4:\5:\6/' <<<"$1")" +%s)"
+  [ "$born" -ge $(($(date +%s) - 25 * 86400)) ] || die "$1 has expired"
+  bucket="$(output Bucket)"
   aws s3 cp --region "$REGION" --only-show-errors "s3://$bucket/backups/$1" "$TMP/in/restore.tar.gz"
 }
 # True when the zone sends the domain to the box and nowhere else.

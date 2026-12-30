@@ -11,7 +11,7 @@ to the host: the proxy and certificates, rollouts, and off-host backups.
 | `host.sh`     | The part that runs on the box as root, from `/srv/zolvery`.   |
 | `Caddyfile`   | TLS and proxying. Follows `deploy/zolvery.caddy` in Zolvery.  |
 | `edge.yml`    | The Caddy container.                                          |
-| `backups.yml` | CloudFormation stack for the backup bucket and upload key.    |
+| `backups.yml` | Stack for the backup bucket, upload key, and expiry job.      |
 
 ## Limits
 
@@ -44,7 +44,7 @@ box/zolvery/deploy.sh backup --yes
 box/zolvery/deploy.sh serve --yes
 ```
 
-`setup` is safe to repeat. Run it again after changing `Caddyfile`, `edge.yml`,
+Use Zolvery `main` at `029ff28` or later. `setup` is safe to repeat. Run it again after changing `Caddyfile`, `edge.yml`,
 or `host.sh`. `deploy` builds the checkout's commit here and uploads the image.
 The first deploy needs `--env`, a copy of Zolvery's `deploy/zolvery.env.example`
 with `ORIGIN=https://zolvery.com`. Later deploys keep those settings unless
@@ -63,8 +63,7 @@ Encrypt's limits. No script here changes DNS.
 
 The timer `zolvery-backup.timer` runs daily at 07:30 UTC. It takes a backup
 with `zolvery-backup`, verifies it, and uploads it to
-`s3://<bucket>/backups/`. S3 deletes backups after 30 days. The three newest
-also stay in `/srv/zolvery/backups`. `zolvery.env` is not included.
+`s3://<bucket>/backups/`. `zolvery.env` is not included.
 
 ```bash
 box/zolvery/deploy.sh status
@@ -79,7 +78,33 @@ can only add new objects under `backups/`. It cannot read, overwrite, or delete
 them. To replace the key, delete it in IAM and run `setup --yes`.
 
 A failed backup retries for about an hour and then shows in `status`. Nothing
-sends an alert, and if backups stop for 30 days the last one in S3 expires.
+sends an alert, and if backups stop for 25 days the last one in S3 expires.
+
+## Retention
+
+Zolvery's privacy page promises that deleted data stays in backups for at most
+30 days. Change that page before lengthening anything here.
+
+- **S3.** A Lambda function in the stack runs every 12 hours and permanently
+  deletes backups older than 25 days, including old versions. AWS gives no
+  deadline for lifecycle removal, so the 26-day lifecycle rule is only a
+  fallback. The bucket is unversioned. `deploy.sh` refuses to restore anything
+  older than 25 days.
+- **On the box.** `/srv/zolvery/backups` holds at most three copies, each for
+  at most 7 days. `zolvery-prune.timer` removes expired copies and leftovers of
+  interrupted backups every hour, whether or not backups are running.
+- **Box snapshots.** Lightsail keeps the seven newest daily snapshots of the
+  whole disk. A copy on the box can therefore last about 8 days longer.
+
+These depend on people:
+
+- Leave `zolvery-prune.timer` enabled, even while Zolvery is stopped.
+- Delete manual snapshots of the box, copies of automatic ones, and any
+  instance retired by a resize within 7 days, or remove Zolvery's data from
+  them first. The same goes for a box that stays stopped or has automatic
+  snapshots turned off.
+- Don't keep downloaded backups.
+- Restoring a backup brings back accounts deleted after it was taken.
 
 To recover on a new box, run `setup`, deploy the same or a newer commit, and
 restore the newest backup.
@@ -87,5 +112,5 @@ restore the newest backup.
 ## Cost
 
 Hosting adds nothing to the box's fixed price. S3 Standard costs $0.023 per GB
-a month, so thirty 100 MB backups cost about $0.07. Requests and uploads from
-the box are negligible.
+a month, so twenty-five 100 MB backups cost about $0.06. Requests, uploads
+from the box, and the expiry function are negligible.

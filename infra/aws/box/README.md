@@ -55,6 +55,8 @@ hand a restored instance to CloudFormation. To resize:
    any host configuration or images added since the snapshot too.
 4. Move the static IP and the `box` tag to the new instance, then stop the old
    one.
+5. If Zolvery was on the old instance, delete that instance and the manual
+   snapshot within 7 days. See [Zolvery's retention](zolvery/README.md#retention).
 
 ## Roll back the December 30 resize
 
@@ -142,7 +144,9 @@ The public game site https://zolvery.com runs in the `zolvery` tenant. Its
 server and proxy are capped at 264 MB together, and a daily backup briefly
 uses up to 200 MB more. One access key in a root-owned file under
 `/srv/zolvery` can only add backups to Zolvery's bucket from the box's static
-IP. [zolvery/README.md](zolvery/README.md) covers setup, deploys, and backups.
+IP. Copies of its data may last at most 30 days, which limits how long manual
+snapshots and retired instances can be kept.
+[zolvery/README.md](zolvery/README.md) covers setup, deploys, and backups.
 
 ## What fits
 

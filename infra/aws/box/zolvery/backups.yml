@@ -23,12 +23,20 @@ Resources:
       BucketEncryption:
         ServerSideEncryptionConfiguration:
           - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      # Zolvery promises that backups last at most 30 days. The Pruner below
+      # deletes them after 25. These rules are the fallback, with days to
+      # spare for rounding to midnight and for delayed removal. The bucket is
+      # unversioned; the version rules apply only if that is ever changed.
       LifecycleConfiguration:
         Rules:
           - Id: expire
             Status: Enabled
-            ExpirationInDays: 30
+            ExpirationInDays: 26
+            NoncurrentVersionExpiration: { NoncurrentDays: 1 }
             AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 }
+          - Id: markers
+            Status: Enabled
+            ExpiredObjectDeleteMarker: true
 
   BackupsPolicy:
     Type: AWS::S3::BucketPolicy
@@ -58,6 +66,73 @@ Resources:
                 Condition:
                   'Null': { 's3:if-none-match': 'false' }
                   IpAddress: { 'aws:SourceIp': !Ref SourceCidr }
+
+  # S3 gives no deadline for lifecycle removal, so this deletes on schedule.
+  PrunerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: prune-backups
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: s3:ListBucketVersions
+                Resource: !GetAtt Backups.Arn
+              - Effect: Allow
+                Action: [s3:DeleteObject, s3:DeleteObjectVersion]
+                Resource: !Sub '${Backups.Arn}/*'
+
+  Pruner:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: python3.13
+      Handler: index.handler
+      Role: !GetAtt PrunerRole.Arn
+      Timeout: 300
+      MemorySize: 128
+      Environment:
+        Variables: { BUCKET: !Ref Backups, DAYS: '25' }
+      Code:
+        ZipFile: |
+          import os
+          from datetime import datetime, timedelta, timezone
+          import boto3
+
+          def handler(event, context):
+              s3 = boto3.client("s3")
+              bucket = os.environ["BUCKET"]
+              cutoff = datetime.now(timezone.utc) - timedelta(days=int(os.environ["DAYS"]))
+              old = []
+              for page in s3.get_paginator("list_object_versions").paginate(Bucket=bucket):
+                  for v in page.get("Versions", []) + page.get("DeleteMarkers", []):
+                      if v["LastModified"] < cutoff:
+                          old.append({"Key": v["Key"], "VersionId": v["VersionId"]})
+              for i in range(0, len(old), 1000):
+                  done = s3.delete_objects(Bucket=bucket, Delete={"Objects": old[i:i + 1000], "Quiet": True})
+                  if done.get("Errors"):
+                      raise RuntimeError(str(done["Errors"][:5]))
+              return len(old)
+
+  PruneSchedule:
+    Type: AWS::Events::Rule
+    Properties:
+      ScheduleExpression: rate(12 hours)
+      Targets: [{ Id: pruner, Arn: !GetAtt Pruner.Arn }]
+
+  PrunePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref Pruner
+      Action: lambda:InvokeFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt PruneSchedule.Arn
 
 Outputs:
   Bucket: { Value: !Ref Backups }

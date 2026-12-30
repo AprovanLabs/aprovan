@@ -8,6 +8,10 @@ UNIT=zolvery-backup
 DOMAIN=zolvery.com
 PORT=9443
 KEEP=3
+# The box's daily snapshots hold on-box copies for about 8 more days, so this
+# stays well under the 30 days Zolvery promises.
+KEEP_DAYS=7
+TOOL=zolvery-backup-run
 die() { echo "zolvery: $*" >&2; exit 1; }
 cd "$HOME_DIR"
 
@@ -20,7 +24,8 @@ lock() { exec 8>.lock; flock -w 600 8 || die "another Zolvery operation is runni
 # The backup command in a container of its own, with no network.
 tool() {
   local img=$1; shift
-  docker run --rm -i --pull never --network none --init --read-only \
+  docker rm -f "$TOOL" >/dev/null 2>&1 || true
+  docker run --rm -i --name "$TOOL" --pull never --network none --init --read-only \
     --tmpfs /tmp:size=16m,noexec,nosuid,nodev --cap-drop ALL \
     --security-opt no-new-privileges:true --pids-limit 128 \
     --memory 200m --memory-swap 200m --cpus 0.5 --cpu-shares 512 \
@@ -42,7 +47,40 @@ save() {
   fi
 }
 
-prune() { [ -d backups ] || return 0; find backups -maxdepth 1 -name 'zolvery-*.tar.gz' | sort -r | tail -n +$((KEEP + 1)) | xargs -r rm -f --; }
+# Removes on-box copies. Call with the lock held and no backup in progress.
+prune() {
+  local cutoff f stamp born vol work
+  cutoff=$(($(date +%s) - KEEP_DAYS * 86400))
+  if [ -d backups ]; then
+    while IFS= read -r -d '' f; do
+      born="$(stat -c %Y "$f")"
+      if [[ "$f" =~ ^backups/zolvery-([0-9]{8})-([0-9]{2})([0-9]{2})([0-9]{2})\.tar\.gz$ ]] &&
+        stamp="$(date -u -d "${BASH_REMATCH[1]} ${BASH_REMATCH[2]}:${BASH_REMATCH[3]}:${BASH_REMATCH[4]}" +%s 2>/dev/null)"; then
+        [ "$stamp" -ge "$born" ] || born=$stamp
+        [ "$born" -ge "$cutoff" ] || rm -f -- "$f"
+      else
+        # Partial or unrecognized copies.
+        rm -rf -- "$f"
+      fi
+    done < <(find backups -mindepth 1 -maxdepth 1 -print0)
+    find backups -maxdepth 1 -name 'zolvery-*.tar.gz' | sort -r | tail -n +$((KEEP + 1)) | xargs -r rm -f --
+  fi
+  # Uploads abandoned by an interrupted deploy or restore.
+  [ ! -d incoming ] || find incoming -mindepth 1 -maxdepth 1 -mmin +1440 -exec rm -rf -- {} +
+
+  # Staging that a killed backup or restore left inside the volume.
+  docker rm -f "$TOOL" >/dev/null 2>&1 || true
+  vol="$(docker volume inspect -f '{{.Mountpoint}}' zolvery_data 2>/dev/null)" || return 0
+  work="$(realpath "$vol")/.backup"
+  [ -d "$work" ] && [ ! -L "$work" ] || return 0
+  # After an interrupted swap these hold the only copy of the earlier data.
+  # Keep them for as long as any other copy.
+  if [ -e "$work/swapping" ] && [ "$(stat -c %Y "$work/swapping")" -ge "$cutoff" ]; then return 0; fi
+  (cd -P "$work" && [ "$(pwd -P)" = "$work" ] &&
+    exec setpriv --reuid=1000 --regid=1000 --clear-groups \
+    find . -mindepth 1 -maxdepth 1 ! -name '*.lock' ! -name '*.lock-journal' ! -name swapping \
+    -exec rm -rf -- {} +)
+}
 
 upload() {
   local f=$1 bucket region sum key out code
@@ -93,9 +131,28 @@ Persistent=true
 [Install]
 WantedBy=timers.target
 UNITFILE
-  chmod 644 "/etc/systemd/system/$UNIT.service" "/etc/systemd/system/$UNIT.timer"
+  # Separate from backups, so copies expire even when backups stop.
+  cat >/etc/systemd/system/zolvery-prune.service <<UNITFILE
+[Unit]
+Description=Remove expired Zolvery backups on the host
+After=docker.service
+[Service]
+Type=oneshot
+ExecStart=/bin/bash $HOME_DIR/host.sh prune
+TimeoutStartSec=20min
+UNITFILE
+  cat >/etc/systemd/system/zolvery-prune.timer <<'UNITFILE'
+[Unit]
+Description=Remove expired Zolvery backups every hour
+[Timer]
+OnCalendar=hourly
+Persistent=true
+[Install]
+WantedBy=timers.target
+UNITFILE
+  chmod 644 /etc/systemd/system/"$UNIT".* /etc/systemd/system/zolvery-prune.*
   systemctl daemon-reload
-  systemctl enable -q --now "$UNIT.timer"
+  systemctl enable -q --now "$UNIT.timer" zolvery-prune.timer
 }
 
 # Refuses a Compose file that would reach outside the tenant or outgrow it.
@@ -208,8 +265,11 @@ case "${1:-}" in
     edge up -d --force-recreate
     ;;
 
+  prune) lock; prune ;;
+
   backup)
     lock
+    prune
     img="$(image)"
     [ -n "$img" ] || { echo "Nothing to back up yet"; exit 0; }
     f="$(save "$img")" || die "the backup failed"
@@ -241,7 +301,9 @@ case "${1:-}" in
     echo "Image: $(image)"
     docker ps -a --filter name=^zolvery --format '{{.Names}} {{.Status}}'
     if [ -s backup.ok ]; then echo "Last upload: $(cat backup.ok) at $(date -u -r backup.ok '+%F %R UTC')"; else echo "Last upload: never"; fi
-    systemctl list-timers --no-pager "$UNIT.timer" || true
+    systemctl list-timers --no-pager "$UNIT.timer" zolvery-prune.timer || true
+    systemctl is-active -q zolvery-prune.timer || echo "Pruning of on-box backups is OFF. Run setup again"
+    ! systemctl is-failed -q zolvery-prune.service || echo "Pruning FAILED. See: journalctl -u zolvery-prune"
     ! systemctl is-failed -q "$UNIT.service" || echo "The last backup FAILED. See: journalctl -u $UNIT"
     ;;
   *) die "unknown command" ;;
