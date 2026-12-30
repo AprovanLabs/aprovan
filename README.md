@@ -12,38 +12,64 @@
 <img height="20" src="https://img.shields.io/badge/-Aprovan-blue?style=flat-square&logo=Linkedin&logoColor=white&link=https://www.linkedin.com/company/aprovan)" alt="Aprovan LinkedIn">
 </a>
 
-The aprovan product repo: the workspace chat app, widget compiler/editor
-packages, and the patchwork runtime for building generative UI experiences.
+Shared packages and infrastructure for Aprovan projects. Other repositories use
+these packages to compile and sandbox widgets, run untrusted rules, and build
+their interfaces.
 
-This repository is also packaged as a **Cursor / Claude MCP plugin** at the repo
-root (Streamable HTTP → `https://aprovan.com/api/mcp`), with a Cursor marketplace
-manifest at `.cursor-plugin/marketplace.json`. See [PLUGIN.md](PLUGIN.md).
+## Packages
 
-## Architecture
+| Path | Package | Contents |
+| --- | --- | --- |
+| [`packages/compiler`](packages/compiler) | `@aprovan/patchwork` | Compiles React widgets, mounts them in a sandbox, and answers their service calls |
+| [`packages/images/shadcn`](packages/images/shadcn) | `@aprovan/patchwork-image-shadcn` | Patchwork image with shadcn/ui, Tailwind CSS, and Radix UI |
+| [`packages/rules-sandbox`](packages/rules-sandbox) | `@aprovan/rules-sandbox` | Runs untrusted JavaScript rules deterministically within fixed limits |
+| [`packages/ui`](packages/ui) | `@aprovan/ui` | Design tokens and React primitives |
+| [`packages/editor`](packages/editor) | `@aprovan/editor` | Components for generating and editing widgets |
+| [`packages/registry-ui`](packages/registry-ui) | `@aprovan/registry-ui` | React components for the Registry |
+| [`packages/registry-main`](packages/registry-main) | `@aprovan/registry-main` | Gateway client and shared Registry types |
+| [`packages/native`](packages/native) | `@aprovan/native` | Native implementations of workspace contracts and sandbox execution |
+| [`packages/node`](packages/node) | `@aprovan/node` | Environment loading and utilities |
+| [`packages/cdk`](packages/cdk) | `@aprovan/cdk` | CDK naming, constants, and environment helpers |
 
-- `@aprovan/patchwork` is the MCP-only runtime client.
-- `@aprovan/patchwork-mcp` publishes Patchwork widgets as MCP Apps and forwards
-  toolbox calls to the configured Streamable HTTP MCP endpoint.
-- `@aprovan/patchwork-web` is the static `/chat/` browser shell. It calls the
-  gateway directly and stores workspace files in OPFS.
-- Compiler, editor, image, and Bobbin packages remain framework-neutral.
+## Infrastructure
 
-Local development requires only the web shell and a gateway:
+[`infra/aws`](infra/aws) holds the CDK app for shared sign-in, web hosting, and
+deploy access, along with the [shared box](infra/aws/box/README.md).
+[`docs/infrastructure.md`](docs/infrastructure.md) describes naming conventions.
+
+## Development
+
+Use Node 22 and pnpm 9 (`corepack enable`).
 
 ```bash
-GATEWAY_URL=http://localhost:4000 pnpm --filter @aprovan/patchwork-web dev
+pnpm install
+pnpm build
+pnpm typecheck
+pnpm test
 ```
 
-## Cicadas
-
-Install Cicadas
+To work on one package and its dependencies:
 
 ```bash
-$> uv venv .venv
-$> source .venv/bin/activate
-$> uv pip install aprovan-cicadas
-$> cicadas
+pnpm turbo run test --filter @aprovan/editor
 ```
+
+[`.github/workflows/check.yml`](.github/workflows/check.yml) runs these checks
+on pull requests and lists the known failures it skips.
+
+## Releases
+
+- `.github/workflows/publish.yml` publishes new package versions to npm on
+  pushes to `main`.
+- `pnpm --filter @aprovan/patchwork release` builds a Patchwork tarball.
+  `.github/workflows/patchwork-release.yml` can attach it to a GitHub release.
+- `pnpm --filter @aprovan/rules-sandbox release` dry-runs a rules sandbox
+  release. Add `--yes` to create it.
+
+## Decisions
+
+Lasting decisions are recorded in [`docs/decisions`](docs/decisions/README.md).
+The retired Chat app is available at the `legacy-chat-final` tag.
 
 ## License
 
