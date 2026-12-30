@@ -1,5 +1,5 @@
 import path from "node:path";
-import { type Namer, namer } from "@aprovan/cdk";
+import { type Namer } from "@aprovan/cdk";
 import {
   Duration,
   RemovalPolicy,
@@ -48,7 +48,8 @@ export class MainStack extends Stack {
     // --- Identity tables ---------------------------------------------------
     const common = {
       billingMode: BillingMode.PAY_PER_REQUEST,
-      removalPolicy: RemovalPolicy.DESTROY,
+      removalPolicy: RemovalPolicy.RETAIN,
+      deletionProtection: true,
     };
 
     this.users = new Table(this, "Users", {
@@ -97,8 +98,12 @@ export class MainStack extends Stack {
     // --- Identity (Cognito) ------------------------------------------------
     this.userPool = new cognito.UserPool(this, "UserPool", {
       userPoolName: names.regional("identity"),
-      removalPolicy: RemovalPolicy.DESTROY,
-      selfSignUpEnabled: true,
+      removalPolicy: RemovalPolicy.RETAIN,
+      deletionProtection: true,
+      selfSignUpEnabled: false,
+      // mfa/mfa.mjs enrolls authenticators. Laurelin depends on this.
+      mfa: cognito.Mfa.OPTIONAL,
+      mfaSecondFactor: { otp: true, sms: false },
       signInAliases: { email: true },
       autoVerify: { email: true },
       passwordPolicy: {
@@ -164,13 +169,14 @@ export class MainStack extends Stack {
       // Patchwork
       "http://localhost:5173/auth/callback",
       "http://localhost:5173/chat/auth/callback",
-      "https://patchwork.com/chat/auth/callback",
       "https://aprovan.com/chat/auth/callback",
       "http://localhost:5173/workspace/auth/callback",
       "https://aprovan.com/workspace/auth/callback",
       // Registry
       "http://localhost:4321/auth/callback",
       "https://aprovan.com/registry/auth/callback",
+      // Lab
+      "https://aprovan.com/lab/auth/callback", // pragma: allowlist secret
     ];
     this.client = this.userPool.addClient("PublicClient", {
       userPoolClientName: names.regional("public-client"),
@@ -195,6 +201,7 @@ export class MainStack extends Stack {
           "http://localhost:5173/chat",
           "https://aprovan.com/workspace",
           "http://localhost:5173/workspace",
+          "https://aprovan.com/lab/", // pragma: allowlist secret
         ],
       },
       supportedIdentityProviders: [
@@ -206,6 +213,8 @@ export class MainStack extends Stack {
     });
     this.domain = this.userPool.addDomain("HostedDomain", {
       cognitoDomain: { domainPrefix: "aprovan" },
+      // Only managed login reports whether a sign-in used MFA.
+      managedLoginVersion: cognito.ManagedLoginVersion.NEWER_MANAGED_LOGIN,
     });
 
     // --- Shared environment parameter --------------------------------------
@@ -213,11 +222,11 @@ export class MainStack extends Stack {
     const authority = `https://cognito-idp.${region}.amazonaws.com/${this.userPool.userPoolId}`;
     const cognitoDomain = `https://aprovan.auth.${region}.amazoncognito.com`;
     const values = [
-      `ORG=${namer().getOrg()}`,
-      `AWS_REGION=${namer().getRegion()}`,
-      `REGION=${namer().getRegion()}`,
-      `ENVIRONMENT=${namer().getEnvironment()}`,
-      `REGION_SHORT_CODE=${namer().getRegionShortCode()}`,
+      `ORG=${names.getOrg()}`,
+      `AWS_REGION=${names.getRegion()}`,
+      `REGION=${names.getRegion()}`,
+      `ENVIRONMENT=${names.getEnvironment()}`,
+      `REGION_SHORT_CODE=${names.getRegionShortCode()}`,
       `COGNITO_USER_POOL_ID=${this.userPool.userPoolId}`,
       `COGNITO_CLIENT_ID=${this.client.userPoolClientId}`,
       `COGNITO_AUTHORITY=${authority}`,
