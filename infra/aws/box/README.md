@@ -3,8 +3,6 @@
 One persistent Ubuntu 24.04 instance for running several containers. The stack
 is [src/box.ts](../src/box.ts) and the first-boot setup is [setup.sh](setup.sh).
 
-[ROUTER.md](ROUTER.md) describes how tenants share port 443.
-
 ## Cost
 
 | Item | Monthly |
@@ -58,6 +56,8 @@ The browser SSH client in the Lightsail console also works. Run `docker` with
 `/var/log/box-setup.log` has its output.
 
 ## Run containers
+
+Tenants share port 443 through the [shared router](ROUTER.md).
 
 Each tenant has a private directory and its own Docker network: `laurelin`,
 `coordinator`, and `sandbox`. Put its Compose file in `/srv/<tenant>` and join
