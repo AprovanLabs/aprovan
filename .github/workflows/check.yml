@@ -34,7 +34,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build
       - run: pnpm run typecheck
-      - run: pnpm run test --filter '!@aprovan/native' --filter '!@aprovan/registry-ui'
+      - run: pnpm run test --filter '!@aprovan/native' --filter '!@aprovan/registry-ui' --filter '!@aprovan/hosted-registry'
+      # Runs alone because @aprovan/session's tests rebuild the output it uses.
+      - run: pnpm run test --filter @aprovan/hosted-registry
       # One known failure in each of these packages predates this workflow.
       # Drop the exclusions once the tests are fixed.
       - name: Test @aprovan/native
