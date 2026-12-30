@@ -1,6 +1,6 @@
 /** Checks and keeps public frames in Cache Storage on their own origin. */
 
-import { HEAD, headersFor, IMMUTABLE, innerPolicy, readPolicy } from "./shared.js";
+import { headersFor, IMMUTABLE, innerPolicy, readPolicy, scriptsOf } from "./shared.js";
 
 export interface StoredFrame {
   src: string;
@@ -17,14 +17,11 @@ async function sha(text: string): Promise<string> {
 /** Refuses anything but an intact frame document whose own policy matches. */
 export async function checkFrame(html: string, csp: string): Promise<void> {
   const { hashes, options } = readPolicy(csp);
-  const start = `${HEAD}${innerPolicy(hashes, options.wasm)}">`;
-  const head = html.indexOf("</style>");
-  if (!html.startsWith(start) || head < 0) throw new Error("This is not a frame document");
-  const scripts = [...html.slice(head).matchAll(/<script>([\s\S]*?)<\/script>/g)];
-  if (!scripts.length) throw new Error("This is not a frame document");
+  const scripts = scriptsOf(html, innerPolicy(hashes, options.wasm));
+  if (!scripts) throw new Error("This is not a frame document");
   const allowed = new Set(hashes);
-  for (const [, js] of scripts) {
-    if (!allowed.has(await sha(js!))) throw new Error("The frame does not match its policy");
+  for (const js of scripts) {
+    if (!allowed.has(await sha(js))) throw new Error("The frame does not match its policy");
   }
 }
 

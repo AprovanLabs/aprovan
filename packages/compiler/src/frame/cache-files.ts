@@ -19,7 +19,10 @@ export interface FrameFile {
   headers: Record<string, string>;
 }
 
-/** Returns each file by its path. Serve them from the frame origin. */
+/**
+ * Returns each file by its path. Serve them from a frame origin of its own,
+ * which should serve nothing else that runs outside a sandbox.
+ */
 export function frameCacheFiles(o: FrameCacheFilesOptions): Record<string, FrameFile> {
   const who = ancestors(o.ancestor);
   if (!who.length || who.includes("*")) throw new Error("A frame cache needs named host origins");

@@ -6,10 +6,10 @@ import { bootScript, codeScript, setupScript } from "./guest.js";
 import { REACT_RUNTIME } from "./react-runtime.generated.js";
 import {
   type Ancestor,
-  HEAD,
   headersFor,
   IMMUTABLE,
   innerPolicy,
+  layout,
   namespacesOf,
   type PolicyOptions,
   readPolicy,
@@ -52,7 +52,10 @@ export interface FrameDocumentOptions extends PolicyOptions {
   inputs?: unknown;
   /** Exact text of further scripts the content may add and run later. */
   scripts?: readonly string[];
-  /** False serves `no-store`. Defaults to public and immutable. */
+  /**
+   * True serves the document as public and immutable, which the offline
+   * cache requires. Defaults to `no-store`.
+   */
   cache?: boolean;
 }
 
@@ -78,7 +81,7 @@ function embeddable(js: string): string {
   return text;
 }
 
-const cacheOf = (cache: boolean | undefined): string => (cache === false ? "no-store" : IMMUTABLE);
+const cacheOf = (cache: boolean | undefined): string => (cache === true ? IMMUTABLE : "no-store");
 
 export function frameDocument(o: FrameDocumentOptions): FrameDocument {
   const services = namespacesOf(o.manifest);
@@ -86,18 +89,8 @@ export function frameDocument(o: FrameDocumentOptions): FrameDocument {
   const code = codeScript(o.code.replace(/<(\/script|!--)/gi, "<\\$1"));
   const scripts = [setupScript(services), ...runtime, code, bootScript(o)].map(embeddable);
   const hashes = [...scripts, ...(o.scripts ?? [])].map(sha);
-  const tags = scripts.map((s) => `<script>${s}</script>`);
-  const boot = tags.pop();
   const css = (o.css ?? "").replace(/<(\/style)/gi, "\\3c $1");
-  const html = `${HEAD}${innerPolicy(hashes, o.wasm)}">
-<meta http-equiv="x-dns-prefetch-control" content="off">
-<meta name="referrer" content="no-referrer">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<style>${BASE_CSS}\n${css}</style>
-${tags.join("\n")}
-</head><body><div id="root"></div>
-${boot}
-</body></html>`;
+  const html = layout(innerPolicy(hashes, o.wasm), `${BASE_CSS}\n${css}`, scripts);
   const headers = headersFor(hashes, o, cacheOf(o.cache));
   const hash = createHash("sha256")
     .update(headers["content-security-policy"]!)

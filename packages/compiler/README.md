@@ -78,7 +78,7 @@ The sandbox is a `srcdoc` iframe with an opaque origin. Its policy is a Content-
 
 ## Isolated frames
 
-For untrusted code, build the frame on the server and serve it by URL. Each frame is one self-contained document. Its scripts are pinned by hash, it has no network access, and the same inputs always give the same document, so it can be cached forever. The `/frame` entry runs in Node and `/host` runs in the browser. Neither loads the compiler above.
+For untrusted code, build the frame on the server and serve it by URL. Each frame is one self-contained document. Its scripts are pinned by hash, it has no network access, and the same inputs always give the same document, so public frames can be cached forever. The `/frame` entry runs in Node and `/host` runs in the browser. Neither loads the compiler above.
 
 ```ts
 // Server
@@ -87,7 +87,7 @@ import { createFrameCompiler, frameDocument, manifestFor } from "@aprovan/patchw
 const compiler = createFrameCompiler();
 const { code } = await compiler.compile(source);
 const manifest = manifestFor("counter", ["store"]);
-const doc = frameDocument({ code, manifest });
+const doc = frameDocument({ code, manifest, cache: true });
 // Serve doc.html with doc.headers at /f/${doc.hash}.
 ```
 
@@ -114,7 +114,7 @@ Set `frame-src` on the host page to the frame's origin or path, so a frame can't
 - `runtime` replaces the built-in React runtime. It is a classic script, or a list run in order, that fills in `window.__patchwork` (see `FrameRuntime`). Extend the built-in one with `runtime: [reactRuntime(), myKit]`.
 - `imports` limits which runtime modules the code may require.
 - `css` adds styles, and `inputs` fixes the first inputs in the document.
-- `cache: false` sends `no-store`. The default is public and immutable, so turn it off for private content.
+- `cache: true` serves the document as public and immutable. Use it only for public content. The default is `no-store`.
 - `wasm: true` lets the frame compile WebAssembly embedded in its code.
 - `scripts` lists exact script text the content may insert and run later, for HTML pages.
 
@@ -124,7 +124,7 @@ Serve frames from their own origin and name the host: `frameDocument({ ..., ance
 
 ### Offline
 
-Chromium doesn't send navigations of sandboxed iframes through service workers. To keep frames offline, serve the two files from `frameCacheFiles({ ancestor })` on the frame origin. They provide a small trusted page there that stores public frames and shows one inside a sandboxed iframe.
+Chromium doesn't send navigations of sandboxed iframes through service workers. To keep frames offline, serve the two files from `frameCacheFiles({ ancestor })` on a separate frame origin. They provide a small trusted page there that stores frames built with `cache: true` and shows one inside a sandboxed iframe.
 
 ```ts
 import { openFrameCache, mountFrame } from "@aprovan/patchwork/host";
@@ -134,7 +134,7 @@ await cache.save(src); // also list(), remove(src), clear()
 mountFrame({ target, src, cache, manifest, call }); // works without a connection
 ```
 
-Use a subdomain of the app's site for frames, because some browsers restrict storage in cross-site iframes.
+The cache page runs outside the sandbox and allows inline scripts, which the stored frame inherits and narrows. `openFrameCache` therefore refuses the host's own origin. Serve only frames from that origin. A subdomain of the app's site is the safer choice, since some browsers restrict storage in cross-site iframes.
 
 ### Limits and real-time content
 

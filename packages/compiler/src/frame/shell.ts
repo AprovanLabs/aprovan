@@ -9,6 +9,12 @@ import { frameStore } from "./stored.js";
 
 declare const SHELL: { ancestors: string[]; worker: string; maxBytes: number };
 
+/** The only messages a stored frame may pass on to its host. */
+const FROM_FRAME = new Set(["widget-ready", "widget-mounted", "widget-error", "widget-log", "widget-resize", "service-call"]);
+const TO_FRAME = new Set(["widget-start", "widget-inputs", "widget-reveal", "service-result"]);
+const typeOf = (m: unknown): string =>
+  m && typeof m === "object" && typeof (m as { type?: unknown }).type === "string" ? (m as { type: string }).type : "";
+
 const host = window.parent;
 const show = new URLSearchParams(location.search).get("show");
 let peer = "";
@@ -64,14 +70,15 @@ async function display(src: string): Promise<void> {
     });
     window.addEventListener("message", (e) => {
       if (e.source === host && e.origin === peer) {
-        if (e.data?.type !== "cache-focus") inner.contentWindow?.postMessage(e.data, "*");
-        else {
+        const type = typeOf(e.data);
+        if (TO_FRAME.has(type)) inner.contentWindow?.postMessage(e.data, "*");
+        else if (type === "cache-focus") {
           // Focusing an element that is already active does nothing.
           inner.blur();
           inner.focus({ preventScroll: true });
         }
       } else if (inner.contentWindow && e.source === inner.contentWindow && e.origin === "null") {
-        send(e.data);
+        if (FROM_FRAME.has(typeOf(e.data))) send(e.data);
       }
     });
     inner.srcdoc = html;
@@ -84,7 +91,7 @@ async function display(src: string): Promise<void> {
 if (host !== window) {
   window.addEventListener("message", (e) => {
     const m = e.data;
-    if (e.source !== host || !SHELL.ancestors.includes(e.origin) || !m || typeof m !== "object") return;
+    if (e.source !== host || e.origin === location.origin || !SHELL.ancestors.includes(e.origin) || !m || typeof m !== "object") return;
     if (m.type === "cache-hello" && !peer) {
       peer = e.origin;
       if (show === null) send({ type: "cache-ready" });

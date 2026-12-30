@@ -1,6 +1,6 @@
 /** Host side of an isolated frame. Everything the frame sends is untrusted. */
 
-import { cacheFrame, type FrameCache } from "./cache.js";
+import { cacheFrame, type FrameCache, separate } from "./cache.js";
 import { callAsProxy, limitToServices } from "../mount/service-call.js";
 import type { Manifest, ServiceCall } from "../types.js";
 import { DEFAULT_LIMITS, type FrameLimits, frameUrl, limitsOf, MAX_ERROR, NAME, namespacesOf, SANDBOX } from "./shared.js";
@@ -94,7 +94,10 @@ export function parseMessage(data: unknown, given?: Partial<FrameLimits>): Frame
 
 export function mountFrame(o: FrameOptions): Frame {
   const url = frameUrl(o.src, o.origin ?? o.cache?.origin);
-  if (o.cache && o.cache.origin !== url.origin) throw new Error("This cache holds frames of another origin");
+  if (o.cache) {
+    if (o.cache.origin !== url.origin) throw new Error("This cache holds frames of another origin");
+    separate(url.origin);
+  }
   // Only an opaque origin is the sandboxed document. A cache page relays for it.
   const sender = o.cache ? o.cache.origin : "null";
   const limits = limitsOf(o.limits);

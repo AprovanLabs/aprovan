@@ -6,8 +6,11 @@ import type { StoredFrame } from "./stored.js";
 export type { StoredFrame };
 
 export interface FrameCacheOptions {
-  /** The origin that serves frames and the files from `frameCacheFiles`. */
-  origin?: string;
+  /**
+   * The origin that serves frames and the files from `frameCacheFiles`. It
+   * must differ from this page's origin.
+   */
+  origin: string;
   /** Must match the path given to `frameCacheFiles`. */
   path?: string;
 }
@@ -20,6 +23,11 @@ export interface FrameCache {
   list(): Promise<StoredFrame[]>;
   remove(src: string): Promise<void>;
   clear(): Promise<void>;
+}
+
+/** The cache page runs unsandboxed, so it never shares the host's origin. */
+export function separate(origin: string): void {
+  if (origin === location.origin) throw new Error("A frame cache needs a separate origin");
 }
 
 export function cacheFrame(src: string): HTMLIFrameElement {
@@ -91,9 +99,11 @@ function connect(origin: string, path: string, lost: () => void): Link {
   };
 }
 
-export function openFrameCache(o: FrameCacheOptions = {}): FrameCache {
+export function openFrameCache(o: FrameCacheOptions): FrameCache {
   const path = cachePath(o.path);
-  const { origin } = frameUrl(o.origin ?? location.origin, o.origin);
+  if (!o.origin) throw new Error("A frame cache needs a separate origin");
+  const { origin } = frameUrl(o.origin, o.origin);
+  separate(origin);
   let link: Link | undefined;
   let busy = 0;
   let idle: ReturnType<typeof setTimeout> | undefined;

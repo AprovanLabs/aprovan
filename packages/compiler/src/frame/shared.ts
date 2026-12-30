@@ -179,4 +179,57 @@ export function cachePath(path: string = CACHE_PATH): string {
 }
 
 /** How every frame document begins. */
-export const HEAD = '<!doctype html><html><head><meta charset="utf-8">\n<meta http-equiv="Content-Security-Policy" content="';
+const HEAD = '<!doctype html><html><head><meta charset="utf-8">\n<meta http-equiv="Content-Security-Policy" content="';
+
+const HEAD_END = `">
+<meta http-equiv="x-dns-prefetch-control" content="off">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>`;
+const BODY = '\n</head><body><div id="root"></div>\n';
+const END = "\n</body></html>";
+
+// Built in parts, because this code is itself inlined in the cache page.
+const OPEN = ["<", "script>"].join("");
+const COMMENT = ["<", "!--"].join("");
+
+/** Lays out a frame document. The last script runs after the body exists. */
+export function layout(policy: string, css: string, scripts: readonly string[]): string {
+  const tags = scripts.map((s) => `${OPEN}${s}</script>`);
+  const boot = tags.pop();
+  return `${HEAD}${policy}${HEAD_END}${css}</style>\n${tags.join("\n")}${BODY}${boot}${END}`;
+}
+
+/** The scripts of a document made by `layout`, or null for any other markup. */
+export function scriptsOf(html: string, policy: string): string[] | null {
+  const start = `${HEAD}${policy}${HEAD_END}`;
+  if (!html.startsWith(start) || !html.endsWith(END)) return null;
+  const styled = /<\/style/i.exec(html.slice(start.length));
+  if (!styled) return null;
+  const css = html.slice(start.length, start.length + styled.index);
+  const rest = html.slice(start.length + css.length + "</style>\n".length);
+  const scripts: string[] = [];
+  let at = 0;
+  for (;;) {
+    if (!rest.startsWith(OPEN, at)) return null;
+    const close = /<\/script/i.exec(rest.slice(at));
+    if (!close) return null;
+    const js = rest.slice(at + 8, at + close.index);
+    if (js.includes(COMMENT)) return null;
+    scripts.push(js);
+    at += close.index + 9;
+    if (rest.startsWith(BODY, at)) {
+      at += BODY.length;
+      if (!rest.startsWith(OPEN, at)) return null;
+      const last = /<\/script/i.exec(rest.slice(at));
+      if (!last) return null;
+      const boot = rest.slice(at + 8, at + last.index);
+      if (boot.includes(COMMENT)) return null;
+      scripts.push(boot);
+      break;
+    }
+    if (rest[at] !== "\n") return null;
+    at++;
+  }
+  return layout(policy, css, scripts) === html ? scripts : null;
+}

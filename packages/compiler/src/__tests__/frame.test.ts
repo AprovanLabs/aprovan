@@ -39,7 +39,8 @@ describe("frameDocument", () => {
     const scripts = [...d.html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!);
     expect(scripts).toHaveLength(4);
     for (const s of scripts) expect(csp(d)).toContain(sha(s));
-    expect(d.headers["cache-control"]).toBe("public, max-age=31536000, immutable");
+    expect(d.headers["cache-control"]).toBe("no-store");
+    expect(make({ cache: true }).headers["cache-control"]).toBe("public, max-age=31536000, immutable");
     expect(make().hash).toBe(make().hash);
     expect(make({ code: "1" }).hash).not.toBe(make().hash);
     expect(() => make({ runtime: "</script>" })).toThrow();
@@ -55,8 +56,10 @@ describe("frameDocument", () => {
     expect(frameHeaders(make().headers, { ancestor: "https://app.test" })).toEqual(d.headers);
     expect(frameHeaders(d.headers, { ancestor: null })).toEqual(make().headers);
     expect(frameHeaders(d.headers, { ancestor: "*" })["content-security-policy"]).toContain("frame-ancestors *");
-    const hidden = frameHeaders(d.headers, { cache: false });
-    expect(hidden["cache-control"]).toBe("no-store");
+    const open = frameHeaders(d.headers, { cache: true });
+    expect(open).toEqual(make({ ancestor: "https://app.test", cache: true }).headers);
+    expect(frameHeaders(open)["cache-control"]).toContain("immutable");
+    expect(frameHeaders(open, { cache: false })["cache-control"]).toBe("no-store");
     expect(() => frameHeaders({ "content-security-policy": "default-src *" })).toThrow();
   });
 });
@@ -184,7 +187,7 @@ describe("mountFrame", () => {
 });
 
 describe("offline cache", () => {
-  const d = make({ ancestor: "https://app.test", css: "a::after{content:'<script>x</script>'}" });
+  const d = make({ cache: true, ancestor: "https://app.test", css: "a::after{content:'<script>x</script>'}" });
   function store(res: () => Response, max = 1e7) {
     const held = new Map<string, Response>();
     const inits: RequestInit[] = [];
@@ -218,6 +221,10 @@ describe("offline cache", () => {
     await no(() => new Response(d.html.replace('"hi"', '"yo"'), { headers: d.headers }), /match/);
     await no(() => new Response(d.html.replace("connect-src 'none'", "connect-src *"), { headers: d.headers }), /not a frame/);
     await no(() => new Response(d.html, { headers: { ...d.headers, "content-security-policy": "default-src *" } }), /policy/);
+    for (const extra of ["<script src=/x.js></script>", "<img src=x onerror=y()>", '<meta http-equiv="refresh" content="0">']) {
+      await no(() => new Response(d.html.replace('<div id="root">', `${extra}<div id="root">`), { headers: d.headers }), /not a frame/);
+      await no(() => new Response(d.html.replace("</head>", `${extra}</head>`), { headers: d.headers }), /not a frame/);
+    }
     await no(() => new Response("", { status: 404 }), /404/);
     await no(good, /too large/, 100);
     await expect(store(good).save("https://other.test/f/1")).rejects.toThrow(/origin/);
@@ -227,13 +234,20 @@ describe("offline cache", () => {
     const files = frameCacheFiles({ ancestor: "https://app.test", path: "/f/cache" });
     expect(Object.keys(files)).toEqual(["/f/cache", "/f/cache.js"]);
     expect(files["/f/cache"]!.headers["content-security-policy"]).toMatch(/frame-ancestors https:\/\/app\.test$/);
+    const inner = /<script>([\s\S]*)<\/script>/.exec(files["/f/cache"]!.body)![1]!;
+    expect(inner).not.toMatch(/<\/?script|<!--/i);
     expect(() => frameCacheFiles({ ancestor: "*" })).toThrow();
     expect(() => frameCacheFiles({ ancestor: "https://app.test", path: "//x" })).toThrow();
   });
 
   it("mounts a stored frame through the cache page", async () => {
     const win = page();
+    expect(() => openFrameCache({ origin: "https://app.test" })).toThrow(/separate origin/);
+    expect(() => openFrameCache({} as any)).toThrow(/separate origin/);
     const cache = openFrameCache({ origin: "https://f.test" });
+    expect(() =>
+      mountFrame({ target: win.document.body, src: "/f/1", cache: { ...cache, origin: "https://app.test" }, manifest: manifestFor("w") }),
+    ).toThrow(/separate origin/);
     await expect(cache.save("https://other.test/1")).rejects.toThrow(/origin/);
     const frame = mountFrame({ target: win.document.body, src: "https://f.test/f/1", cache, manifest: manifestFor("w") });
     expect(frame.iframe.src).toBe("https://f.test/__patchwork/cache?show=%2Ff%2F1");
