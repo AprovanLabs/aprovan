@@ -1,0 +1,28 @@
+# Zolvery's proxy on the shared box. The server itself runs from the
+# compose.yml in the Zolvery repository. See README.md.
+name: zolvery-edge
+
+services:
+  caddy:
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    user: '2201:2201'
+    read_only: true
+    tmpfs: ['/tmp:size=8m', '/config:size=8m,uid=2201,gid=2201']
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 128
+    mem_limit: 64m
+    memswap_limit: 64m
+    cpus: 0.5
+    cpu_shares: 512
+    environment:
+      GOMEMLIMIT: 40MiB
+      XDG_DATA_HOME: /data
+    # Only the host's router reaches this port.
+    ports: ['127.0.0.1:9443:9443']
+    volumes: [./Caddyfile:/etc/caddy/Caddyfile:ro, ./caddy:/data]
+    networks: [tenant]
+
+networks:
+  tenant: { external: true, name: zolvery }

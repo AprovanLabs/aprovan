@@ -93,8 +93,8 @@ The browser SSH client in the Lightsail console also works. Run `docker` with
 Tenants share port 443 through the [shared router](ROUTER.md).
 
 Each tenant has a private directory and its own Docker network: `laurelin`,
-`coordinator`, and `sandbox`. Put its Compose file in `/srv/<tenant>` and join
-only that network:
+`coordinator`, `sandbox`, and `zolvery`. Put its Compose file in
+`/srv/<tenant>` and join only that network:
 
 ```yaml
 services:
@@ -110,6 +110,10 @@ networks:
 
 To reach an app from outside, run an outbound tunnel such as `cloudflared` in
 the same network.
+
+`setup.sh` creates tenants on a fresh box. To add one to the running box, list
+it in `setup.sh` and run `box/tenant.sh apply <tenant> --yes`. Other tenants
+keep running.
 
 ## Laurelin control plane
 
@@ -132,16 +136,29 @@ box controls Laurelin. Its deployment lives in `projects/laurelin/deploy/` of
   deploy a tenant, or who holds the AWS permissions that script uses, can
   therefore read Laurelin's data and keys and change what it serves.
 
+## Zolvery
+
+The public game site https://zolvery.com runs in the `zolvery` tenant. Its
+server and proxy are capped at 264 MB together, and a daily backup briefly
+uses up to 200 MB more. One access key in a root-owned file under
+`/srv/zolvery` can only add backups to Zolvery's bucket from the box's static
+IP. [zolvery/README.md](zolvery/README.md) covers setup, deploys, and backups.
+
 ## What fits
 
-About 1,400 MB of the 1,905 MB visible to Linux is available while the
-coordinator idles. A 2 GB swap file absorbs spikes but is slow.
+About 1,300 MB of the 1,905 MB visible to Linux is available while the
+coordinator and the harness runner idle. A 2 GB swap file absorbs spikes but
+is slow.
 
 - A freshly started coordinator used about 200 MB and a Laurelin control plane
   about 90 MB. Long-running coordinator demos reached about 800 MB, and the
   coordinator's README asks for 2 GB.
 - The coordinator fits with room for a few small services beside it. Give
   each container a memory limit.
+- The harness runner in `sandbox` is capped at 512 MB and is killed first
+  when memory runs out. Typical use of every tenant fits. If the runner,
+  Laurelin, and Zolvery all reached their caps while the coordinator was
+  busy, they would need more than the box has.
 - Build images elsewhere. Sustained CPU is limited to 20%.
 
 ## Isolation
@@ -149,7 +166,7 @@ coordinator idles. A 2 GB swap file absorbs spikes but is slow.
 - The instance has no IAM role or credentials from this account. Lightsail
   exposes its own AWS-managed `AmazonLightsailInstanceRole` to the host, and
   containers cannot reach it. Add no AWS credentials except the two Laurelin
-  keys described above. Leave Lightsail VPC peering off.
+  keys and the Zolvery backup key described above. Leave Lightsail VPC peering off.
 - Containers cannot open connections to the host, to other tenants' networks,
   to instance metadata, or to private address ranges. Tenants talk only over
   public endpoints with scoped credentials.

@@ -1,0 +1,70 @@
+# Zolvery's own TLS endpoint behind the shared router. The site follows
+# deploy/zolvery.caddy in the Zolvery repository. Keep the two in step.
+{
+	admin off
+	auto_https disable_redirects
+	https_port 9443
+	servers {
+		protocols h1 h2
+		# The host's router passes on each client's address.
+		listener_wrappers {
+			proxy_protocol {
+				timeout 5s
+				allow 127.0.0.0/8 172.16.0.0/12 192.168.0.0/16 10.0.0.0/8
+				fallback_policy reject
+			}
+			tls
+		}
+	}
+	# Errors can quote addresses and headers that carry sign-in codes.
+	log default {
+		level WARN
+		format filter {
+			request>uri delete
+			request>headers delete
+			request>remote_ip delete
+			request>client_ip delete
+			uri delete
+		}
+	}
+}
+
+(cert) {
+	tls {
+		issuer acme {
+			disable_http_challenge
+		}
+	}
+}
+
+zolvery.com {
+	import cert
+	encode zstd gzip
+
+	# The largest request, a game's source, is 896 KB.
+	request_body {
+		max_size 2MB
+	}
+
+	# Health is for the host. Zolvery sets its own security and caching
+	# headers, and its embeds must stay frameable.
+	respond /health 404
+
+	header Strict-Transport-Security "max-age=31536000"
+
+	reverse_proxy zolvery:3700 {
+		# Holds requests briefly while the server restarts.
+		lb_try_duration 5s
+		lb_try_interval 250ms
+		transport http {
+			# The server accepts 200 connections and drops idle ones after 5s.
+			max_conns_per_host 190
+			keepalive 4s
+		}
+	}
+}
+
+www.zolvery.com {
+	import cert
+	redir https://zolvery.com{uri} 308
+}
