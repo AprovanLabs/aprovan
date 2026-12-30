@@ -132,7 +132,7 @@ An empty volume has no record of deletions.
    docker exec zolvery-zolvery-1 node -e '
    const { DatabaseSync } = require("node:sqlite");
    const db = new DatabaseSync("/data/zolvery.db", { readOnly: true });
-   for (const p of db.prepare("SELECT id, subject FROM players").all())
+   for (const p of db.prepare("SELECT id, subject FROM players WHERE guest IS NULL").all())
      console.log(p.id, p.subject);'
 
    aws cognito-idp list-users --user-pool-id POOL --output json |
