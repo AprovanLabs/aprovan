@@ -1,12 +1,12 @@
 /** Host side of an isolated frame. Everything the frame sends is untrusted. */
 
-import { cacheFrame, type FrameCache, separate } from "./cache.js";
+import { cacheFrame, type FrameCache, fromShell, separate, watchLoad } from "./cache.js";
 import { callAsProxy, limitToServices } from "../mount/service-call.js";
 import type { Manifest, ServiceCall } from "../types.js";
-import { DEFAULT_LIMITS, type FrameLimits, frameUrl, limitsOf, MAX_ERROR, NAME, namespacesOf, SANDBOX } from "./shared.js";
+import { DEFAULT_LIMITS, FrameCacheError, type FrameLimits, frameUrl, limitsOf, MAX_ERROR, NAME, namespacesOf, SANDBOX } from "./shared.js";
 
 export { type FrameCache, type FrameCacheOptions, openFrameCache, type StoredFrame } from "./cache.js";
-export { DEFAULT_LIMITS, type FrameLimits, manifestFor } from "./shared.js";
+export { DEFAULT_LIMITS, FrameCacheError, type FrameCacheErrorCode, type FrameLimits, manifestFor } from "./shared.js";
 export type { Manifest, ServiceCall };
 
 type Inputs = Record<string, unknown>;
@@ -33,7 +33,7 @@ export interface FrameOptions {
 
 export interface Frame {
   iframe: HTMLIFrameElement;
-  /** Resolves after the first render. */
+  /** Resolves after the first render. With `cache`, a missing or unreachable copy rejects with a `FrameCacheError`. */
   ready: Promise<void>;
   /** Renders again with new inputs and keeps component state. */
   update: (inputs: Inputs) => void;
@@ -155,14 +155,20 @@ export function mountFrame(o: FrameOptions): Frame {
     iframe.remove();
     reject(new Error("The widget was closed"));
   };
-  const stop = (reason: string): void => {
+  let greeted = false;
+  const stop = (reason: string, error: Error = new Error(reason)): void => {
     if (state === "gone") return;
     const running = state === "running";
-    reject(new Error(reason));
+    reject(error);
     unmount();
     if (running) o.onStop?.(reason);
   };
-  const timer = setTimeout(() => stop("The widget took too long to start"), limits.readyMs);
+  const lost = (reason: string) => stop(reason, new FrameCacheError("unreachable", reason));
+  const timer = setTimeout(() => {
+    if (o.cache && !greeted) lost("The frame cache is out of reach");
+    else stop("The widget took too long to start");
+  }, limits.readyMs);
+  if (o.cache) watchLoad(iframe, () => greeted, () => lost("The frame cache is out of reach"));
 
   const reply = (id: string, payload: unknown): void => post({ type: "service-result", id, payload });
 
@@ -181,8 +187,16 @@ export function mountFrame(o: FrameOptions): Frame {
   function receive(e: MessageEvent): void {
     if (state === "gone" || !iframe.contentWindow || e.source !== iframe.contentWindow) return;
     if (e.origin !== sender) return;
-    if (o.cache && state === "loading" && isRecord(e.data) && e.data.type === "cache-hello") {
-      return post({ type: "cache-hello", title: iframe.title });
+    // The cache page relays only frame messages, so these come from the page.
+    if (o.cache && isRecord(e.data)) {
+      if (e.data.type === "cache-hello" && state === "loading") {
+        greeted = true;
+        return post({ type: "cache-hello", title: iframe.title, perSecond: limits.perSecond });
+      }
+      if (e.data.type === "cache-error" || e.data.type === "cache-stop") {
+        const error = fromShell(e.data);
+        return stop(text(error.message), error);
+      }
     }
     const now = Date.now();
     if (now - since > 1000) {

@@ -1,5 +1,6 @@
 /** The contract shared by both ends of an isolated frame. */
 
+import { type Format, FORMATS } from "./formats.js";
 import { extractNamespaces } from "../namespaces.js";
 import type { Manifest } from "../types.js";
 
@@ -104,36 +105,31 @@ export function ancestors(a: Ancestor | undefined): string[] {
 
 const HASH = /^[A-Za-z0-9+/]{43}=$/;
 
-export function innerPolicy(hashes: readonly string[], wasm = false): string {
+export const CURRENT = FORMATS[0]!;
+
+export function innerPolicy(hashes: readonly string[], wasm = false, format: Format = CURRENT): string {
   if (!hashes.length || !hashes.every((h) => HASH.test(h))) throw new Error("Bad script hash");
-  const scripts = [...new Set(hashes)].map((h) => `'sha256-${h}'`);
-  if (wasm) scripts.push("'wasm-unsafe-eval'");
-  return [
-    "default-src 'none'",
-    `script-src ${scripts.join(" ")}`,
-    "style-src 'unsafe-inline'",
-    "img-src data: blob:",
-    "media-src data: blob:",
-    "font-src data:",
-    "connect-src 'none'",
-    "frame-src 'none'",
-    "child-src 'none'",
-    "worker-src 'none'",
-    "object-src 'none'",
-    "manifest-src 'none'",
-    "base-uri 'none'",
-    "form-action 'none'",
-  ].join("; ");
+  return format.policy(hashes, wasm);
 }
+
+const outer = (inner: string, ancestor?: Ancestor): string =>
+  `sandbox ${SANDBOX}; ${inner}; frame-ancestors ${ancestors(ancestor).join(" ") || "'self'"}`;
 
 /** The response policy of a document whose scripts have these base64 SHA-256 hashes. */
 export function framePolicy(hashes: readonly string[], options: PolicyOptions = {}): string {
-  const who = ancestors(options.ancestor).join(" ") || "'self'";
-  return `sandbox ${SANDBOX}; ${innerPolicy(hashes, options.wasm)}; frame-ancestors ${who}`;
+  return outer(innerPolicy(hashes, options.wasm), options.ancestor);
 }
 
-/** Reads back a policy made by `framePolicy`. Anything else is refused. */
-export function readPolicy(csp: string): { hashes: string[]; options: PolicyOptions } {
+export interface Policy {
+  hashes: string[];
+  options: PolicyOptions;
+  format: Format;
+  /** The policy inside the document, in the format it was written in. */
+  inner: string;
+}
+
+/** Reads back a policy written by any release. Anything else is refused. */
+export function readPolicy(csp: string): Policy {
   const m = /^sandbox allow-scripts; default-src 'none'; script-src ([^;]+);.*; frame-ancestors ([^;]+)$/.exec(csp);
   if (m) {
     const sources = m[1]!.split(" ");
@@ -145,19 +141,36 @@ export function readPolicy(csp: string): { hashes: string[]; options: PolicyOpti
       ...(who === "'self'" ? {} : { ancestor: who === "*" ? "*" : who.split(" ") }),
       ...(wasm ? { wasm } : {}),
     };
-    try {
-      if (framePolicy(hashes, options) === csp) return { hashes, options };
-    } catch {
-      // Reported below.
+    for (const format of FORMATS) {
+      try {
+        const inner = innerPolicy(hashes, wasm, format);
+        if (outer(inner, options.ancestor) === csp) return { hashes, options, format, inner };
+      } catch {
+        // Try the next format.
+      }
     }
   }
   throw new Error("This is not the policy of an isolated frame");
 }
 
-export function headersFor(hashes: readonly string[], options: PolicyOptions, cache: string): Record<string, string> {
+/** Scripts of a stored document, in any known layout that shares its policy. */
+export function scriptsOf(html: string, policy: Policy): string[] | null {
+  for (const f of [policy.format, ...FORMATS]) {
+    const found = f.scripts(html, policy.inner);
+    if (found) return found;
+  }
+  return null;
+}
+
+export function headersFor(
+  hashes: readonly string[],
+  options: PolicyOptions,
+  cache: string,
+  format: Format = CURRENT,
+): Record<string, string> {
   return {
     "content-type": "text/html; charset=utf-8",
-    "content-security-policy": framePolicy(hashes, options),
+    "content-security-policy": outer(innerPolicy(hashes, options.wasm, format), options.ancestor),
     "cache-control": cache,
     "referrer-policy": "no-referrer",
     "x-content-type-options": "nosniff",
@@ -178,58 +191,28 @@ export function cachePath(path: string = CACHE_PATH): string {
   return path;
 }
 
-/** How every frame document begins. */
-const HEAD = '<!doctype html><html><head><meta charset="utf-8">\n<meta http-equiv="Content-Security-Policy" content="';
+/**
+ * Messages between host and frame. Frames built by earlier releases keep
+ * using these, so add to them and never rename or remove one.
+ */
+export const FROM_FRAME: readonly string[] = ["widget-ready", "widget-mounted", "widget-error", "widget-log", "widget-resize", "service-call"];
+export const TO_FRAME: readonly string[] = ["widget-start", "widget-inputs", "widget-reveal", "service-result"];
 
-const HEAD_END = `">
-<meta http-equiv="x-dns-prefetch-control" content="off">
-<meta name="referrer" content="no-referrer">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<style>`;
-const BODY = '\n</head><body><div id="root"></div>\n';
-const END = "\n</body></html>";
+export type FrameCacheErrorCode = "missing" | "too-large" | "refused" | "quota" | "unreachable";
 
-// Built in parts, because this code is itself inlined in the cache page.
-const OPEN = ["<", "script>"].join("");
-const COMMENT = ["<", "!--"].join("");
-
-/** Lays out a frame document. The last script runs after the body exists. */
-export function layout(policy: string, css: string, scripts: readonly string[]): string {
-  const tags = scripts.map((s) => `${OPEN}${s}</script>`);
-  const boot = tags.pop();
-  return `${HEAD}${policy}${HEAD_END}${css}</style>\n${tags.join("\n")}${BODY}${boot}${END}`;
+export class FrameCacheError extends Error {
+  override readonly name = "FrameCacheError";
+  constructor(
+    readonly code: FrameCacheErrorCode,
+    message: string,
+  ) {
+    super(message);
+  }
 }
 
-/** The scripts of a document made by `layout`, or null for any other markup. */
-export function scriptsOf(html: string, policy: string): string[] | null {
-  const start = `${HEAD}${policy}${HEAD_END}`;
-  if (!html.startsWith(start) || !html.endsWith(END)) return null;
-  const styled = /<\/style/i.exec(html.slice(start.length));
-  if (!styled) return null;
-  const css = html.slice(start.length, start.length + styled.index);
-  const rest = html.slice(start.length + css.length + "</style>\n".length);
-  const scripts: string[] = [];
-  let at = 0;
-  for (;;) {
-    if (!rest.startsWith(OPEN, at)) return null;
-    const close = /<\/script/i.exec(rest.slice(at));
-    if (!close) return null;
-    const js = rest.slice(at + 8, at + close.index);
-    if (js.includes(COMMENT)) return null;
-    scripts.push(js);
-    at += close.index + 9;
-    if (rest.startsWith(BODY, at)) {
-      at += BODY.length;
-      if (!rest.startsWith(OPEN, at)) return null;
-      const last = /<\/script/i.exec(rest.slice(at));
-      if (!last) return null;
-      const boot = rest.slice(at + 8, at + last.index);
-      if (boot.includes(COMMENT)) return null;
-      scripts.push(boot);
-      break;
-    }
-    if (rest[at] !== "\n") return null;
-    at++;
-  }
-  return layout(policy, css, scripts) === html ? scripts : null;
+export function cacheError(e: unknown, fallback: FrameCacheErrorCode = "refused"): FrameCacheError {
+  if (e instanceof FrameCacheError) return e;
+  const { name, message } = (e ?? {}) as { name?: string; message?: string };
+  const full = name === "QuotaExceededError" || name === "NS_ERROR_DOM_QUOTA_REACHED";
+  return new FrameCacheError(full ? "quota" : fallback, message || String(e));
 }

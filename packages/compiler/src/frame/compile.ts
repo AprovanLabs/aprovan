@@ -1,7 +1,13 @@
 /** Compiles untrusted source for an isolated frame. It never runs it. */
 
 import { createHash } from "node:crypto";
-import { REACT_IMPORTS } from "./document.js";
+import { REACT_RUNTIME } from "./react-runtime.generated.js";
+
+/** Modules the built-in runtime provides. */
+export const REACT_IMPORTS: readonly string[] = Object.freeze(["react", "react/jsx-runtime", "react-dom"]);
+
+/** A React runtime for `frameDocument`. Later runtime scripts may extend it. */
+export const reactRuntime = (): string => REACT_RUNTIME;
 
 /** The part of esbuild the compiler uses. Pass native `esbuild` or leave it to `esbuild-wasm`. */
 export interface Bundler {

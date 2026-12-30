@@ -8,7 +8,7 @@ import { DEFAULT_LIMITS, MAX_ERROR } from "./shared.js";
  * Runs first. Closes channels the policy leaves open in some browsers, which
  * is a second layer since the content shares the realm, and sets up calls.
  */
-export const setupScript = (services: string[]): string => `(() => {
+export const setupScript = (services: string[], links = false): string => `(() => {
 const host = window.parent;
 const send = (m) => host.postMessage(m, '*');
 const text = (e) => String((e && e.message) || e).slice(0, ${MAX_ERROR});
@@ -21,23 +21,24 @@ new MutationObserver((list) => {
     if (n.matches(bad)) n.remove(); else for (const c of n.querySelectorAll(bad)) c.remove();
   }
 }).observe(document.documentElement, { childList: true, subtree: true });
-const stop = (e) => {
-  if (window.__patchwork && window.__patchwork.links) return;
-  const a = e.composedPath().find((n) => n && n.matches && n.matches('a[href],area[href]'));
-  if (a && !(a.getAttribute('href') || '').startsWith('#')) e.preventDefault();
+const link = (e) => e.composedPath().find((n) => n && n.matches && n.matches('a[href],area[href]'));
+${links ? "" : `const stop = (e) => {
+  const a = link(e);
+  if (a && !(a.getAttribute('href') || '').trim().startsWith('#')) e.preventDefault();
 };
 window.addEventListener('click', stop, true);
-window.addEventListener('auxclick', stop, true);
-// A stored frame is shown with srcdoc, where a fragment link would leave it.
-if (location.protocol === 'about:') window.addEventListener('click', (e) => {
-  const a = e.composedPath().find((n) => n && n.matches && n.matches('a[href],area[href]'));
-  const href = a ? a.getAttribute('href') || '' : '';
+window.addEventListener('auxclick', stop, true);`}
+// Following a fragment can load the document again in some browsers.
+window.addEventListener('click', (e) => {
+  const a = link(e);
+  const href = a ? (a.getAttribute('href') || '').trim() : '';
   if (!href.startsWith('#') || e.defaultPrevented) return;
   e.preventDefault();
   let id = href.slice(1);
   try { id = decodeURIComponent(id); } catch (err) {}
-  const to = id && document.getElementById(id);
-  if (to) to.scrollIntoView();
+  const to = id && (document.getElementById(id) || document.getElementsByName(id)[0]);
+  if (to && to.scrollIntoView) to.scrollIntoView();
+  else if (!id || id === 'top') window.scrollTo(0, 0);
 });
 // The sandbox blocks form submission, so deliver the event without it.
 const fire = (f, s) => { if (f.noValidate || f.reportValidity()) f.dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true, submitter: s || null })); };
@@ -50,7 +51,7 @@ window.addEventListener('click', (e) => {
 lock(HTMLFormElement.prototype, 'requestSubmit', function (s) { fire(this, s); });
 
 const report = (e) => send({ type: 'widget-log', uncaught: true, message: text(e) });
-window.addEventListener('error', (e) => report(e.message || 'Uncaught error'));
+window.addEventListener('error', (e) => report(e.error || e.message || 'Uncaught error'));
 window.addEventListener('unhandledrejection', (e) => report('Unhandled rejection: ' + text(e.reason)));
 
 const waiting = new Map();
@@ -139,20 +140,21 @@ window.addEventListener('message', async (e) => {
         R.useLayoutEffect(() => { push = to; to(current); }, []);
         return R.createElement(C, props);
       };
-      await renderFirst(r, R.createElement, R.Component, R.createElement(Live));
+      await renderFirst(r, R.createElement, R.Component, R.createElement(Live), fail);
     } else {
       await mountDefaultExport(exports, root, current, [R, { createRoot: rt.createRoot }]);
     }
-    let last = 0;
+    let last = -1, sent = 0, timer = 0;
     const size = () => {
+      timer = 0;
       const height = Math.ceil(document.body.getBoundingClientRect().height);
-      if (height !== last) { last = height; send({ type: 'widget-resize', height }); }
+      if (height !== last) { last = height; sent = Date.now(); send({ type: 'widget-resize', height }); }
     };
-    let queued = false;
+    // At most ten a second, the first at once.
     if (typeof ResizeObserver === 'function') new ResizeObserver(() => {
-      if (queued) return;
-      queued = true;
-      setTimeout(() => { queued = false; size(); }, 100);
+      if (timer) return;
+      const wait = sent + 100 - Date.now();
+      if (wait > 0) timer = setTimeout(size, Math.min(wait, 100)); else size();
     }).observe(document.body);
     size();
     send({ type: 'widget-mounted' });

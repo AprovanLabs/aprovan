@@ -78,16 +78,17 @@ The sandbox is a `srcdoc` iframe with an opaque origin. Its policy is a Content-
 
 ## Isolated frames
 
-For untrusted code, build the frame on the server and serve it by URL. Each frame is one self-contained document. Its scripts are pinned by hash, it has no network access, and the same inputs always give the same document, so public frames can be cached forever. The `/frame` entry runs in Node and `/host` runs in the browser. Neither loads the compiler above.
+For untrusted code, build the frame on the server and serve it by URL. Each frame is one self-contained document. Its scripts are pinned by hash, it has no network access, and the same inputs always give the same document, so public frames can be cached forever. The `/frame` and `/compile` entries run in Node and `/host` runs in the browser. None loads the compiler above, and `/frame` carries no React or bundler.
 
 ```ts
 // Server
-import { createFrameCompiler, frameDocument, manifestFor } from "@aprovan/patchwork/frame";
+import { createFrameCompiler, reactRuntime } from "@aprovan/patchwork/compile";
+import { frameDocument, manifestFor } from "@aprovan/patchwork/frame";
 
 const compiler = createFrameCompiler();
 const { code } = await compiler.compile(source);
 const manifest = manifestFor("counter", ["store"]);
-const doc = frameDocument({ code, manifest, cache: true });
+const doc = frameDocument({ code, runtime: reactRuntime(), manifest, cache: true });
 // Serve doc.html with doc.headers at /f/${doc.hash}.
 ```
 
@@ -109,14 +110,19 @@ Set `frame-src` on the host page to the frame's origin or path, so a frame can't
 
 ### Document
 
-`frameDocument({ code, manifest, ... })` returns `{ html, headers, hash }`.
+`frameDocument({ code, runtime, manifest, ... })` returns `{ html, headers, hash }`.
 
-- `runtime` replaces the built-in React runtime. It is a classic script, or a list run in order, that fills in `window.__patchwork` (see `FrameRuntime`). Extend the built-in one with `runtime: [reactRuntime(), myKit]`.
+- `runtime` is a classic script, or a list run in order, that fills in `window.__patchwork` (see `FrameRuntime`). Use `reactRuntime()` from `/compile`, extend it with `[reactRuntime(), myKit]`, or bring your own.
 - `imports` limits which runtime modules the code may require.
 - `css` adds styles, and `inputs` fixes the first inputs in the document.
 - `cache: true` serves the document as public and immutable. Use it only for public content. The default is `no-store`.
+- `links: true` leaves links that point outside the frame to the runtime. Otherwise the frame blocks them.
 - `wasm: true` lets the frame compile WebAssembly embedded in its code.
 - `scripts` lists exact script text the content may insert and run later, for HTML pages.
+
+### Stored frames
+
+Later releases keep serving, storing, and hosting frames built by earlier ones. Policies and layouts are only added to `src/frame/formats.ts`, messages are only added, and `src/__tests__/fixtures` keeps a frame from each release.
 
 ### Separate origin
 
@@ -130,9 +136,14 @@ Chromium doesn't send navigations of sandboxed iframes through service workers. 
 import { openFrameCache, mountFrame } from "@aprovan/patchwork/host";
 
 const cache = openFrameCache({ origin: "https://frames.example.com" });
-await cache.save(src); // also list(), remove(src), clear()
+await cache.save(src); // also list(), remove(src)
+await cache.prune([src]); // removes the rest; [] clears
 mountFrame({ target, src, cache, manifest, call }); // works without a connection
 ```
+
+Failures reject with a `FrameCacheError` whose `code` is `missing`, `too-large`, `refused`, `quota`, or `unreachable`. `frame.ready` rejects the same way when a stored frame can't be opened. `timeoutMs` bounds each operation. `frameCacheFiles` takes `maxBytes` (4 MiB), `totalBytes` (64 MiB), and `persist`.
+
+WebKit doesn't move focus into a stored frame from `frame.iframe.focus()` unless the person just clicked or pressed a key.
 
 The cache page runs outside the sandbox and allows inline scripts, which the stored frame inherits and narrows. `openFrameCache` therefore refuses the host's own origin. Serve only frames from that origin. A subdomain of the app's site is the safer choice, since some browsers restrict storage in cross-site iframes.
 
@@ -174,6 +185,9 @@ Version 0.3 of the Patchwork editor replaces the `plugins` prop of `WidgetPrevie
 
 ```sh
 pnpm check   # typecheck, test, build
+pnpm release # check, then build and try an installable tarball in release/
 ```
+
+The "Patchwork release tarball" workflow builds that tarball and, when asked on `main`, attaches it to a GitHub release.
 
 This package, the editor (`packages/editor`), and the shadcn image (`packages/images/shadcn`) have self-contained configs and depend on no other package in this repository. Copy those three directories to move Patchwork elsewhere.

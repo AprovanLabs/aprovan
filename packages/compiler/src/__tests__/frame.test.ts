@@ -1,9 +1,8 @@
 import { createHash } from "node:crypto";
 import { JSDOM, VirtualConsole } from "jsdom";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { createFrameCompiler, FrameCompileError, reactRuntime } from "../frame/compile.js";
 import {
-  createFrameCompiler,
-  FrameCompileError,
   type FrameDocument,
   frameCacheFiles,
   frameDocument,
@@ -11,9 +10,8 @@ import {
   frameHeaders,
   framePolicy,
   manifestFor,
-  reactRuntime,
 } from "../frame/index.js";
-import { mountFrame, openFrameCache, parseMessage } from "../frame/host.js";
+import { FrameCacheError, mountFrame, openFrameCache, parseMessage } from "../frame/host.js";
 import { frameStore } from "../frame/stored.js";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -21,7 +19,7 @@ const sha = (s: string) => createHash("sha256").update(s).digest("base64");
 const view = (body: string) =>
   `var R = require("react"); module.exports = { __esModule: true, default: function (p) { ${body} } };`;
 const make = (extra: Partial<FrameDocumentOptions> = {}) =>
-  frameDocument({ code: view('return R.createElement("p", null, "hi");'), manifest: manifestFor("w", ["match"]), ...extra });
+  frameDocument({ runtime: reactRuntime(), code: view('return R.createElement("p", null, "hi");'), manifest: manifestFor("w", ["match"]), ...extra });
 const csp = (d: FrameDocument) => d.headers["content-security-policy"]!;
 
 describe("frameDocument", () => {
@@ -188,7 +186,7 @@ describe("mountFrame", () => {
 
 describe("offline cache", () => {
   const d = make({ cache: true, ancestor: "https://app.test", css: "a::after{content:'<script>x</script>'}" });
-  function store(res: () => Response, max = 1e7) {
+  function store(res: () => Response, max = 1e7, total?: number) {
     const held = new Map<string, Response>();
     const inits: RequestInit[] = [];
     const k = (r: any) => (typeof r === "string" ? r : r.url);
@@ -198,7 +196,7 @@ describe("offline cache", () => {
       keys: async () => [...held.keys()].map((u) => new Request(u)),
       delete: async (r: any) => held.delete(k(r)),
     } as unknown as Cache;
-    const s = frameStore(cache, async (_, i) => (inits.push(i), res()), "https://f.test/c", max);
+    const s = frameStore(cache, async (_, i) => (inits.push(i), res()), "https://f.test/c", max, total);
     return { ...s, inits };
   }
   const good = () => new Response(d.html, { headers: d.headers });
@@ -212,7 +210,36 @@ describe("offline cache", () => {
     expect(await s.list()).toEqual([saved]);
     expect(await s.read("/f/1")).toBe(d.html);
     await s.remove("/f/1");
-    await expect(s.read("/f/1")).rejects.toThrow(/not stored/);
+    await expect(s.read("/f/1")).rejects.toMatchObject({ code: "missing" });
+  });
+
+  it("caps the total and prunes to a kept set", async () => {
+    const s = store(good, 1e7, d.html.length * 2);
+    await s.save("/f/1");
+    await s.save("/f/2");
+    await expect(s.save("/f/3")).rejects.toMatchObject({ code: "quota" });
+    expect((await s.prune(["/f/2"])).map((f) => f.src)).toEqual(["https://f.test/f/2"]);
+    await s.save("/f/3");
+    expect(await s.prune([])).toEqual([]);
+    expect(await s.list()).toEqual([]);
+  });
+
+  it("gives failures stable codes", async () => {
+    const code = (res: () => Response, max?: number) => store(res, max).save("/f/1").catch((e) => e.code);
+    expect(await code(() => new Response("", { status: 404 }))).toBe("missing");
+    expect(await code(() => new Response("", { status: 503 }))).toBe("unreachable");
+    expect(await code(() => { throw new TypeError("offline"); })).toBe("unreachable");
+    expect(await code(() => new Response(d.html, { headers: frameHeaders(d.headers, { cache: false }) }))).toBe("refused");
+    expect(await code(good, 100)).toBe("too-large");
+  });
+
+  it("times out and removes its hidden page", async () => {
+    const win = page();
+    const cache = openFrameCache({ origin: "https://f.test", timeoutMs: 30 });
+    const asked = cache.list();
+    expect(win.document.querySelectorAll("iframe")).toHaveLength(1);
+    await expect(asked).rejects.toMatchObject({ code: "unreachable" });
+    await vi.waitFor(() => expect(win.document.querySelectorAll("iframe")).toHaveLength(0));
   });
 
   it("refuses private, altered, large, and foreign documents", async () => {
@@ -263,6 +290,11 @@ describe("offline cache", () => {
     from({ type: "widget-mounted" }, "https://f.test");
     await frame.ready;
     frame.unmount();
+
+    const gone = mountFrame({ target: win.document.body, src: "https://f.test/f/2", cache, manifest: manifestFor("w") });
+    win.dispatchEvent(new win.MessageEvent("message", { data: { type: "cache-error", code: "missing", error: "no" }, origin: "https://f.test", source: gone.iframe.contentWindow }));
+    await expect(gone.ready).rejects.toBeInstanceOf(FrameCacheError);
+    await expect(gone.ready).rejects.toMatchObject({ code: "missing" });
   });
 });
 
@@ -323,6 +355,30 @@ describe("inside the frame", () => {
     g.to({ type: "widget-start", inputs: {} });
     expect((await g.seen("widget-error")).error).toMatch(/Cannot import react/);
     g.w.close();
+  });
+
+  it("reports an empty first render and later React errors", async () => {
+    const f = open({ code: view('if (p.bad) throw new Error("late"); return null;') });
+    f.to({ type: "widget-start", inputs: {} });
+    await f.seen("widget-mounted");
+    expect((await f.seen("widget-resize")).height).toBe(0);
+    f.to({ type: "widget-inputs", inputs: { bad: true } });
+    expect((await f.seen("widget-error")).error).toBe("late");
+    f.w.close();
+  });
+
+  it("decides link handling when built", async () => {
+    const click = async (links: boolean) => {
+      const f = open({ links, code: 'window.__patchwork.links = true;' + view('return R.createElement("a", { href: "https://x.test" }, "x");') });
+      f.to({ type: "widget-start", inputs: {} });
+      await f.seen("widget-mounted");
+      const e = new f.w.MouseEvent("click", { bubbles: true, cancelable: true });
+      f.w.document.querySelector("a").dispatchEvent(e);
+      f.w.close();
+      return e.defaultPrevented;
+    };
+    expect(await click(false)).toBe(true);
+    expect(await click(true)).toBe(false);
   });
 
   it("times out calls after the host's limit", async () => {

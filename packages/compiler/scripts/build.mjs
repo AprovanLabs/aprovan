@@ -6,7 +6,7 @@ import { build, stop } from 'esbuild-wasm';
 
 const at = (p) => fileURLToPath(new URL(p, import.meta.url));
 const bundle = async (entry) => (await build({
-  absWorkingDir: at('.'),
+  absWorkingDir: at('../runtime'),
   entryPoints: [entry],
   bundle: true,
   write: false,

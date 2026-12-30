@@ -1,6 +1,6 @@
 /** Host side of the offline frame cache. */
 
-import { cachePath, DEFAULT_LIMITS, frameUrl } from "./shared.js";
+import { cacheError, cachePath, DEFAULT_LIMITS, FrameCacheError, type FrameCacheErrorCode, frameUrl } from "./shared.js";
 import type { StoredFrame } from "./stored.js";
 
 export type { StoredFrame };
@@ -13,8 +13,11 @@ export interface FrameCacheOptions {
   origin: string;
   /** Must match the path given to `frameCacheFiles`. */
   path?: string;
+  /** How long one operation may take. Default 10 seconds. */
+  timeoutMs?: number;
 }
 
+/** Every operation rejects with a `FrameCacheError`. */
 export interface FrameCache {
   readonly origin: string;
   readonly path: string;
@@ -22,12 +25,34 @@ export interface FrameCache {
   save(src: string): Promise<StoredFrame>;
   list(): Promise<StoredFrame[]>;
   remove(src: string): Promise<void>;
-  clear(): Promise<void>;
+  /** Removes every frame not listed and returns those left. `[]` clears. */
+  prune(keep: readonly string[]): Promise<StoredFrame[]>;
 }
 
 /** The cache page runs unsandboxed, so it never shares the host's origin. */
 export function separate(origin: string): void {
   if (origin === location.origin) throw new Error("A frame cache needs a separate origin");
+}
+
+export const fromShell = (m: { code?: unknown; error?: unknown }): FrameCacheError =>
+  new FrameCacheError((typeof m.code === "string" ? m.code : "unreachable") as FrameCacheErrorCode, String(m.error));
+
+const unreachable = (message = "The frame cache is out of reach") => new FrameCacheError("unreachable", message);
+
+/**
+ * A cache page greets its host while loading. If it has loaded and said
+ * nothing, the browser showed an error page.
+ */
+export function watchLoad(iframe: HTMLIFrameElement, greeted: () => boolean, failed: () => void): void {
+  iframe.addEventListener(
+    "load",
+    () => {
+      setTimeout(() => {
+        if (!greeted()) failed();
+      }, 250);
+    },
+    { once: true },
+  );
 }
 
 export function cacheFrame(src: string): HTMLIFrameElement {
@@ -41,16 +66,18 @@ export function cacheFrame(src: string): HTMLIFrameElement {
 }
 
 interface Link {
-  ask(op: string, src?: string): Promise<unknown>;
+  ask(op: string, arg: unknown): Promise<unknown>;
   close(): void;
 }
 
-function connect(origin: string, path: string, lost: () => void): Link {
+function connect(origin: string, path: string, ms: number, lost: () => void): Link {
   const iframe = cacheFrame(origin + path);
   iframe.hidden = true;
   iframe.setAttribute("aria-hidden", "true");
   const waiting = new Map<number, { ok: (v: unknown) => void; no: (e: Error) => void }>();
   let seq = 0;
+  let greeted = false;
+  let closed = false;
   let up!: () => void;
   let down!: (e: Error) => void;
   const ready = new Promise<void>((a, b) => {
@@ -59,40 +86,42 @@ function connect(origin: string, path: string, lost: () => void): Link {
   });
   ready.catch(() => undefined);
   const post = (m: unknown) => iframe.contentWindow?.postMessage(m, origin);
-  const close = (why = "The frame cache was closed") => {
-    clearTimeout(timer);
+  const close = (e: Error = unreachable("The frame cache was closed")) => {
+    if (closed) return;
+    closed = true;
     window.removeEventListener("message", receive);
     iframe.remove();
-    const e = new Error(why);
     down(e);
     for (const w of waiting.values()) w.no(e);
     waiting.clear();
     lost();
   };
-  const timer = setTimeout(() => close("The frame cache did not answer"), DEFAULT_LIMITS.readyMs);
   function receive(e: MessageEvent) {
     if (!iframe.contentWindow || e.source !== iframe.contentWindow || e.origin !== origin || !e.data) return;
     const m = e.data;
-    if (m.type === "cache-hello") post({ type: "cache-hello" });
-    else if (m.type === "cache-ready") {
-      clearTimeout(timer);
-      up();
-    } else if (m.type === "cache-answer") {
+    if (m.type === "cache-error") close(fromShell(m));
+    else if (m.type === "cache-hello") {
+      greeted = true;
+      post({ type: "cache-hello" });
+    } else if (m.type === "cache-ready") up();
+    else if (m.type === "cache-answer") {
       const w = waiting.get(m.id);
       waiting.delete(m.id);
-      if (m.error) w?.no(new Error(String(m.error)));
+      if (m.error) w?.no(fromShell(m));
       else w?.ok(m.result);
     }
   }
+  watchLoad(iframe, () => greeted, () => close(unreachable()));
   window.addEventListener("message", receive);
   document.body.append(iframe);
   return {
-    async ask(op, src) {
+    async ask(op, arg) {
       await ready;
+      if (closed) throw unreachable();
       return new Promise((ok, no) => {
-        if (!iframe.isConnected) return no(new Error("The frame cache was closed"));
         waiting.set(++seq, { ok, no });
-        post({ type: "cache-ask", id: seq, op, src });
+        // The page gives up a little sooner, so it reports why.
+        post({ type: "cache-ask", id: seq, op, arg, ms: Math.max(1, ms - 500) });
       });
     },
     close: () => close(),
@@ -100,33 +129,51 @@ function connect(origin: string, path: string, lost: () => void): Link {
 }
 
 export function openFrameCache(o: FrameCacheOptions): FrameCache {
-  const path = cachePath(o.path);
-  if (!o.origin) throw new Error("A frame cache needs a separate origin");
+  const path = cachePath(o?.path);
+  if (!o?.origin) throw new Error("A frame cache needs a separate origin");
   const { origin } = frameUrl(o.origin, o.origin);
   separate(origin);
+  const ms = o.timeoutMs ?? DEFAULT_LIMITS.readyMs;
+  if (!(Number.isFinite(ms) && ms > 0)) throw new Error("timeoutMs must be a positive number");
+  const at = (src: string) => frameUrl(src, origin).href;
+
   let link: Link | undefined;
   let busy = 0;
-  let idle: ReturnType<typeof setTimeout> | undefined;
-  // The hidden page stays only while it is in use.
-  const ask = async <T>(op: string, src?: string): Promise<T> => {
-    const at = src === undefined ? undefined : frameUrl(src, origin).href;
-    clearTimeout(idle);
-    const mine: Link = (link ??= connect(origin, path, () => {
+  // Operations started together share one hidden page, which then goes.
+  const ask = async <T>(op: string, arg: () => unknown = () => undefined): Promise<T> => {
+    let value: unknown;
+    try {
+      value = arg();
+    } catch (e) {
+      throw cacheError(e);
+    }
+    const mine: Link = (link ??= connect(origin, path, ms, () => {
       if (link === mine) link = undefined;
     }));
     busy++;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      return (await mine.ask(op, at)) as T;
+      return (await Promise.race([
+        mine.ask(op, value),
+        new Promise<never>((_, no) => {
+          timer = setTimeout(() => no(unreachable("The frame cache took too long")), ms);
+        }),
+      ])) as T;
     } finally {
-      if (--busy === 0) idle = setTimeout(() => link?.close(), 1000);
+      clearTimeout(timer);
+      if (--busy === 0) {
+        setTimeout(() => {
+          if (busy === 0) link?.close();
+        }, 0);
+      }
     }
   };
   return {
     origin,
     path,
-    save: (src) => ask("save", src),
+    save: (src) => ask("save", () => at(src)),
     list: () => ask("list"),
-    remove: (src) => ask("remove", src),
-    clear: () => ask("clear"),
+    remove: (src) => ask("remove", () => at(src)),
+    prune: (keep) => ask("prune", () => keep.map(at)),
   };
 }
