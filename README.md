@@ -12,7 +12,8 @@
 <img height="20" src="https://img.shields.io/badge/-Aprovan-blue?style=flat-square&logo=Linkedin&logoColor=white&link=https://www.linkedin.com/company/aprovan)" alt="Aprovan LinkedIn">
 </a>
 
-Shared packages and infrastructure for Aprovan projects. Other repositories use
+Shared packages, infrastructure, and the hosted Registry service for Aprovan
+projects. Other repositories use
 these packages to compile and sandbox widgets, run untrusted rules, and build
 their interfaces.
 
@@ -30,11 +31,14 @@ their interfaces.
 | [`packages/native`](packages/native) | `@aprovan/native` | Native implementations of workspace contracts and sandbox execution |
 | [`packages/node`](packages/node) | `@aprovan/node` | Environment loading and utilities |
 | [`packages/cdk`](packages/cdk) | `@aprovan/cdk` | CDK naming, constants, and environment helpers |
+| [`packages/session`](packages/session) | `@aprovan/session` | Server-side sign-in with cookie sessions and explicit admission |
+| [`packages/hosted-registry`](packages/hosted-registry) | `@aprovan/hosted-registry` | Aprovan's hosted Registry service |
 
 ## Infrastructure
 
 [`infra/aws`](infra/aws/README.md) holds the CDK app for shared sign-in, web hosting, and
-deploy access, along with the [shared box](infra/aws/box/README.md).
+deploy access, along with the [shared box](infra/aws/box/README.md) and the
+[hosted Registry deployment](infra/aws/box/registry/README.md).
 [`docs/infrastructure.md`](docs/infrastructure.md) describes naming conventions.
 
 ## Development

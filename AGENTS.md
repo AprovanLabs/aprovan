@@ -8,7 +8,8 @@ and infrastructure (`infra/*`). See `README.md` for the layout.
 - Use `pnpm` through **corepack**. `package.json` pins `pnpm@9.15.9`, and a
   global `pnpm` may be a different major. Run `corepack enable` first.
 - Use Node 22, which CI uses. `engines` requires `>=20`, and
-  `@aprovan/rules-sandbox` needs `>=20.19`.
+  `@aprovan/rules-sandbox` needs `>=20.19` and `@aprovan/hosted-registry`
+  needs `>=22.13`.
 - Root scripts are `build`, `typecheck`, `test`, `dev`, and `format`. Each
   package's `package.json` lists its own commands.
 - Turbo builds a package's dependencies before it typechecks or tests it.

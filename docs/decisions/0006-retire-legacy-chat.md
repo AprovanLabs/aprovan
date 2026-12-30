@@ -29,7 +29,7 @@ removed code, the `openspec/` plans, and decisions 0001 through 0004.
 
 ## Consequences
 
-- This repository now holds shared packages and infrastructure only.
+- This repository keeps its shared packages and infrastructure.
 - `.github/workflows/check.yml` replaces the old web workflow as the general
   pull request check.
 - Parts of `@aprovan/ui`, `@aprovan/registry-ui`, and `@aprovan/native` that

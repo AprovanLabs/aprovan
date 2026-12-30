@@ -7,6 +7,7 @@ immutable; change course by superseding.
 |---|---|---|
 | [0005](0005-deterministic-rules-sandbox.md) | A separate deterministic sandbox for rules | accepted |
 | [0006](0006-retire-legacy-chat.md) | Retire the legacy Chat app | accepted |
+| [0007](0007-hosted-registry.md) | Host shared sign-in and the hosted Registry service here | accepted |
 
 Decisions 0001 through 0004 covered the retired Chat app and remain at the
 `legacy-chat-final` tag.
