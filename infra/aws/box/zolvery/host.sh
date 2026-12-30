@@ -171,14 +171,20 @@ vet() {
       ((.cpus // 0 | tonumber) as $c | $c > 0 and $c <= 0.5) and
       all(.volumes[]?; .type == "volume" and .source == "data") and
       .environment.ORIGIN == "https://zolvery.com" and
-      (.environment.FRAME_ORIGIN // "") == ""
-    ))' >/dev/null || die "compose.yml or zolvery.env breaks the tenant's limits (one service, 200 MB, 0.5 CPU, ORIGIN=https://$DOMAIN, no FRAME_ORIGIN)"
+      (.environment.FRAME_ORIGIN // "") as $f | ($f == "" or $f == "https://frames.zolvery.com")
+    ))' >/dev/null || die "compose.yml or zolvery.env breaks the tenant's limits (one service, 200 MB, 0.5 CPU, ORIGIN=https://$DOMAIN, FRAME_ORIGIN empty or https://frames.$DOMAIN)"
 }
+
+frames() { docker compose -f compose.yml config --format json | jq -r '.services.zolvery.environment.FRAME_ORIGIN // ""'; }
 
 healthy() {
   local ip
   ip="$(docker inspect -f '{{(index .NetworkSettings.Networks "zolvery").IPAddress}}' "$(app ps -q zolvery)")"
-  curl -fsS --max-time 10 "http://$ip:3700/health" >/dev/null
+  curl -fsS --max-time 10 "http://$ip:3700/health" >/dev/null || return 1
+  [ -n "$(frames)" ] || return 0
+  # Releases from before the frame cache accept FRAME_ORIGIN but lack this.
+  curl -fsS --max-time 10 -o /dev/null -H "Host: frames.$DOMAIN" "http://$ip:3700/f/cache" ||
+    { echo "zolvery: this release has no frame cache. Clear FRAME_ORIGIN to run it" >&2; return 1; }
 }
 
 case "${1:-}" in
@@ -213,6 +219,7 @@ case "${1:-}" in
     lock
     box-router check "$DOMAIN" "$PORT" proxy
     box-router check "www.$DOMAIN" "$PORT" proxy
+    box-router check "frames.$DOMAIN" "$PORT" proxy
     docker image inspect "$new" >/dev/null || die "$new is not loaded"
     old="$(image)"
     [ ! -f "$in/restore.tar.gz" ] || tool "$new" restore <"$in/restore.tar.gz" || die "that backup cannot be restored"

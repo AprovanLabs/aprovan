@@ -14,6 +14,7 @@ coordinator  *                      443
 laurelin     laurelin.aprovan.com   8443  proxy
 zolvery      zolvery.com            9443  proxy
 zolvery      www.zolvery.com        9443  proxy
+zolvery      frames.zolvery.com     9443  proxy
 ```
 
 - The router reads only the hostname in the TLS handshake and passes the

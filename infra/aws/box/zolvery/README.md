@@ -23,11 +23,31 @@ to the host: the proxy and certificates, rollouts, and off-host backups.
 
 ## Traffic
 
-The [shared router](../ROUTER.md) passes `zolvery.com` and `www.zolvery.com` to
-`127.0.0.1:9443` with PROXY protocol, so Zolvery's per-client limits see real
-addresses. Caddy gets its certificates with the TLS-ALPN challenge and forwards
-to `zolvery:3700`. It keeps no access log. `FRAME_ORIGIN` is refused until that
-hostname has a route of its own.
+The [shared router](../ROUTER.md) passes `zolvery.com`, `www.zolvery.com`, and
+`frames.zolvery.com` to `127.0.0.1:9443` with PROXY protocol, so Zolvery's
+per-client limits see real addresses. Caddy gets its certificates with the
+TLS-ALPN challenge and forwards to `zolvery:3700`. It keeps no access log.
+
+### Frame origin
+
+With `FRAME_ORIGIN=https://frames.zolvery.com`, game frames and their offline
+cache come from that hostname. Caddy forwards it unchanged in the same site as
+`zolvery.com`. On that hostname it passes only `GET` and `HEAD` requests for a
+single plain name under `/f/`, such as `/f/cache` or `/f/cache.js`, and answers
+404 to everything else. A release that isn't using the frame origin therefore
+can't serve the unsandboxed app there.
+
+To turn it on:
+
+1. Add an `A` record for `frames.zolvery.com` pointing at the box's static IP,
+   with no `AAAA` record.
+2. Run `box/router.sh apply --yes`, `box/zolvery/deploy.sh setup --yes`, and
+   `box/zolvery/deploy.sh serve --yes`.
+3. Deploy Zolvery `006af68` or later with `--env` and that setting.
+
+`deploy` refuses the setting until the hostname has a certificate, and rolls
+back a release that lacks the frame cache. To turn it off, deploy with
+`FRAME_ORIGIN` empty. Do that before going back to an earlier release.
 
 ## Set up and deploy
 
@@ -40,7 +60,7 @@ box/router.sh apply --yes
 box/zolvery/deploy.sh setup --yes
 box/zolvery/deploy.sh deploy ~/zolvery --env zolvery.env --yes
 box/zolvery/deploy.sh backup --yes
-# Point zolvery.com at the box's static IP with one A record and no AAAA.
+# Point zolvery.com and frames.zolvery.com at the box with one A record each.
 box/zolvery/deploy.sh serve --yes
 ```
 
