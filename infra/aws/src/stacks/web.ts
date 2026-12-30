@@ -1,8 +1,8 @@
-import * as path from "node:path";
 import { type Namer } from "@aprovan/cdk";
 import {
   CfnOutput,
   Duration,
+  Fn,
   RemovalPolicy,
   Stack,
   type StackProps,
@@ -10,22 +10,24 @@ import {
 import { Certificate } from "aws-cdk-lib/aws-certificatemanager";
 import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
 import * as origins from "aws-cdk-lib/aws-cloudfront-origins";
-import * as lambda from "aws-cdk-lib/aws-lambda";
-import { NodejsFunction } from "aws-cdk-lib/aws-lambda-nodejs";
 import * as s3 from "aws-cdk-lib/aws-s3";
 import { StringParameter } from "aws-cdk-lib/aws-ssm";
 import type { Construct } from "constructs";
 
+const GATEWAY_ORIGIN_DOMAIN = "origin.aprovan.app";
+// The id CDK first generated. Keeping it leaves the live origin untouched.
+const GATEWAY_ORIGIN_ID = "aprovanprdglbwebDistributionOrigin21C7574DE";
+const LAB_ORIGIN_ID = "aprovan-lab-api-lambda";
+
 export interface WebStackProps extends StackProps {
   environmentName: string;
-  gatewayFunctionUrlDomain: string;
   names: Namer;
 }
 
 export class WebStack extends Stack {
   constructor(scope: Construct, id: string, props: WebStackProps) {
     super(scope, id, props);
-    const { environmentName, gatewayFunctionUrlDomain, names } = props;
+    const { environmentName, names } = props;
 
     const certificateArn = StringParameter.valueForStringParameter(
       this,
@@ -43,24 +45,11 @@ export class WebStack extends Stack {
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
       encryption: s3.BucketEncryption.S3_MANAGED,
       enforceSSL: true,
-      removalPolicy: RemovalPolicy.DESTROY,
-      autoDeleteObjects: true,
+      removalPolicy: RemovalPolicy.RETAIN,
     });
 
-    // NOTE (deviation from tech-plan D8's literal "add it to
-    // functionAssociations before StaticRewrite" phrasing): CloudFront allows
-    // only one edge-function association per event type per cache behavior
-    // (https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/edge-function-restrictions-all.html
-    // — "Each event type ... can have only one edge function association").
-    // `cdk synth` does not validate this (it's enforced by the CloudFront API
-    // at deploy time), so two separate viewer-request `cloudfront.Function`s
-    // on `defaultBehavior` would synthesize cleanly but fail — or silently
-    // drop one association — on actual deploy. The redirect check (D8's
-    // pseudocode, unchanged) is therefore inlined ahead of the existing
-    // rewrite logic in the same function, preserving the "redirect
-    // short-circuits ahead of the extension/index.html rewrite" contract
-    // (the `return` inside the `if` exits before the rewrite code runs) while
-    // staying a single viewer-request association.
+    // CloudFront allows one function per event type, so the redirect and the
+    // rewrite share this function.
     const rewrite = new cloudfront.Function(this, "StaticRewrite", {
       runtime: cloudfront.FunctionRuntime.JS_2_0,
       code: cloudfront.FunctionCode.fromInline(`
@@ -88,7 +77,7 @@ function handler(event) {
       },
     };
   }
-  // Anonymous share landing (`/share/:key`) is a client route outside the
+  // Anonymous share landing (/share/:key) is a client route outside the
   // /workspace/ Vite base; serve the SPA shell so deep links work.
   if (uri === "/share" || uri.startsWith("/share/")) {
     request.uri = "/workspace/index.html";
@@ -100,28 +89,8 @@ function handler(event) {
 }`),
     });
 
-    // SigV4-signs CloudFront's requests to the gateway Lambda Function URL so
-    // the IAM-protected URL accepts them (unsigned public invocation is blocked
-    // org-wide). Origin type "lambda" tells CloudFront to sign for the Lambda
-    // service; the Lambda grants cloudfront.amazonaws.com invoke in the registry
-    // repo's gateway stack.
-    // OAC signs whatever `x-amz-content-sha256` a request carries but never
-    // hashes bodies itself, so bodied requests from clients we don't control
-    // (MCP clients POSTing JSON-RPC) fail signature validation. This edge
-    // function fills the header in from the body before OAC signs. Must be
-    // x86_64 + env-free (Lambda@Edge), and this stack is already us-east-1.
-    const oacBodyHash = new NodejsFunction(this, "OacBodyHash", {
-      entry: path.join(process.cwd(), "src/lambdas/oac-body-hash/index.ts"),
-      handler: "handler",
-      runtime: lambda.Runtime.NODEJS_22_X,
-      architecture: lambda.Architecture.X86_64,
-      memorySize: 128,
-      timeout: Duration.seconds(5),
-    });
-
-    // The origin request policy swaps Host for the Lambda URL domain, so the
-    // gateway builds public URLs (MCP resource metadata, WWW-Authenticate)
-    // from X-Forwarded-Host — set here from the viewer's Host.
+    // The origin request policy replaces Host, so the gateway builds public
+    // URLs from X-Forwarded-Host.
     const forwardHost = new cloudfront.Function(this, "GatewayForwardHost", {
       runtime: cloudfront.FunctionRuntime.JS_2_0,
       code: cloudfront.FunctionCode.fromInline(`
@@ -132,27 +101,46 @@ function handler(event) {
 }`),
     });
 
-    // Lambda Function URLs remap WWW-Authenticate to
-    // x-amzn-remapped-www-authenticate; restore it so OAuth-aware MCP clients
-    // see the RFC 9728 resource_metadata challenge. Must be Lambda@Edge at
-    // origin response — CloudFront skips viewer-response functions on 4xx/5xx.
-    const restoreAuthHeader = new NodejsFunction(this, "RestoreAuthHeader", {
-      entry: path.join(process.cwd(), "src/lambdas/restore-auth-header/index.ts"),
-      handler: "handler",
-      runtime: lambda.Runtime.NODEJS_22_X,
-      architecture: lambda.Architecture.X86_64,
-      memorySize: 128,
-      timeout: Duration.seconds(5),
-    });
+    // The old gateway, reached through a Cloudflare tunnel.
+    const gatewayBehavior: cloudfront.BehaviorOptions = {
+      origin: new origins.HttpOrigin(GATEWAY_ORIGIN_DOMAIN, {
+        originId: GATEWAY_ORIGIN_ID,
+        protocolPolicy: cloudfront.OriginProtocolPolicy.HTTPS_ONLY,
+        readTimeout: Duration.seconds(60),
+        keepaliveTimeout: Duration.seconds(60),
+      }),
+      allowedMethods: cloudfront.AllowedMethods.ALLOW_ALL,
+      cachePolicy: cloudfront.CachePolicy.CACHING_DISABLED,
+      functionAssociations: [
+        {
+          function: forwardHost,
+          eventType: cloudfront.FunctionEventType.VIEWER_REQUEST,
+        },
+      ],
+      originRequestPolicy:
+        cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
+      viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+    };
 
-    const gatewayOac = new cloudfront.CfnOriginAccessControl(this, "GatewayOac", {
-      originAccessControlConfig: {
-        name: names.global("gateway-oac"),
-        originAccessControlOriginType: "lambda",
-        signingBehavior: "always",
-        signingProtocol: "sigv4",
-      },
-    });
+    // The Lab's Lambda, deployed from the experiments repo. Its
+    // configure-cloudfront-lab-gate.sh script looks for this origin id.
+    const labUrl = StringParameter.valueForStringParameter(
+      this,
+      `/aprovan/${environmentName}/lab/function-url`,
+    );
+    const labBehavior: cloudfront.BehaviorOptions = {
+      origin: new origins.HttpOrigin(Fn.select(2, Fn.split("/", labUrl)), {
+        originId: LAB_ORIGIN_ID,
+        protocolPolicy: cloudfront.OriginProtocolPolicy.HTTPS_ONLY,
+        readTimeout: Duration.seconds(30),
+        keepaliveTimeout: Duration.seconds(5),
+      }),
+      allowedMethods: cloudfront.AllowedMethods.ALLOW_ALL,
+      cachePolicy: cloudfront.CachePolicy.CACHING_DISABLED,
+      originRequestPolicy:
+        cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
+      viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+    };
 
     const distribution = new cloudfront.Distribution(this, "Distribution", {
       domainNames: ["aprovan.com"],
@@ -171,56 +159,18 @@ function handler(event) {
           },
         ],
       },
-      additionalBehaviors: (() => {
-        // Plain HttpOrigin to the gateway Function URL, with the lambda OAC
-        // attached so CloudFront SigV4-signs each request. We can't use
-        // `FunctionUrlOrigin.withOriginAccessControl` (which wants a live
-        // IFunctionUrl and adds the invoke permission here) because the
-        // gateway Lambda lives in another repo/region — we only have its
-        // domain string. The invoke permission is granted on the Lambda in
-        // the registry repo's gateway stack.
-        const gatewayBehavior: cloudfront.BehaviorOptions = {
-          origin: new origins.HttpOrigin(gatewayFunctionUrlDomain, {
-            protocolPolicy: cloudfront.OriginProtocolPolicy.HTTPS_ONLY,
-            readTimeout: Duration.seconds(60),
-            keepaliveTimeout: Duration.seconds(60),
-            originAccessControlId: gatewayOac.attrId,
-          }),
-          allowedMethods: cloudfront.AllowedMethods.ALLOW_ALL,
-          cachePolicy: cloudfront.CachePolicy.CACHING_DISABLED,
-          functionAssociations: [
-            {
-              function: forwardHost,
-              eventType: cloudfront.FunctionEventType.VIEWER_REQUEST,
-            },
-          ],
-          edgeLambdas: [
-            {
-              functionVersion: oacBodyHash.currentVersion,
-              eventType: cloudfront.LambdaEdgeEventType.ORIGIN_REQUEST,
-              includeBody: true,
-            },
-            {
-              functionVersion: restoreAuthHeader.currentVersion,
-              eventType: cloudfront.LambdaEdgeEventType.ORIGIN_RESPONSE,
-            },
-          ],
-          originRequestPolicy:
-            cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
-          viewerProtocolPolicy:
-            cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
-        };
-        return {
-          // Whole /api/* namespace: /api/gateway/* (REST) + /api/mcp (MCP).
-          "api/*": gatewayBehavior,
-          // RFC 9728 OAuth resource metadata for the MCP endpoint — resolved
-          // by MCP clients at the domain root.
-          ".well-known/*": gatewayBehavior,
-          // Live published apps (aprovan.com/apps/<workspace>/<name>) —
-          // served by the gateway from workspace FS, not from S3.
-          "apps/*": gatewayBehavior,
-        };
-      })(),
+      // The first match wins, so api/lab/* has to come before api/*.
+      additionalBehaviors: {
+        "lab/*": labBehavior,
+        "api/lab/*": labBehavior,
+        // /api/gateway/* (REST) and /api/mcp (MCP).
+        "api/*": gatewayBehavior,
+        // OAuth resource metadata for the MCP endpoint.
+        ".well-known/*": gatewayBehavior,
+        // Apps published through the gateway.
+        "apps/*": gatewayBehavior,
+        lab: labBehavior,
+      },
     });
 
     new CfnOutput(this, "CertificateArn", {

@@ -6,27 +6,24 @@ import { CiStack } from "./stacks/ci.js";
 import { MainStack } from "./stacks/main.js";
 import { WebStack } from "./stacks/web.js";
 
-function gatewayDomainFromContext(app: cdk.App): string {
-  const value = app.node.tryGetContext("gatewayFunctionUrlDomain");
-  if (typeof value !== "string" || !value) {
-    throw new Error(
-      "cdk.json context.gatewayFunctionUrlDomain is required to deploy the web stack",
-    );
-  }
-  return value.replace(/^https?:\/\//, "").replace(/\/$/, "");
-}
-
 const app = new cdk.App();
-const { environmentName, account, env } = resolveEnv();
-const names = namer({ environment: environmentName, region: env.region });
+const { environmentName, account } = resolveEnv();
+const env = { account, region: "us-east-2" };
+// The deployed stacks and resources carry this prefix. Without it CDK would
+// create a second, empty set of stacks.
+const names = namer({
+  org: "aprovan",
+  projectId: "aprovan",
+  environment: environmentName,
+  region: env.region,
+});
+const shared = { environmentName, names, terminationProtection: true };
 
-new MainStack(app, names.regional(), { env, environmentName, names });
+new MainStack(app, names.regional(), { env, ...shared });
 
 new WebStack(app, names.global("web"), {
   env: { account, region: "us-east-1" },
-  environmentName,
-  gatewayFunctionUrlDomain: gatewayDomainFromContext(app),
-  names,
+  ...shared,
 });
 
 const deployRepositories = (
@@ -39,8 +36,7 @@ const deployRepositories = (
 
 new CiStack(app, names.regional("ci"), {
   env,
-  environmentName,
-  names,
+  ...shared,
   repositories: deployRepositories,
 });
 

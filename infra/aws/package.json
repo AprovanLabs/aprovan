@@ -10,9 +10,10 @@
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit",
-    "synth": "cdk synth",
+    "synth": "PATH=\"$PWD/node_modules/.bin:$PATH\" cdk synth",
     "cdk": "cdk",
-    "deploy": "cdk deploy --all --require-approval never",
+    "diff": "./core.sh diff",
+    "deploy": "./core.sh deploy",
     "box:diff": "tsc -p tsconfig.box.json && cdk diff --app \"node dist/box.js\" -o cdk.out/box",
     "box:deploy": "tsc -p tsconfig.box.json && box/deploy.sh"
   },

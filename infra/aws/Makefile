@@ -4,11 +4,11 @@ CDK_DEFAULT_REGION ?= $(AWS_DEFAULT_REGION)
 CDK_DEFAULT_ACCOUNT ?= $(AWS_ACCOUNT_ID)
 export CDK_DEFAULT_REGION CDK_DEFAULT_ACCOUNT
 
-.PHONY: deploy
-deploy:
-	pnpm run build
-	pnpm run synth
-	pnpm run deploy
+# STACK is main, web, or ci.
+.PHONY: diff deploy
+diff deploy:
+	@test -n "$(STACK)" || { echo "STACK=<main|web|ci> is required"; exit 1; }
+	pnpm run $@ $(STACK)
 
 .PHONY: bootstrap
 bootstrap:

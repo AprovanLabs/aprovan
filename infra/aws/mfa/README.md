@@ -24,10 +24,9 @@ and create `/aprovan/prd/laurelin/cognito-client-id`.
   permissions.
 - **Rehearse.** The write operations here have not been run against AWS. Try
   them in a throwaway pool, as described under [Rehearse](#rehearse).
-- **The shared client's callbacks.** `aprovan-prd-use2-public-client` still
-  allows a callback on `patchwork.com`. Remove it if Aprovan doesn't control
-  that domain. The older Laurelin deployment inside the Lab accepts that
-  client's tokens without MFA for as long as it keeps running.
+- **The shared client.** The older Laurelin deployment inside the Lab accepts
+  tokens from `aprovan-prd-use2-public-client` without MFA for as long as it
+  keeps running.
 
 ## Set up
 
@@ -154,18 +153,12 @@ again.
   Tokens from that path can replace or disable MFA, but getting one for an
   enrolled account already takes a valid code.
 
-## Do not deploy the core stack yet
+## The core stack
 
-The core CDK stack in `src/stacks/main.ts` is out of step with the live pool,
-so this script changes only the settings above. Reconcile the stack before
-anyone deploys it:
-
-- The deployed template allows self sign-up, while the live pool is admin-only.
-- Neither the template nor the source has the `/lab` callback and sign-out
-  addresses.
-- The source sets no MFA and no managed login, so an update could undo both.
-- `names.regional()` now produces `prd-use2-*`, while the deployed stacks are
-  named `aprovan-prd-use2-*`.
+`src/stacks/main.ts` declares the same admin-only sign-up, optional MFA, and
+managed login. It leaves alone the clients and sign-in styles that this script
+and other apps create. After `rollback`, set `managedLoginVersion` there to
+match before the next deploy of that stack. See [../README.md](../README.md).
 
 ## Test
 
