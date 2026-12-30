@@ -1,0 +1,15 @@
+// Just enough of React for a fixture frame to start.
+var R = {
+  createElement: function (type, props) { var p = Object.assign({}, props); var c = [].slice.call(arguments, 2); if (c.length) p.children = c; return { type: type, props: p }; },
+  useState: function (v) { return [v, function () {}]; },
+  useEffect: function (f) { f(); }, useLayoutEffect: function (f) { f(); },
+  Component: function (props) { this.props = props; }
+};
+function draw(el, root) {
+  if (el == null) return;
+  if (Array.isArray(el)) return void el.forEach(function (o) { draw(o, root); });
+  if (typeof el !== 'object') return void root.append(String(el));
+  if (el.type.prototype instanceof R.Component) { var c = new el.type(el.props); draw(c.render(), root); if (c.componentDidMount) c.componentDidMount(); }
+  else draw(el.type(el.props), root);
+}
+window.__patchwork = { modules: { react: R }, createRoot: function (root) { return { render: function (el) { draw(el, root); } }; } };

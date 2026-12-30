@@ -223,7 +223,7 @@ export function generateIframeMountHelpers(): string {
     }
 
     // Commits asynchronously. Wait for the first commit and reject if it failed.
-    function renderFirst(reactRoot, createElement, Base, element) {
+    function renderFirst(reactRoot, createElement, Base, element, later) {
       return new Promise((resolve, reject) => {
         let settled = false;
         let failure = null;
@@ -242,7 +242,8 @@ export function generateIframeMountHelpers(): string {
           constructor(props) { super(props); this.state = { failed: false }; }
           static getDerivedStateFromError(error) { if (!settled) fail(error); return { failed: true }; }
           componentDidCatch(error) {
-            if (settled) setTimeout(() => { throw error; }, 0);
+            if (settled && later) later(error);
+            else if (settled) setTimeout(() => { throw error; }, 0);
             else { fail(error); settle(); }
           }
           componentDidMount() { settle(); }

@@ -1,0 +1,65 @@
+{
+ "html": "<!doctype html><html><head><meta charset=\"utf-8\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'sha256-LKJrixLSFuIeCz4+fNOqA28bUGXRXmMuA5lI702hV6c=' 'sha256-ZU0+pnSJsojCddz1UTEHHvFFjQYPIH0U8OZqRudtuXI=' 'sha256-XpUTqnEZZT+0mLmMrxjjSZKKSc6deZazzD161/ECDa0='; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; object-src 'none'; manifest-src 'none'; base-uri 'none'; form-action 'none'\">\n<meta http-equiv=\"x-dns-prefetch-control\" content=\"off\">\n<meta name=\"referrer\" content=\"no-referrer\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<style>*,*::before,*::after{box-sizing:border-box}html,body{margin:0;background:transparent}body{display:flow-root}button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}\np{color:red}</style>\n<script>(() => {\n'use strict';\nconst host = parent;\nconst send = (m) => host.postMessage(m, '*');\nconst text = (e) => String((e && e.message) || e).slice(0, 2000);\nfor (const k of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCDataChannel', 'WebTransport', 'Worker', 'SharedWorker']) {\n  try { Object.defineProperty(window, k, { value: undefined }); } catch {}\n}\nconst banned = 'iframe,frame,object,embed,portal,fencedframe,link,meta,base';\nnew MutationObserver((records) => {\n  for (const r of records) for (const n of r.addedNodes) {\n    if (n.nodeType !== 1) continue;\n    if (n.matches(banned)) n.remove();\n    else for (const c of n.querySelectorAll(banned)) c.remove();\n  }\n}).observe(document.documentElement, { childList: true, subtree: true });\nconst block = (e) => {\n  const a = e.composedPath().find((n) => n.matches && n.matches('a[href],area[href]'));\n  if (a && !a.getAttribute('href').startsWith('#')) e.preventDefault();\n};\naddEventListener('click', block, true);\naddEventListener('auxclick', block, true);\n// Sandboxed frames never fire submit, so fire it here.\nconst submit = (form, by) => {\n  if (form.noValidate || form.reportValidity()) form.dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true, submitter: by || null }));\n};\naddEventListener('click', (e) => {\n  const b = e.target.closest && e.target.closest('button,input');\n  if (b && b.form && (b.type === 'submit' || b.type === 'image') && !e.defaultPrevented) { e.preventDefault(); submit(b.form, b); }\n});\nHTMLFormElement.prototype.requestSubmit = function (by) { submit(this, by); };\n\nconst waiting = new Map();\nlet seq = 0;\naddEventListener('message', (e) => {\n  const m = e.data;\n  if (e.source !== host || !m || m.type !== 'service-result') return;\n  const w = waiting.get(m.id);\n  if (!w) return;\n  waiting.delete(m.id);\n  if (m.payload.error) w.no(new Error(m.payload.error)); else w.ok(m.payload.result);\n});\nconst node = (namespace, path) => new Proxy(function () {}, {\n  get: (_, k) => typeof k === 'symbol' || k === 'then' ? undefined : node(namespace, path ? path + '.' + k : k),\n  apply: (_, __, args) => new Promise((ok, no) => {\n    const id = String(++seq);\n    waiting.set(id, { ok, no });\n    setTimeout(() => { if (waiting.delete(id)) no(new Error('Call timed out')); }, 30000);\n    send({ type: 'service-call', id, payload: { namespace, procedure: path, args } });\n  }),\n});\nconst tools = {};\nfor (const ns of [\"match\"]) tools[ns] = node(ns, '');\nwindow.tools = tools;\naddEventListener('error', (e) => send({ type: 'widget-log', uncaught: true, message: text(e.error || e.message) }));\naddEventListener('unhandledrejection', (e) => send({ type: 'widget-log', uncaught: true, message: text(e.reason) }));\n})();</script>\n<script>// Just enough of React for a fixture frame to start.\nvar R = {\n  createElement: function (type, props) { var p = Object.assign({}, props); var c = [].slice.call(arguments, 2); if (c.length) p.children = c; return { type: type, props: p }; },\n  useState: function (v) { return [v, function () {}]; },\n  useEffect: function (f) { f(); }, useLayoutEffect: function (f) { f(); },\n  Component: function (props) { this.props = props; }\n};\nfunction draw(el, root) {\n  if (el == null) return;\n  if (Array.isArray(el)) return void el.forEach(function (o) { draw(o, root); });\n  if (typeof el !== 'object') return void root.append(String(el));\n  if (el.type.prototype instanceof R.Component) { var c = new el.type(el.props); draw(c.render(), root); if (c.componentDidMount) c.componentDidMount(); }\n  else draw(el.type(el.props), root);\n}\nwindow.__patchwork = { modules: { react: R }, createRoot: function (root) { return { render: function (el) { draw(el, root); } }; } };\n</script>\n</head><body><div id=\"root\"></div>\n<script>(() => {\nconst host = parent;\nconst send = (m) => host.postMessage(m, '*');\nconst text = (e) => String((e && e.message) || e).slice(0, 2000);\nconst rt = window.__patchwork;\nconst allowed = null;\nconst fixed = null;\nconst factory = function (require, module, exports, React) {\nmodule.exports = { __esModule: true, default: (i) => i.label };\n};\nlet started = false, push = null, current = null;\naddEventListener('message', (e) => {\n  const m = e.data;\n  if (e.source !== host || !m) return;\n  if (m.type === 'widget-inputs') { current = m.inputs || {}; if (push) push(current); return; }\n  if (m.type !== 'widget-start' || started) return;\n  started = true;\n  current = fixed || m.inputs || {};\n  const fail = (err) => send({ type: 'widget-error', error: text(err) });\n  try {\n    const require = (name) => {\n      if (Object.prototype.hasOwnProperty.call(rt.modules, name) && (!allowed || allowed.includes(name))) return rt.modules[name];\n      throw new Error('Cannot import ' + name);\n    };\n    const R = rt.modules.react;\n    const mod = { exports: {} };\n    factory(require, mod, mod.exports, R);\n    const C = mod.exports && mod.exports.__esModule ? mod.exports.default : mod.exports;\n    if (typeof C !== 'function' && !(C && C.$$typeof)) throw new Error('No default component');\n    let mounted = false, broken = false;\n    const report = (err) => { broken = true; fail(err); };\n    const Live = () => {\n      const [props, set] = R.useState(current);\n      R.useLayoutEffect(() => { push = set; set(current); }, []);\n      R.useEffect(() => {\n        setTimeout(() => {\n          if (mounted || broken) return;\n          mounted = true;\n          let last = -1;\n          const size = () => {\n            const height = Math.ceil(document.body.getBoundingClientRect().height);\n            if (height !== last) { last = height; send({ type: 'widget-resize', height }); }\n          };\n          size();\n          new ResizeObserver(size).observe(document.body);\n          send({ type: 'widget-mounted' });\n        }, 0);\n      }, []);\n      return R.createElement(C, props);\n    };\n    rt.createRoot(document.getElementById('root'), { onUncaughtError: report, onCaughtError: () => {} }).render(R.createElement(Live));\n  } catch (err) { fail(err); }\n});\nsend({ type: 'widget-ready' });\n})();</script>\n</body></html>",
+ "headers": {
+  "content-type": "text/html; charset=utf-8",
+  "content-security-policy": "sandbox allow-scripts; default-src 'none'; script-src 'sha256-LKJrixLSFuIeCz4+fNOqA28bUGXRXmMuA5lI702hV6c=' 'sha256-ZU0+pnSJsojCddz1UTEHHvFFjQYPIH0U8OZqRudtuXI=' 'sha256-XpUTqnEZZT+0mLmMrxjjSZKKSc6deZazzD161/ECDa0='; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; object-src 'none'; manifest-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
+  "cache-control": "public, max-age=31536000, immutable",
+  "referrer-policy": "no-referrer",
+  "x-content-type-options": "nosniff",
+  "x-dns-prefetch-control": "off",
+  "cross-origin-resource-policy": "same-origin",
+  "permissions-policy": "camera=(), microphone=(), geolocation=(), clipboard-read=(), clipboard-write=(), payment=(), usb=(), display-capture=(), fullscreen=()"
+ },
+ "sent": [
+  {
+   "type": "widget-ready"
+  },
+  {
+   "type": "widget-resize",
+   "height": 0
+  },
+  {
+   "type": "widget-mounted"
+  },
+  {
+   "type": "service-call",
+   "id": "1",
+   "payload": {
+    "namespace": "match",
+    "procedure": "move",
+    "args": [
+     {
+      "n": 1
+     }
+    ]
+   }
+  },
+  {
+   "type": "widget-log",
+   "uncaught": true,
+   "message": "late"
+  }
+ ],
+ "received": [
+  {
+   "type": "widget-start",
+   "inputs": {
+    "label": "hello"
+   },
+   "callMs": 30000
+  },
+  {
+   "type": "widget-inputs",
+   "inputs": {
+    "label": "again"
+   }
+  },
+  {
+   "type": "service-result",
+   "id": "1",
+   "payload": {
+    "result": 7
+   }
+  }
+ ]
+}
