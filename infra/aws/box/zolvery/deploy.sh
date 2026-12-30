@@ -1,0 +1,158 @@
+#!/usr/bin/env bash
+# Hosts Zolvery on the shared box. See README.md. Changes need --yes.
+#   deploy.sh setup [--yes]                        Tenant, backup bucket and key, proxy, timer
+#   deploy.sh deploy CHECKOUT [--env FILE] [--restore NAME] [--yes]
+#                                                  Build and roll out a Zolvery checkout
+#   deploy.sh serve [--yes]                        Start the proxy once DNS points here
+#   deploy.sh backup [--yes]                       Back up off the host now
+#   deploy.sh backups                              List backups off the host
+#   deploy.sh restore NAME [--yes]                 Verify a backup, or restore it
+#   deploy.sh status
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+BOX="$(dirname "$HERE")"
+REGION=us-east-2 # pragma: allowlist secret
+STACK=prd-use2-zolvery-backups
+DOMAIN=zolvery.com
+IP_NAME=prd-use2-box-ip
+die() { echo "zolvery: $*" >&2; exit 1; }
+usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+
+yes=0 envfile="" from="" args=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --yes) yes=1 ;;
+    --env) envfile="${2:?--env needs a file}"; shift ;;
+    --restore) from="${2:?--restore needs a backup name}"; shift ;;
+    *) args+=("$1") ;;
+  esac
+  shift
+done
+set -- "${args[@]}"
+cmd="${1:-}"
+[ $# -eq 0 ] || shift
+
+umask 077
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+approve() { echo "$1"; [ "$yes" = 1 ] || { echo "Dry run. Add --yes to go ahead."; exit 0; }; }
+
+host() { "$BOX/ssh.sh" "sudo bash /srv/zolvery/host.sh $*" </dev/null; }
+# Sends the files in $TMP/in to the box and runs a command on their folder.
+send() {
+  local run=/srv/zolvery/host.sh
+  [ "$1" != install ] || run="\$t/host.sh"
+  tar -C "$TMP/in" -c . | "$BOX/ssh.sh" "sudo bash -c 'set -e; umask 077; install -d -m 700 /srv/zolvery/incoming; t=\$(mktemp -d -p /srv/zolvery/incoming); trap \"rm -rf \$t\" EXIT; tar -x -C \$t; bash $run $1 \$t ${*:2}'"
+}
+box_ip() {
+  aws lightsail get-static-ip --region "$REGION" --static-ip-name "$IP_NAME" --output json |
+    jq -er '.staticIp | select(.isAttached) | .ipAddress'
+}
+output() {
+  aws cloudformation describe-stacks --region "$REGION" --stack-name "$STACK" --output json |
+    jq -er --arg k "$1" '.Stacks[0].Outputs[] | select(.OutputKey == $k) | .OutputValue'
+}
+keys() { aws iam list-access-keys --user-name "$1" --query 'AccessKeyMetadata[].AccessKeyId' --output text; }
+fetch() {
+  [[ "$1" =~ ^zolvery-[0-9]{8}-[0-9]{6}\.tar\.gz$ ]] || die "give a name from: deploy.sh backups"
+  local bucket born
+  born="$(date -u -d "$(sed -E 's/zolvery-(....)(..)(..)-(..)(..)(..).*/\1-\2-\3 \4:\5:\6/' <<<"$1")" +%s)"
+  [ "$born" -ge $(($(date +%s) - 25 * 86400)) ] || die "$1 has expired"
+  bucket="$(output Bucket)"
+  aws s3 cp --region "$REGION" --only-show-errors "s3://$bucket/backups/$1" "$TMP/in/restore.tar.gz"
+}
+# True when the zone sends the domain to the box and nowhere else.
+pointed() {
+  local zone
+  zone="$(aws route53 list-hosted-zones-by-name --dns-name "$DOMAIN" --max-items 1 --output json |
+    jq -er --arg z "$DOMAIN." '.HostedZones[] | select(.Name == $z and (.Config.PrivateZone | not)) | .Id')" ||
+    die "no hosted zone for $DOMAIN"
+  aws route53 list-resource-record-sets --hosted-zone-id "$zone" --output json |
+    jq -e --arg n "$DOMAIN." --arg ip "$1" '[.ResourceRecordSets[] | select(.Name == $n and (.Type == "A" or .Type == "AAAA"))
+      | .ResourceRecords[]?.Value // "alias"] == [$ip]' >/dev/null
+}
+
+case "$cmd" in
+  setup)
+    ip="$(box_ip)" || die "the static IP $IP_NAME is not attached"
+    approve "Add the zolvery tenant, create stack $STACK (bucket and an upload-only key limited to $ip), and install the proxy and daily backup timer."
+    "$BOX/tenant.sh" apply zolvery --yes
+    aws cloudformation deploy --region "$REGION" --stack-name "$STACK" \
+      --template-file "$HERE/backups.yml" --capabilities CAPABILITY_IAM \
+      --no-fail-on-empty-changeset --parameter-overrides "SourceCidr=$ip/32"
+    bucket="$(output Bucket)" user="$(output Uploader)"
+    mkdir "$TMP/in"
+    cp "$HERE/Caddyfile" "$HERE/edge.yml" "$HERE/host.sh" "$TMP/in/"
+    send install
+    held="$(host key)"
+    have="$(keys "$user" | tr '\t' '\n')"
+    if [ -z "$held" ] || ! grep -qxF "$held" <<<"$have"; then
+      for k in $have; do aws iam delete-access-key --user-name "$user" --access-key-id "$k"; done
+      aws iam create-access-key --user-name "$user" --output json |
+        jq -r '.AccessKey | "user = \"\(.AccessKeyId):\(.SecretAccessKey)\""' |
+        "$BOX/ssh.sh" "sudo bash /srv/zolvery/host.sh setkey $bucket $REGION"
+      held="$(host key)"
+      [ -n "$held" ] || die "the backup key did not reach the box"
+    fi
+    for k in $(keys "$user"); do
+      [ "$k" = "$held" ] || aws iam delete-access-key --user-name "$user" --access-key-id "$k"
+    done
+    echo "Zolvery's tenant is ready. Backups go to s3://$bucket/backups/"
+    ;;
+
+  deploy)
+    src="${1:?usage: deploy CHECKOUT [--env FILE] [--yes]}"
+    [ -f "$src/deploy/Dockerfile" ] || die "$src is not a Zolvery checkout"
+    [ -z "$(git -C "$src" status --porcelain)" ] || die "$src has uncommitted changes"
+    tag="zolvery:$(git -C "$src" rev-parse --short=12 HEAD)"
+    mkdir "$TMP/in"
+    cp "$src/deploy/compose.yml" "$TMP/in/"
+    if [ -n "$envfile" ]; then
+      grep -qx "ORIGIN=https://$DOMAIN" "$envfile" || die "$envfile must set ORIGIN=https://$DOMAIN"
+      ! grep -q '^FRAME_ORIGIN=.' "$envfile" || die "FRAME_ORIGIN needs its own route and certificate first"
+      cp "$envfile" "$TMP/in/zolvery.env"
+    fi
+    approve "Build $tag here and roll it out on the box${from:+, replacing its data with $from}."
+    [ -z "$from" ] || fetch "$from"
+    docker image inspect "$tag" >/dev/null 2>&1 ||
+      docker build --platform linux/amd64 -f "$src/deploy/Dockerfile" -t "$tag" "$src"
+    if ! "$BOX/ssh.sh" "sudo docker image inspect $tag >/dev/null 2>&1" </dev/null; then
+      docker save "$tag" | gzip | "$BOX/ssh.sh" 'gunzip | sudo docker load'
+    fi
+    send deploy "$tag"
+    ;;
+
+  serve)
+    ip="$(box_ip)" || die "the static IP $IP_NAME is not attached"
+    pointed "$ip" || die "$DOMAIN must have one A record for $ip and no AAAA record first"
+    approve "Start Zolvery's proxy and get certificates for $DOMAIN and www.$DOMAIN."
+    host serve
+    for _ in $(seq 24); do
+      if curl -fsS -o /dev/null --max-time 10 --resolve "$DOMAIN:443:$ip" "https://$DOMAIN/" 2>/dev/null &&
+        curl -fsS -o /dev/null --max-time 10 --resolve "www.$DOMAIN:443:$ip" "https://www.$DOMAIN/" 2>/dev/null; then
+        echo "https://$DOMAIN is serving"
+        exit 0
+      fi
+      sleep 5
+    done
+    die "no valid certificate yet. Caddy keeps retrying. See: sudo docker logs zolvery-edge-caddy-1"
+    ;;
+
+  backup) approve "Back up Zolvery off the host now."; host backup ;;
+
+  backups)
+    bucket="$(output Bucket)"
+    aws s3api list-objects-v2 --region "$REGION" --bucket "$bucket" --prefix backups/ --output json |
+      jq -r '.Contents[]? | "\(.Key | ltrimstr("backups/")) \(.Size)"'
+    ;;
+
+  restore)
+    mkdir "$TMP/in"
+    fetch "${1:?usage: restore NAME [--yes]}"
+    flag=""; [ "$yes" = 0 ] || flag=--yes
+    send restore "$flag"
+    ;;
+
+  status) host status ;;
+  *) usage ;;
+esac

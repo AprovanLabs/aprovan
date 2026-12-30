@@ -46,6 +46,7 @@ table inet box {
     iifname "box-laurelin" oifname "box-laurelin" accept
     iifname "box-coordinator" oifname "box-coordinator" accept
     iifname "box-sandbox" oifname "box-sandbox" accept
+    iifname "box-zolvery" oifname "box-zolvery" accept
     iifname "box-*" oifname @bridges drop
     iifname @bridges oifname "box-*" drop
     iifname "br-*" oifname "br-*" accept
@@ -95,7 +96,7 @@ systemctl try-reload-or-restart ssh || true
 
 # One network and one private directory per tenant. Each Compose project
 # joins only its own network.
-for zone in laurelin coordinator sandbox; do
+for zone in laurelin coordinator sandbox zolvery; do
   install -d -m 700 "/srv/$zone"
   docker network inspect "$zone" >/dev/null 2>&1 ||
     docker network create -o "com.docker.network.bridge.name=box-$zone" \
