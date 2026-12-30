@@ -44,8 +44,8 @@ box/zolvery/deploy.sh backup --yes
 box/zolvery/deploy.sh serve --yes
 ```
 
-Use Zolvery `main` at `029ff28` or later. `setup` is safe to repeat. Run it again after changing `Caddyfile`, `edge.yml`,
-or `host.sh`. `deploy` builds the checkout's commit here and uploads the image.
+Use Zolvery `main` at `1527519` or later. `setup` is safe to repeat. Run it
+again after changing `Caddyfile`, `edge.yml`, or `host.sh`. `deploy` builds the checkout's commit here and uploads the image.
 The first deploy needs `--env`, a copy of Zolvery's `deploy/zolvery.env.example`
 with `ORIGIN=https://zolvery.com`. Later deploys keep those settings unless
 `--env` replaces them.
@@ -104,10 +104,76 @@ These depend on people:
   them first. The same goes for a box that stays stopped or has automatic
   snapshots turned off.
 - Don't keep downloaded backups.
-- Restoring a backup brings back accounts deleted after it was taken.
 
-To recover on a new box, run `setup`, deploy the same or a newer commit, and
-restore the newest backup.
+## Deleted accounts
+
+Zolvery records each deleted account for 40 days in `deletions.jsonl` in the
+`zolvery_data` volume. A restore keeps that record, and the server deletes
+those accounts again when it starts. Keep backups for less than 40 days. A
+restore still brings back single games deleted after the backup.
+
+Don't deploy a commit older than `1527519`. Older releases drop the record on
+restore and don't apply it.
+
+Run the `docker` commands below as root on the box.
+
+### Recover on an empty volume
+
+An empty volume has no record of deletions.
+
+1. Run `setup` if the box is new, and deploy the same or a newer commit.
+2. Restore the newest backup. To go further back, restore the older backup
+   after that, so the newest record carries over.
+3. Find players whose Cognito user is gone. They deleted their accounts after
+   the newest backup. Compare the two lists, where `POOL` is
+   `COGNITO_POOL_ID` from `zolvery.env`:
+
+   ```bash
+   docker exec zolvery-zolvery-1 node -e '
+   const { DatabaseSync } = require("node:sqlite");
+   const db = new DatabaseSync("/data/zolvery.db", { readOnly: true });
+   for (const p of db.prepare("SELECT id, subject FROM players").all())
+     console.log(p.id, p.subject);'
+
+   aws cognito-idp list-users --user-pool-id POOL --output json |
+     jq -r --arg p POOL '.Users[].Attributes[] | select(.Name == "sub") | "\($p):\(.Value)"'
+   ```
+
+   Make sure the Cognito listing is complete and from the right pool before
+   treating anyone as deleted.
+4. Stop the server, record each such player by the id in the first column, and
+   start the server again. It removes them at startup.
+
+   ```bash
+   docker stop zolvery-zolvery-1
+   docker run --rm -v zolvery_data:/data IMAGE node -e '
+   require("fs").appendFileSync("/data/deletions.jsonl", JSON.stringify(
+     { at: Date.now(), kind: "account", key: process.argv[1], value: "deleted" },
+   ) + "\n", { mode: 0o600 });' PLAYER_ID
+   docker start zolvery-zolvery-1
+   ```
+
+   `IMAGE` is the image `deploy.sh status` shows.
+
+### Cognito users left behind
+
+If Cognito fails while a player deletes their account, the Cognito user
+remains and the record lists it. The file is absent when there is nothing
+recorded.
+
+```bash
+docker exec zolvery-zolvery-1 cat /data/deletions.jsonl |
+  jq -r 'select(.kind == "identity" and .value != null) | .value'
+```
+
+Each line is `POOL:SUB`. Remove that user:
+
+```bash
+aws cognito-idp admin-delete-user --user-pool-id POOL --username SUB
+```
+
+The entry stays in the record afterward. It is harmless, because that user can
+no longer sign in.
 
 ## Cost
 
