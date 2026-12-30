@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { connect, enroll, laurelinClient, reset, rollback, setup } from "./mfa.mjs";
 
 const quiet = () => {};
+const production = { pool: "us-east-2_x", origin: "https://laurelin.aprovan.com", record: "/rec", known: { a: "public", b: "api-only" } };
 
 function fake() {
   const w = {
@@ -17,6 +18,7 @@ function fake() {
     styles: new Set(),
     user: { Enabled: true, UserStatus: "CONFIRMED" },
     writes: [],
+    params: {},
     inputs: [],
   };
   const find = (id) => w.clients.find((c) => c.ClientId === id);
@@ -24,7 +26,14 @@ function fake() {
     w.inputs.push([service, command, input]);
     if (!/^(get|list|describe)-/.test(command)) w.writes.push(command);
     switch (command) {
-      case "get-parameter": return { Parameter: { Value: "A=1\nCOGNITO_USER_POOL_ID=us-east-2_x\n" } };
+      case "get-parameter":
+        if (input.Name === "/aprovan/prd/env") return { Parameter: { Value: "A=1\nCOGNITO_USER_POOL_ID=us-east-2_x\n" } };
+        if (!w.params[input.Name]) throw new Error("An error occurred (ParameterNotFound)");
+        return { Parameter: { Value: w.params[input.Name] } };
+      case "put-parameter":
+        if (w.deny) throw new Error("AccessDenied");
+        w.params[input.Name] = input.Value;
+        return {};
       case "describe-user-pool": return { UserPool: w.pool };
       case "describe-user-pool-domain": return { DomainDescription: { ManagedLoginVersion: w.version } };
       case "get-user-pool-mfa-config": return w.mfa;
@@ -43,7 +52,7 @@ function fake() {
       case "create-managed-login-branding": w.styles.add(input.ClientId); return {};
       case "update-user-pool-domain":
         if (input.ManagedLoginVersion === 2)
-          for (const c of w.clients) if (c.AllowedOAuthFlowsUserPoolClient) assert.ok(w.styles.has(c.ClientId));
+          for (const c of w.clients) if (c.AllowedOAuthFlowsUserPoolClient && !c.rogue) assert.ok(w.styles.has(c.ClientId));
         w.version = input.ManagedLoginVersion;
         return {};
       case "admin-get-user": return w.user;
@@ -56,7 +65,7 @@ function fake() {
       default: throw new Error(`unexpected ${command}`);
     }
   };
-  w.c = () => connect(w.aws, "us-east-2");
+  w.c = (o = {}) => connect(w.aws, "us-east-2", { production, ...o });
   return w;
 }
 
@@ -105,7 +114,11 @@ test("setup refuses unsafe or unexpected settings", () => {
     (w) => (w.pool.UserPoolTier = "LITE"),
     (w) => (w.pool.DeviceConfiguration = {}),
     (w) => (w.pool.AcrConfiguration = { Level1: { AcrValue: "x" } }),
-    (w) => w.clients.push({ ...laurelinClient, ClientId: "z", CallbackURLs: ["https://evil.example/cb"] }),
+    (w) => {
+      w.params["/rec"] = "z";
+      w.clients.push({ ...laurelinClient(), ClientId: "z", CallbackURLs: ["https://evil.example/cb"] });
+    },
+    (w) => (w.params["/rec"] = "gone"),
   ];
   for (const change of cases) {
     const w = fake();
@@ -131,4 +144,39 @@ test("enroll enables MFA and removes its temporary client", async () => {
   assert.throws(() => reset(w.c(), "me@example.com", false, quiet), /--yes/);
   reset(w.c(), "me@example.com", true, quiet);
   assert.equal(w.writes.at(-2), "admin-delete-software-token");
+});
+
+test("setup leaves unknown clients alone, even lookalikes", () => {
+  const w = fake();
+  w.clients.push({ ...laurelinClient(), ClientId: "r1", rogue: true });
+  w.clients.push({ ClientId: "r2", ClientName: "public", AllowedOAuthFlowsUserPoolClient: true, rogue: true });
+  const out = [];
+  setup(w.c(), true, (s) => out.push(s));
+  assert.deepEqual([...w.styles].sort(), ["a", "c4"]);
+  assert.equal(w.params["/rec"], "c4");
+  assert.equal(out.filter((s) => s.startsWith("Skipping unknown client")).length, 2);
+  setup(w.c(), true, quiet);
+  assert.equal(w.styles.size, 2);
+  assert.throws(() => setup(w.c(), true, quiet, ["nope"]), /no client/);
+  setup(w.c(), true, quiet, ["r2"]);
+  assert.ok(w.styles.has("r2"));
+});
+
+test("a client that cannot be recorded is removed", () => {
+  const w = fake();
+  w.deny = true;
+  assert.throws(() => setup(w.c(), true, quiet), /AccessDenied/);
+  assert.equal(w.clients.length, 2);
+  assert.equal(w.version, 1);
+});
+
+test("rehearsal stays out of production", () => {
+  const w = fake();
+  assert.throws(() => w.c({ rehearse: "us-east-2_x" }), /throwaway/);
+  assert.throws(() => w.c({ origin: "http://localhost:3000" }), /--rehearse/);
+  assert.throws(() => w.c({ rehearse: "us-east-2_y", origin: "http://example.com" }), /origin/);
+  assert.throws(() => connect(w.aws, "us-east-2"), /doesn't know/);
+  setup(w.c({ rehearse: "us-east-2_y", origin: "http://localhost:3000" }), true, quiet, ["a"]);
+  assert.deepEqual(Object.keys(w.params), ["/aprovan/rehearsal/us-east-2_y/laurelin-client-id"]);
+  assert.deepEqual(w.clients.at(-1).CallbackURLs, ["http://localhost:3000/auth/callback"]);
 });

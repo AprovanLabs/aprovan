@@ -12,22 +12,39 @@ const USAGE = `Usage: node infra/aws/mfa/mfa.mjs <command>
   setup [--yes]          Show, or apply, the pool and client changes
   enroll EMAIL           Set up an authenticator app for one person
   reset EMAIL --yes      Remove a lost authenticator
-  rollback --yes         Return the sign-in pages to the classic hosted UI`;
+  rollback --yes         Return the sign-in pages to the classic hosted UI
 
-const HOST = "laurelin.aprovan.com";
+  --client ID            With setup: also style this client
+  --rehearse POOL        Work in a throwaway pool instead of production
+  --origin URL           With --rehearse: where Laurelin is served`;
+
 const CLIENT = "laurelin";
 const TOTP = "SOFTWARE_TOKEN_MFA";
+export const RECORD = "/aprovan/prd/laurelin/cognito-client-id";
+
+// Anyone can register a client in this pool under any name, so known clients
+// are recognized only by id.
+export const PRODUCTION = {
+  pool: "us-east-2_UpYsoGwyU",
+  origin: "https://laurelin.aprovan.com",
+  record: RECORD,
+  known: {
+    "49ooe721dansgl0vjej2925al5": "aprovan-prd-use2-public-client",
+    "51vehsmf7pvm26nusnjkaei1hk": "coordinator-workspace.aprovan.com",
+    "7mmq63r7f4dvcnqh5f58ekf958": "coordinator-coordinator.aprovan.com",
+  },
+};
 
 /** What Laurelin's client must look like. */
-export const laurelinClient = {
+export const laurelinClient = (origin = PRODUCTION.origin) => ({
   ClientName: CLIENT,
   SupportedIdentityProviders: ["COGNITO"],
   AllowedOAuthFlowsUserPoolClient: true,
   AllowedOAuthFlows: ["code"],
   // Without aws.cognito.signin.user.admin, a token cannot change MFA settings.
   AllowedOAuthScopes: ["openid", "email"],
-  CallbackURLs: [`https://${HOST}/auth/callback`],
-  LogoutURLs: [`https://${HOST}/auth/signed-out`],
+  CallbackURLs: [`${origin}/auth/callback`],
+  LogoutURLs: [`${origin}/auth/signed-out`],
   ExplicitAuthFlows: ["ALLOW_USER_SRP_AUTH", "ALLOW_REFRESH_TOKEN_AUTH"],
   AccessTokenValidity: 60,
   IdTokenValidity: 60,
@@ -35,7 +52,7 @@ export const laurelinClient = {
   TokenValidityUnits: { AccessToken: "minutes", IdToken: "minutes", RefreshToken: "minutes" },
   EnableTokenRevocation: true,
   PreventUserExistenceErrors: "ENABLED",
-};
+});
 
 const fail = (message) => {
   throw new Error(message);
@@ -48,15 +65,38 @@ const same = (a, b) =>
       : a === b;
 
 /** Finds the pool through the shared environment parameter. */
-export function connect(aws, region) {
+export function connect(aws, region, { production = PRODUCTION, rehearse, origin } = {}) {
   const shared = aws("ssm", "get-parameter", { Name: "/aprovan/prd/env" }, region).Parameter.Value;
-  const pool = /^COGNITO_USER_POOL_ID=(\S+)$/m.exec(shared)?.[1] ?? fail("no user pool in /aprovan/prd/env");
+  const live = /^COGNITO_USER_POOL_ID=(\S+)$/m.exec(shared)?.[1] ?? fail("no user pool in /aprovan/prd/env");
+  let target = production;
+  if (rehearse) {
+    if (rehearse === live || rehearse === production.pool) fail("--rehearse needs a throwaway pool");
+    const url = new URL(origin ?? production.origin);
+    if (url.protocol !== "https:" && !(url.protocol === "http:" && url.hostname === "localhost"))
+      fail("--origin must be https or http://localhost");
+    target = { pool: rehearse, origin: url.origin, record: `/aprovan/rehearsal/${rehearse}/laurelin-client-id`, known: {} };
+  } else {
+    if (origin) fail("--origin works only with --rehearse");
+    if (live !== production.pool) fail(`/aprovan/prd/env names pool ${live}, whose clients this script doesn't know`);
+  }
+  const { pool } = target;
+  region = pool.split("_")[0];
+  const ssm = (command, input) => aws("ssm", command, { Name: target.record, ...input }, region);
+  const recorded = () => {
+    try {
+      return ssm("get-parameter").Parameter.Value;
+    } catch (e) {
+      if (/ParameterNotFound/.test(e.message)) return undefined;
+      throw e;
+    }
+  };
+  const record = (Value) => ssm("put-parameter", { Value, Type: "String", Overwrite: false });
   const call = (command, input = {}) => aws("cognito-idp", command, { UserPoolId: pool, ...input }, region);
   const { UserPool: info } = call("describe-user-pool");
   if (!info.Domain) fail("the user pool has no sign-in domain");
   if (info.CustomDomain) fail(`the user pool has a custom domain (${info.CustomDomain}); this script handles only a prefix domain`);
   const { DomainDescription: domain } = aws("cognito-idp", "describe-user-pool-domain", { Domain: info.Domain }, region);
-  return { pool, region, call, info, domain, mfa: call("get-user-pool-mfa-config") };
+  return { ...target, recordName: target.record, region, call, info, domain, recorded, record, mfa: call("get-user-pool-mfa-config") };
 }
 
 function clients({ call }) {
@@ -64,8 +104,7 @@ function clients({ call }) {
   let NextToken;
   do {
     const page = call("list-user-pool-clients", { MaxResults: 60, ...(NextToken && { NextToken }) });
-    for (const c of page.UserPoolClients ?? [])
-      out.push(call("describe-user-pool-client", { ClientId: c.ClientId }).UserPoolClient);
+    out.push(...(page.UserPoolClients ?? []));
     NextToken = page.NextToken;
   } while (NextToken);
   return out;
@@ -81,7 +120,7 @@ function styled({ call }, ClientId) {
   }
 }
 
-export function setup(c, apply, log = console.log) {
+export function setup(c, apply, log = console.log, extra = []) {
   const { call, info, domain, mfa } = c;
   if (info.UserPoolTier === "LITE") fail("managed login needs the Essentials or Plus plan");
   if (mfa.MfaConfiguration === "ON") fail("MFA is required for the whole pool; this script will not weaken that");
@@ -91,15 +130,25 @@ export function setup(c, apply, log = console.log) {
     fail("the pool renamed its authentication levels, which Laurelin requests by their default names");
 
   const all = clients(c);
-  const mine = all.filter((x) => x.ClientName === CLIENT);
-  if (mine.length > 1) fail(`more than one client is named ${CLIENT}`);
-  let client = mine[0];
-  if (client) {
-    const off = Object.keys(laurelinClient).filter((k) => !same(client[k], laurelinClient[k]));
+  const describe = (ClientId) => call("describe-user-pool-client", { ClientId }).UserPoolClient;
+  const want = laurelinClient(c.origin);
+  const id = c.recorded();
+  let client;
+  if (id) {
+    if (!all.some((x) => x.ClientId === id)) fail(`client ${id} from ${c.recordName} is gone; delete that parameter to create another`);
+    client = describe(id);
+    const off = Object.keys(want).filter((k) => !same(client[k], want[k]));
     if (client.ClientSecret) off.push("ClientSecret");
     if (off.length) fail(`${CLIENT} differs in ${off.join(", ")}; fix or delete it`);
   }
-  const bare = all.filter((x) => x.AllowedOAuthFlowsUserPoolClient && !styled(c, x.ClientId));
+  for (const x of extra) if (!all.some((y) => y.ClientId === x)) fail(`no client ${x} in this pool`);
+  const known = (x) => x.ClientId === id || Object.hasOwn(c.known, x.ClientId) || extra.includes(x.ClientId);
+  for (const x of all.filter((y) => !known(y)))
+    log(`Skipping unknown client ${x.ClientId} ${JSON.stringify(x.ClientName)}. It has no sign-in page unless you pass --client ${x.ClientId}`);
+  const bare = all
+    .filter(known)
+    .map((x) => (x.ClientId === id ? client : describe(x.ClientId)))
+    .filter((x) => x.AllowedOAuthFlowsUserPoolClient && !styled(c, x.ClientId));
   const style = (ClientId) => call("create-managed-login-branding", { ClientId, UseCognitoProvidedValues: true });
 
   const steps = [];
@@ -119,9 +168,15 @@ export function setup(c, apply, log = console.log) {
   }
   if (!client)
     steps.push([
-      `Create client ${CLIENT} for https://${HOST}`,
+      `Create client ${CLIENT} for ${c.origin}`,
       () => {
-        client = call("create-user-pool-client", { ...laurelinClient, GenerateSecret: false }).UserPoolClient;
+        client = call("create-user-pool-client", { ...want, GenerateSecret: false }).UserPoolClient;
+        try {
+          c.record(client.ClientId);
+        } catch (e) {
+          call("delete-user-pool-client", { ClientId: client.ClientId });
+          throw e;
+        }
         style(client.ClientId);
       },
     ]);
@@ -175,7 +230,7 @@ export async function enroll({ call, mfa }, Username, io) {
     AccessTokenValidity: 15,
     IdTokenValidity: 15,
     RefreshTokenValidity: 60,
-    TokenValidityUnits: laurelinClient.TokenValidityUnits,
+    TokenValidityUnits: laurelinClient().TokenValidityUnits,
     EnableTokenRevocation: true,
   }).UserPoolClient;
   io.onInterrupt(() => call("delete-user-pool-client", { ClientId }));
@@ -310,16 +365,27 @@ function terminal(region) {
 }
 
 async function main([command, ...args]) {
-  const apply = args.includes("--yes");
-  const rest = args.filter((a) => a !== "--yes");
+  let apply = false;
+  const rest = [];
+  const extra = [];
+  const options = {};
+  for (let i = 0; i < args.length; i += 1) {
+    const a = args[i];
+    if (a === "--yes") apply = true;
+    else if (["--client", "--rehearse", "--origin"].includes(a)) {
+      const v = args[(i += 1)] ?? fail(USAGE);
+      if (a === "--client") extra.push(v);
+      else options[a.slice(2)] = v;
+    } else rest.push(a);
+  }
   const wants = { setup: 0, rollback: 0, enroll: 1, reset: 1 }[command];
   if (typeof wants !== "number" || rest.length !== wants || rest.some((a) => a.startsWith("-"))) fail(USAGE);
-  const region = process.env.COGNITO_REGION ?? "us-east-2";
-  const c = connect(aws, region);
-  if (command === "setup") setup(c, apply);
+  if (extra.length && command !== "setup") fail(USAGE);
+  const c = connect(aws, process.env.COGNITO_REGION ?? "us-east-2", options);
+  if (command === "setup") setup(c, apply, console.log, extra);
   else if (command === "rollback") rollback(c, apply);
   else if (command === "reset") reset(c, rest[0], apply);
-  else await enroll(c, rest[0], terminal(region));
+  else await enroll(c, rest[0], terminal(c.region));
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)

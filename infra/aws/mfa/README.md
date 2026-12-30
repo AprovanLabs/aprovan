@@ -7,7 +7,25 @@ authenticator code. People without an authenticator keep signing in to other
 apps with a password.
 
 The script needs Node 20 or later, a current AWS CLI v2, and credentials that
-can read `/aprovan/prd/env` and administer the user pool in `us-east-2`.
+can administer the user pool in `us-east-2`, read `/aprovan/prd/env`, and read
+and create `/aprovan/prd/laurelin/cognito-client-id`.
+
+## Before you start
+
+- **Open client registration.** The old gateway's role can create, change, and
+  delete clients in this pool. Its unauthenticated
+  `POST https://aprovan.com/api/gateway/oauth/register`
+  (`server/workspace/src/routes/oauth.ts`) accepts any client name, callback,
+  and scope, including `aws.cognito.signin.user.admin`, which lets a token
+  change MFA settings. Disable that route first, with `GATEWAY_DISABLE_DCR=1`
+  on the gateway or by removing the role's Cognito permissions, and delete any
+  clients it created.
+- **Rehearse.** The write operations here have not been run against AWS. Try
+  them in a throwaway pool, as described under [Rehearse](#rehearse).
+- **The shared client's callbacks.** `aprovan-prd-use2-public-client` still
+  allows a callback on `patchwork.com`. Remove it if Aprovan doesn't control
+  that domain. Until the Lab stops accepting that client's tokens for Laurelin,
+  they remain a way in without MFA.
 
 ## Set up
 
@@ -20,15 +38,23 @@ node infra/aws/mfa/mfa.mjs enroll you@example.com
 `setup` is safe to rerun. It:
 
 1. Makes authenticator-app (TOTP) MFA optional in the pool.
-2. Creates the `laurelin` client. Its only callback is
-   `https://laurelin.aprovan.com/auth/callback`, its only sign-out address is
-   `https://laurelin.aprovan.com/auth/signed-out`, and its tokens last one
-   hour. It cannot request `aws.cognito.signin.user.admin`, so its tokens
-   cannot change MFA settings.
-3. Gives every existing client the default sign-in style.
+2. Creates the `laurelin` client and records its id in the SSM parameter
+   `/aprovan/prd/laurelin/cognito-client-id`, where the Lab deploy finds it.
+   Its only callback is `https://laurelin.aprovan.com/auth/callback`, its only
+   sign-out address is `https://laurelin.aprovan.com/auth/signed-out`, and its
+   tokens last one hour. It cannot request `aws.cognito.signin.user.admin`, so
+   its tokens cannot change MFA settings. The Lab deploy creates the DNS record
+   for that hostname.
+3. Gives each known client the default sign-in style.
 4. Switches the `aprovan` sign-in domain from the classic hosted UI to managed
    login. The classic UI reports every sign-in as password only, so Laurelin
    could not tell that MFA was used.
+
+`setup` recognizes clients only by id: the shared client, the two Aprovan
+Workspace clients listed in `mfa.mjs`, and the recorded Laurelin client. It
+names every other client and leaves it alone. Such a client has no sign-in page
+after the switch. To include one you trust, pass `--client ID` or add it to the
+list.
 
 `enroll` asks for the person's password and a code from their app. It signs in
 through a temporary client that only AWS credentials can use, and deletes that
@@ -44,13 +70,63 @@ signed in to Aprovan at least once.
   account.
 - The Lab's `lab-oauth-login-playwright.mjs` looks for fields of the classic
   page and needs updating.
-- Any client created later needs a style before its sign-in page works. Rerun
-  `setup --yes` after creating one. This includes a coordinator deploy to a new
-  domain and the gateway's dynamic client registration in
-  `server/workspace/src/routes/oauth.ts`. No role in the account can create
-  clients for that route today. That
-  route also accepts any requested scope, so limit its scopes before deploying
-  it.
+- Any client created later needs a style before its sign-in page works. Moving
+  Aprovan Workspace to a new domain creates one. Run `setup --client ID --yes`
+  afterward unless its deploy script already styles new clients.
+
+## Rehearse
+
+Create a throwaway Essentials pool with email sign-in, a prefix domain on the
+classic hosted UI, one client, and one confirmed user in an `admin` group. Set
+`REHEARSAL_PASSWORD` first.
+
+```bash
+export AWS_REGION=us-east-2
+POOL=$(aws cognito-idp create-user-pool --pool-name mfa-rehearsal \
+  --user-pool-tier ESSENTIALS --username-attributes email \
+  --admin-create-user-config AllowAdminCreateUserOnly=true \
+  --query UserPool.Id --output text)
+DOMAIN="mfa-rehearsal-$RANDOM$RANDOM"
+aws cognito-idp create-user-pool-domain --user-pool-id "$POOL" \
+  --domain "$DOMAIN" --managed-login-version 1
+OTHER=$(aws cognito-idp create-user-pool-client --user-pool-id "$POOL" \
+  --client-name other --supported-identity-providers COGNITO \
+  --allowed-o-auth-flows-user-pool-client --allowed-o-auth-flows code \
+  --allowed-o-auth-scopes openid email \
+  --callback-urls http://localhost:3000/auth/callback \
+  --query UserPoolClient.ClientId --output text)
+aws cognito-idp create-group --user-pool-id "$POOL" --group-name admin
+aws cognito-idp admin-create-user --user-pool-id "$POOL" \
+  --username you@example.com --message-action SUPPRESS \
+  --user-attributes Name=email,Value=you@example.com Name=email_verified,Value=true
+aws cognito-idp admin-set-user-password --user-pool-id "$POOL" \
+  --username you@example.com --password "$REHEARSAL_PASSWORD" --permanent
+aws cognito-idp admin-add-user-to-group --user-pool-id "$POOL" \
+  --username you@example.com --group-name admin
+```
+
+Then run each command with `--rehearse "$POOL"`. The recorded client id goes
+under `/aprovan/rehearsal/`.
+
+```bash
+mfa() { node infra/aws/mfa/mfa.mjs "$@" --rehearse "$POOL" --origin http://localhost:3000; }
+mfa setup --client "$OTHER" --yes
+mfa setup --client "$OTHER" --yes   # should report nothing to change
+mfa enroll you@example.com
+```
+
+Sign in through the new client with
+`acr_values=urn:cognito:loa:4 urn:cognito:loa:1`, exchange the code, and check
+that the access token's `amr` claim holds `pwd`, `otp`, and `mfa`. Then finish
+and clean up:
+
+```bash
+mfa reset you@example.com --yes
+mfa rollback --yes
+aws cognito-idp delete-user-pool-domain --user-pool-id "$POOL" --domain "$DOMAIN"
+aws cognito-idp delete-user-pool --user-pool-id "$POOL"
+aws ssm delete-parameter --name "/aprovan/rehearsal/$POOL/laurelin-client-id"
+```
 
 ## Recover
 
@@ -60,8 +136,9 @@ node infra/aws/mfa/mfa.mjs rollback --yes               # classic pages again
 ```
 
 `reset` removes the authenticator and signs the person out. Run `enroll` right
-after. `rollback` leaves MFA settings and clients in place, and Laurelin
-refuses every sign-in until `setup --yes` runs again.
+after. `rollback` leaves MFA settings and clients in place, and Laurelin's own
+sign-in refuses everyone until `setup --yes` runs again, so reopen the Lab's
+admin path for Laurelin first.
 
 ## Limits
 
@@ -72,14 +149,18 @@ refuses every sign-in until `setup --yes` runs again.
   Tokens from that path can replace or disable MFA, but getting one for an
   enrolled account already takes a valid code.
 
-## Why a script
+## Do not deploy the core stack yet
 
-The core CDK stack in `src/stacks/main.ts` is not in step with the live pool.
-Its deployed template allows self sign-up while the live pool is admin-only,
-and neither the template nor the source has the `/lab` callback and sign-out
-addresses. This script changes only the settings above. Before the core stack
-is deployed again, carry over optional TOTP MFA, managed login, admin-only
-sign-up, and the `/lab` addresses, or that deploy can undo them.
+The core CDK stack in `src/stacks/main.ts` is out of step with the live pool,
+so this script changes only the settings above. Reconcile the stack before
+anyone deploys it:
+
+- The deployed template allows self sign-up, while the live pool is admin-only.
+- Neither the template nor the source has the `/lab` callback and sign-out
+  addresses.
+- The source sets no MFA and no managed login, so an update could undo both.
+- `names.regional()` now produces `prd-use2-*`, while the deployed stacks are
+  named `aprovan-prd-use2-*`.
 
 ## Test
 
