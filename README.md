@@ -33,7 +33,7 @@ their interfaces.
 
 ## Infrastructure
 
-[`infra/aws`](infra/aws) holds the CDK app for shared sign-in, web hosting, and
+[`infra/aws`](infra/aws/README.md) holds the CDK app for shared sign-in, web hosting, and
 deploy access, along with the [shared box](infra/aws/box/README.md).
 [`docs/infrastructure.md`](docs/infrastructure.md) describes naming conventions.
 

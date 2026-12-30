@@ -34,8 +34,8 @@ and infrastructure (`infra/*`). See `README.md` for the layout.
   path, because other projects build Patchwork from there.
 - `.github/workflows/publish.yml` publishes any unreleased version to npm on a
   push to `main`, so a version bump is a release.
-- `infra/aws` owns sign-in and hosting shared by several sites. Review a
-  `cdk diff` before deploying.
+- `infra/aws` owns sign-in and hosting shared by several sites. See
+  `infra/aws/README.md` and review `pnpm diff <stack>` before deploying.
 
 ## Refactor rule
 

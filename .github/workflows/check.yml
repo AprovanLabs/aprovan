@@ -32,8 +32,8 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm run build --filter '!@aprovan/infra'
-      - run: pnpm run typecheck --filter '!@aprovan/infra'
+      - run: pnpm run build
+      - run: pnpm run typecheck
       - run: pnpm run test --filter '!@aprovan/native' --filter '!@aprovan/registry-ui'
       # One known failure in each of these packages predates this workflow.
       # Drop the exclusions once the tests are fixed.
@@ -45,8 +45,4 @@ jobs:
         run: >
           pnpm --filter @aprovan/registry-ui exec vitest run
           -t '^(?!.*derives permalink from appId when omitted)'
-      # infra/aws did not compile when this workflow was added.
-      # Fold it into the steps above once it does.
-      - name: Build and typecheck @aprovan/infra
-        continue-on-error: true
-        run: pnpm turbo run build typecheck --filter @aprovan/infra
+      - run: node --test infra/aws/mfa/mfa.test.mjs
