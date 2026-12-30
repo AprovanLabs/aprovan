@@ -76,6 +76,24 @@ networks:
 To reach an app from outside, run an outbound tunnel such as `cloudflared` in
 the same network.
 
+## Laurelin control plane
+
+Laurelin's production control plane may run in the `laurelin` tenant. Its
+deployment lives in `projects/laurelin/deploy/` of `AprovanLabs/experiments`.
+
+- It runs three unprivileged containers capped at 448 MB together, with
+  higher CPU weight and lower priority for the out-of-memory killer.
+- It holds two access keys in root-owned files under `/srv/laurelin`. One can
+  list the Cognito `admin` group, append to Laurelin's audit log, and publish
+  metrics. The other can use only Laurelin's backup bucket. This is the only
+  exception to the rule against AWS credentials below.
+- The host service `laurelin-router` shares port 443. An nftables table,
+  `laurelin_router`, redirects outside connections to HAProxy on port 7443, which
+  passes encrypted traffic to Laurelin or to the existing listener on 443.
+  Stopping the service removes the redirect.
+- Root on this box controls Laurelin's data and keys. Keep `sudo` and Docker
+  access to a minimum.
+
 ## What fits
 
 After a fresh boot, about 550 MB of the 909 MB visible to Linux is available. A 2 GB swap
@@ -94,10 +112,10 @@ file absorbs spikes but is slow.
 - The instance has no IAM role or credentials from this account. Lightsail
   exposes its own AWS-managed `AmazonLightsailInstanceRole` to the host, and
   containers cannot reach it. Add no AWS credentials, and leave Lightsail VPC
-  peering off.
+  peering off, apart from the Laurelin keys described above.
 - Containers cannot open connections to the host, to other tenants' networks,
   to instance metadata, or to private address ranges. Tenants talk only over
   public endpoints with scoped credentials.
 - All tenants share one kernel and one Docker daemon. Never mount the Docker
-  socket or run privileged containers. For a hard boundary, keep Laurelin's
-  production control plane off this box.
+  socket or run privileged containers. For a hard boundary, move Laurelin's
+  production control plane to a host of its own.
