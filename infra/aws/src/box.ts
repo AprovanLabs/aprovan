@@ -27,9 +27,10 @@ export class BoxStack extends Stack {
     );
     const box = new CfnInstance(this, 'Box', {
       instanceName: id,
-      // 2 vCPUs, 1 GB memory, 40 GB disk, $7 a month with public IPv4.
-      // Lightsail cannot change the bundle or image in place.
-      bundleId: 'micro_3_0',
+      // 2 vCPUs, 2 GB memory, 60 GB disk, $12 a month with public IPv4.
+      // Lightsail cannot change the bundle or image in place, and
+      // CloudFormation cannot adopt an instance made from a snapshot.
+      bundleId: 'small_3_0',
       blueprintId: 'ubuntu_24_04',
       availabilityZone: Fn.select(0, Fn.getAzs()),
       addOns: [
@@ -53,6 +54,8 @@ export class BoxStack extends Stack {
       userData: `cat >/root/box-setup.sh <<'BOX_SETUP'\n${setup}BOX_SETUP\nbash /root/box-setup.sh\n`,
     });
     box.applyRemovalPolicy(RemovalPolicy.RETAIN_ON_UPDATE_OR_DELETE);
+    // ../box/ssh.sh finds the live instance by this tag.
+    Tags.of(box).add('box', id);
 
     new CfnOutput(this, 'InstanceName', { value: box.ref });
     new CfnOutput(this, 'PublicIp', { value: box.attrPublicIpAddress });

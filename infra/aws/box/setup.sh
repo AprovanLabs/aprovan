@@ -4,7 +4,7 @@ set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 exec >>/var/log/box-setup.log 2>&1
 
-# 1 GB of memory is tight, so give the kernel room to swap.
+# Give the kernel room to swap when memory runs short.
 if [ ! -f /swapfile ]; then
   fallocate -l 2G /swapfile
   chmod 600 /swapfile
