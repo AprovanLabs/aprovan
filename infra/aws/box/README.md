@@ -90,6 +90,8 @@ The browser SSH client in the Lightsail console also works. Run `docker` with
 
 ## Run containers
 
+Tenants share port 443 through the [shared router](ROUTER.md).
+
 Each tenant has a private directory and its own Docker network: `laurelin`,
 `coordinator`, and `sandbox`. Put its Compose file in `/srv/<tenant>` and join
 only that network:
