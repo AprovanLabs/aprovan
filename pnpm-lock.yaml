@@ -688,6 +688,22 @@ importers:
         specifier: 2.1.5
         version: 2.1.5(@types/node@25.9.5)(happy-dom@20.11.1)(jsdom@30.0.1(@noble/hashes@2.3.0))(lightningcss@1.32.0)(terser@5.49.2)
 
+  packages/rules-sandbox:
+    dependencies:
+      quickjs-wasi:
+        specifier: 3.12.0
+        version: 3.12.0
+    devDependencies:
+      '@types/node':
+        specifier: ^25.5.0
+        version: 25.9.5
+      typescript:
+        specifier: ^5.7.3
+        version: 5.9.3
+      vitest:
+        specifier: 2.1.5
+        version: 2.1.5(@types/node@25.9.5)(happy-dom@20.11.1)(jsdom@30.0.1(@noble/hashes@2.3.0))(lightningcss@1.32.0)(terser@5.49.2)
+
   packages/ui:
     dependencies:
       class-variance-authority:
@@ -7780,6 +7796,10 @@ packages:
 
   quickjs-emscripten-core@0.32.0:
     resolution: {integrity: sha512-QFnPfjFey8EqknSrSxe1hZrf1/8z7/6s1QzGOmKo6++02r7QRRX7ZoyNaZh7JuVjWsVW87KnQrbZqnHkOAzUyg==}
+
+  quickjs-wasi@3.12.0:
+    resolution: {integrity: sha512-hE78hEjGwRPXtMK3+hbBbGTg2Ms/DXF5dhZkpaEqpHwF9FkrlrZ4RKtb1UMbEdUoTlH7EfqX+MvGrvwzP7XzwQ==}
+    engines: {node: '>=20'}
 
   radix-ui@1.6.4:
     resolution: {integrity: sha512-Kpgb9sx08toOydBK42//0N3MqIPlqjHcY39CYuGG8+7DrF6+NTfAnc3o+f1kvoKzG6cI56ri7Z45XEBQqG1QqQ==}
@@ -17614,6 +17634,8 @@ snapshots:
   quickjs-emscripten-core@0.32.0:
     dependencies:
       '@jitl/quickjs-ffi-types': 0.32.0
+
+  quickjs-wasi@3.12.0: {}
 
   radix-ui@1.6.4(@types/react-dom@19.2.4(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.7(react@19.2.7))(react@19.2.7):
     dependencies:
