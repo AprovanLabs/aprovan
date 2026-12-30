@@ -17,9 +17,11 @@ and create `/aprovan/prd/laurelin/cognito-client-id`.
   `POST https://aprovan.com/api/gateway/oauth/register`
   (`server/workspace/src/routes/oauth.ts`) accepts any client name, callback,
   and scope, including `aws.cognito.signin.user.admin`, which lets a token
-  change MFA settings. Disable that route first, with `GATEWAY_DISABLE_DCR=1`
-  on the gateway or by removing the role's Cognito permissions, and delete any
-  clients it created.
+  change MFA settings. Before going on, take away the gateway role's
+  permission to create, update, and delete Cognito clients, either by removing
+  it or with an inline deny policy on the role. Then delete any clients it
+  created. `GATEWAY_DISABLE_DCR=1` is not enough, because the role keeps those
+  permissions.
 - **Rehearse.** The write operations here have not been run against AWS. Try
   them in a throwaway pool, as described under [Rehearse](#rehearse).
 - **The shared client's callbacks.** `aprovan-prd-use2-public-client` still
@@ -105,7 +107,8 @@ aws cognito-idp admin-add-user-to-group --user-pool-id "$POOL" \
   --username you@example.com --group-name admin
 ```
 
-Then run each command with `--rehearse "$POOL"`. The recorded client id goes
+Keep the name `mfa-rehearsal`, the only one `--rehearse` accepts. Then run
+each command with `--rehearse "$POOL"`. The recorded client id goes
 under `/aprovan/rehearsal/`.
 
 ```bash

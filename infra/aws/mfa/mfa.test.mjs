@@ -1,6 +1,8 @@
 // node --test infra/aws/mfa/mfa.test.mjs
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { connect, enroll, laurelinClient, reset, rollback, setup } from "./mfa.mjs";
 
 const quiet = () => {};
@@ -176,7 +178,19 @@ test("rehearsal stays out of production", () => {
   assert.throws(() => w.c({ origin: "http://localhost:3000" }), /--rehearse/);
   assert.throws(() => w.c({ rehearse: "us-east-2_y", origin: "http://example.com" }), /origin/);
   assert.throws(() => connect(w.aws, "us-east-2"), /doesn't know/);
+  assert.throws(() => w.c({ rehearse: "" }), /needs a pool id/);
+  assert.throws(() => w.c({ rehearse: "us-east-2_y" }), /mfa-rehearsal/);
+  w.pool.Name = "mfa-rehearsal";
   setup(w.c({ rehearse: "us-east-2_y", origin: "http://localhost:3000" }), true, quiet, ["a"]);
   assert.deepEqual(Object.keys(w.params), ["/aprovan/rehearsal/us-east-2_y/laurelin-client-id"]);
   assert.deepEqual(w.clients.at(-1).CallbackURLs, ["http://localhost:3000/auth/callback"]);
+});
+
+test("an option without a value is refused before anything runs", () => {
+  const script = fileURLToPath(new URL("./mfa.mjs", import.meta.url));
+  for (const args of [["--rehearse", ""], ["--rehearse"], ["--rehearse", "--yes"], ["--origin", ""], ["--client", ""]]) {
+    const r = spawnSync(process.execPath, [script, "setup", "--yes", ...args], { encoding: "utf8", env: { PATH: "" } });
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /needs a value/);
+  }
 });

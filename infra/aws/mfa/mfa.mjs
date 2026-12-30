@@ -15,7 +15,7 @@ const USAGE = `Usage: node infra/aws/mfa/mfa.mjs <command>
   rollback --yes         Return the sign-in pages to the classic hosted UI
 
   --client ID            With setup: also style this client
-  --rehearse POOL        Work in a throwaway pool instead of production
+  --rehearse POOL        Work in a throwaway pool named mfa-rehearsal
   --origin URL           With --rehearse: where Laurelin is served`;
 
 const CLIENT = "laurelin";
@@ -69,14 +69,15 @@ export function connect(aws, region, { production = PRODUCTION, rehearse, origin
   const shared = aws("ssm", "get-parameter", { Name: "/aprovan/prd/env" }, region).Parameter.Value;
   const live = /^COGNITO_USER_POOL_ID=(\S+)$/m.exec(shared)?.[1] ?? fail("no user pool in /aprovan/prd/env");
   let target = production;
-  if (rehearse) {
+  if (rehearse !== undefined) {
+    if (!rehearse) fail("--rehearse needs a pool id");
     if (rehearse === live || rehearse === production.pool) fail("--rehearse needs a throwaway pool");
     const url = new URL(origin ?? production.origin);
     if (url.protocol !== "https:" && !(url.protocol === "http:" && url.hostname === "localhost"))
       fail("--origin must be https or http://localhost");
     target = { pool: rehearse, origin: url.origin, record: `/aprovan/rehearsal/${rehearse}/laurelin-client-id`, known: {} };
   } else {
-    if (origin) fail("--origin works only with --rehearse");
+    if (origin !== undefined) fail("--origin works only with --rehearse");
     if (live !== production.pool) fail(`/aprovan/prd/env names pool ${live}, whose clients this script doesn't know`);
   }
   const { pool } = target;
@@ -93,6 +94,8 @@ export function connect(aws, region, { production = PRODUCTION, rehearse, origin
   const record = (Value) => ssm("put-parameter", { Value, Type: "String", Overwrite: false });
   const call = (command, input = {}) => aws("cognito-idp", command, { UserPoolId: pool, ...input }, region);
   const { UserPool: info } = call("describe-user-pool");
+  if (rehearse !== undefined && info.Name !== "mfa-rehearsal")
+    fail(`--rehearse works only in a pool named mfa-rehearsal, and ${pool} is named ${info.Name}`);
   if (!info.Domain) fail("the user pool has no sign-in domain");
   if (info.CustomDomain) fail(`the user pool has a custom domain (${info.CustomDomain}); this script handles only a prefix domain`);
   const { DomainDescription: domain } = aws("cognito-idp", "describe-user-pool-domain", { Domain: info.Domain }, region);
@@ -373,7 +376,8 @@ async function main([command, ...args]) {
     const a = args[i];
     if (a === "--yes") apply = true;
     else if (["--client", "--rehearse", "--origin"].includes(a)) {
-      const v = args[(i += 1)] ?? fail(USAGE);
+      const v = args[(i += 1)];
+      if (!v?.trim() || v.startsWith("-")) fail(`${a} needs a value`);
       if (a === "--client") extra.push(v);
       else options[a.slice(2)] = v;
     } else rest.push(a);
