@@ -1,0 +1,25 @@
+{
+  "name": "@aprovan/hosted-registry",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Aprovan's hosted Registry service",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "node registry/build.mjs && node build.mjs",
+    "typecheck": "node registry/build.mjs && tsc -p tsconfig.json --noEmit",
+    "test": "pnpm run build && node --no-warnings --test test/*.test.mjs",
+    "start": "node --no-warnings dist/main.js",
+    "dev": "pnpm run build && node --no-warnings dev.mjs"
+  },
+  "dependencies": {
+    "@aprovan/session": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^25.5.0",
+    "typescript": "^5.7.3"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  }
+}

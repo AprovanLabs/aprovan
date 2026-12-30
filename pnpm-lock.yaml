@@ -247,6 +247,19 @@ importers:
         specifier: 2.1.5
         version: 2.1.5(@types/node@25.9.5)(happy-dom@20.11.1)(jsdom@30.0.1(@noble/hashes@2.3.0))(lightningcss@1.32.0)(terser@5.49.2)
 
+  packages/hosted-registry:
+    dependencies:
+      '@aprovan/session':
+        specifier: workspace:*
+        version: link:../session
+    devDependencies:
+      '@types/node':
+        specifier: ^25.5.0
+        version: 25.9.5
+      typescript:
+        specifier: ^5.7.3
+        version: 5.9.3
+
   packages/images/shadcn:
     dependencies:
       '@packagedcn/react':
@@ -419,6 +432,15 @@ importers:
       vitest:
         specifier: 2.1.5
         version: 2.1.5(@types/node@25.9.5)(happy-dom@20.11.1)(jsdom@30.0.1(@noble/hashes@2.3.0))(lightningcss@1.32.0)(terser@5.49.2)
+
+  packages/session:
+    devDependencies:
+      '@types/node':
+        specifier: ^25.5.0
+        version: 25.9.5
+      typescript:
+        specifier: ^5.7.3
+        version: 5.9.3
 
   packages/ui:
     dependencies:

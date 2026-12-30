@@ -1,0 +1,56 @@
+# The hosted Registry service on the shared box. Runs from /srv/registry.
+name: registry
+
+x-run: &run
+  restart: unless-stopped
+  user: '2301:2301'
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  pids_limit: 128
+  cpus: 0.5
+  cpu_shares: 512
+  # Stopped before Workspace or Laurelin when the box runs out of memory.
+  oom_score_adj: 500
+  networks: [tenant]
+
+services:
+  registry:
+    <<: *run
+    image: ${REGISTRY_IMAGE:?}
+    pull_policy: never
+    init: true
+    tmpfs: ['/tmp:size=16m,noexec,nosuid,nodev']
+    mem_limit: 384m
+    memswap_limit: 512m
+    env_file: [registry.env, secret.env, oauth.env]
+    environment:
+      ORIGIN: https://registry.aprovan.com
+      SITE_URL: https://aprovan.com/registry/
+      WORKSPACE_URL: https://workspace.aprovan.com/
+      WORKSPACE_GROUP: workspace
+    volumes: [./data:/data]
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:4000/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
+
+  caddy:
+    <<: *run
+    image: caddy:2.11.9-alpine
+    tmpfs: ['/tmp:size=8m', '/config:size=8m,uid=2301,gid=2301']
+    mem_limit: 64m
+    memswap_limit: 64m
+    environment:
+      GOMEMLIMIT: 40MiB
+      XDG_DATA_HOME: /data
+    # Only the host's router reaches this port.
+    ports: ['127.0.0.1:10443:10443']
+    volumes: [./Caddyfile:/etc/caddy/Caddyfile:ro, ./caddy:/data]
+    depends_on: [registry]
+
+networks:
+  tenant: { external: true, name: registry }

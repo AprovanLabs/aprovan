@@ -37,7 +37,8 @@
 	}
 }
 
-zolvery.com {
+# One site, so both names share the connection limit.
+zolvery.com, frames.zolvery.com {
 	import cert
 	encode zstd gzip
 
@@ -49,6 +50,15 @@ zolvery.com {
 	# Health is for the host. Zolvery sets its own security and caching
 	# headers, and its embeds must stay frameable.
 	respond /health 404
+
+	# The frame host serves only frames and their cache. A release that isn't
+	# using it would serve the unsandboxed app there. The raw address is
+	# matched so that Caddy and the server read the same path.
+	@outside {
+		not host zolvery.com
+		expression `!({http.request.orig_uri}.matches('^/f/[0-9a-z]+([.][a-z]+)?([?].*)?$') && {http.request.method} in ["GET", "HEAD"])`
+	}
+	respond @outside 404
 
 	header Strict-Transport-Security "max-age=31536000"
 

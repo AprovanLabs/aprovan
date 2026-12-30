@@ -61,16 +61,19 @@ fetch() {
   bucket="$(output Bucket)"
   aws s3 cp --region "$REGION" --only-show-errors "s3://$bucket/backups/$1" "$TMP/in/restore.tar.gz"
 }
-# True when the zone sends the domain to the box and nowhere else.
+# True when the zone sends the name to the box and nowhere else.
 pointed() {
   local zone
   zone="$(aws route53 list-hosted-zones-by-name --dns-name "$DOMAIN" --max-items 1 --output json |
     jq -er --arg z "$DOMAIN." '.HostedZones[] | select(.Name == $z and (.Config.PrivateZone | not)) | .Id')" ||
     die "no hosted zone for $DOMAIN"
   aws route53 list-resource-record-sets --hosted-zone-id "$zone" --output json |
-    jq -e --arg n "$DOMAIN." --arg ip "$1" '[.ResourceRecordSets[] | select(.Name == $n and (.Type == "A" or .Type == "AAAA"))
+    jq -e --arg n "${2:-$DOMAIN}." --arg ip "$1" '[.ResourceRecordSets[] | select(.Name == $n and (.Type == "A" or .Type == "AAAA"))
       | .ResourceRecords[]?.Value // "alias"] == [$ip]' >/dev/null
 }
+
+# True once the frame host has a valid certificate. Its root answers 404.
+framed() { curl -sS -o /dev/null --max-time 10 --resolve "frames.$DOMAIN:443:$1" "https://frames.$DOMAIN/" 2>/dev/null; }
 
 case "$cmd" in
   setup)
@@ -109,7 +112,12 @@ case "$cmd" in
     cp "$src/deploy/compose.yml" "$TMP/in/"
     if [ -n "$envfile" ]; then
       grep -qx "ORIGIN=https://$DOMAIN" "$envfile" || die "$envfile must set ORIGIN=https://$DOMAIN"
-      ! grep -q '^FRAME_ORIGIN=.' "$envfile" || die "FRAME_ORIGIN needs its own route and certificate first"
+      ! grep '^FRAME_ORIGIN=.' "$envfile" | grep -qvx "FRAME_ORIGIN=https://frames.$DOMAIN" ||
+        die "FRAME_ORIGIN must be empty or https://frames.$DOMAIN"
+      if grep -qx "FRAME_ORIGIN=https://frames.$DOMAIN" "$envfile"; then
+        ip="$(box_ip)" || die "the static IP $IP_NAME is not attached"
+        framed "$ip" || die "frames.$DOMAIN has no certificate yet, so games would not load. Run serve first"
+      fi
       cp "$envfile" "$TMP/in/zolvery.env"
     fi
     approve "Build $tag here and roll it out on the box${from:+, replacing its data with $from}."
@@ -124,13 +132,16 @@ case "$cmd" in
 
   serve)
     ip="$(box_ip)" || die "the static IP $IP_NAME is not attached"
-    pointed "$ip" || die "$DOMAIN must have one A record for $ip and no AAAA record first"
-    approve "Start Zolvery's proxy and get certificates for $DOMAIN and www.$DOMAIN."
+    for name in "$DOMAIN" "frames.$DOMAIN"; do
+      pointed "$ip" "$name" || die "$name must have one A record for $ip and no AAAA record first"
+    done
+    approve "Start Zolvery's proxy and get certificates for $DOMAIN, www.$DOMAIN, and frames.$DOMAIN."
     host serve
     for _ in $(seq 24); do
       if curl -fsS -o /dev/null --max-time 10 --resolve "$DOMAIN:443:$ip" "https://$DOMAIN/" 2>/dev/null &&
-        curl -fsS -o /dev/null --max-time 10 --resolve "www.$DOMAIN:443:$ip" "https://www.$DOMAIN/" 2>/dev/null; then
-        echo "https://$DOMAIN is serving"
+        curl -fsS -o /dev/null --max-time 10 --resolve "www.$DOMAIN:443:$ip" "https://www.$DOMAIN/" 2>/dev/null &&
+        framed "$ip"; then
+        echo "https://$DOMAIN and https://frames.$DOMAIN are serving"
         exit 0
       fi
       sleep 5
