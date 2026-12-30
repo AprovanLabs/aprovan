@@ -111,6 +111,27 @@ networks:
 To reach an app from outside, run an outbound tunnel such as `cloudflared` in
 the same network.
 
+## Laurelin control plane
+
+Aprovan accepts Laurelin's production control plane in the `laurelin` tenant
+on the 2 GB box. Jacob confirmed that he accepts the risk that root on this
+box controls Laurelin. Its deployment lives in `projects/laurelin/deploy/` of
+`AprovanLabs/experiments`.
+
+- It runs three unprivileged containers capped at 320 MB together, at the
+  same CPU and out-of-memory priority as other tenants. Artifacts and job
+  logs are capped at 1 GB by default and 2 GB at most.
+- It keeps two access keys in root-owned files under `/srv/laurelin`. Both
+  work only from the box's static IP. One can list group members in the
+  Cognito pool, append to Laurelin's audit log, and publish metrics. The
+  other can use only Laurelin's backup bucket. These are the keys allowed
+  under the credentials rule below.
+- It is reached through the box's shared router for port 443, which Aprovan
+  owns, on `127.0.0.1:8443`.
+- Every tenant's deploy runs as root through `box/ssh.sh`. Anyone who can
+  deploy a tenant, or who holds the AWS permissions that script uses, can
+  therefore read Laurelin's data and keys and change what it serves.
+
 ## What fits
 
 About 1,400 MB of the 1,905 MB visible to Linux is available while the
@@ -127,11 +148,12 @@ coordinator idles. A 2 GB swap file absorbs spikes but is slow.
 
 - The instance has no IAM role or credentials from this account. Lightsail
   exposes its own AWS-managed `AmazonLightsailInstanceRole` to the host, and
-  containers cannot reach it. Add no AWS credentials, and leave Lightsail VPC
-  peering off.
+  containers cannot reach it. Add no AWS credentials except the two Laurelin
+  keys described above. Leave Lightsail VPC peering off.
 - Containers cannot open connections to the host, to other tenants' networks,
   to instance metadata, or to private address ranges. Tenants talk only over
   public endpoints with scoped credentials.
-- All tenants share one kernel and one Docker daemon. Never mount the Docker
-  socket or run privileged containers. For a hard boundary, keep Laurelin's
-  production control plane off this box.
+- All tenants share one kernel and one Docker daemon, and every tenant's
+  deploy has root. Never mount the Docker socket or run privileged
+  containers. A hard boundary for Laurelin's control plane would take a host
+  of its own.
