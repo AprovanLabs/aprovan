@@ -26,8 +26,8 @@ and create `/aprovan/prd/laurelin/cognito-client-id`.
   them in a throwaway pool, as described under [Rehearse](#rehearse).
 - **The shared client's callbacks.** `aprovan-prd-use2-public-client` still
   allows a callback on `patchwork.com`. Remove it if Aprovan doesn't control
-  that domain. Until the Lab stops accepting that client's tokens for Laurelin,
-  they remain a way in without MFA.
+  that domain. The older Laurelin deployment inside the Lab accepts that
+  client's tokens without MFA for as long as it keeps running.
 
 ## Set up
 
@@ -41,12 +41,14 @@ node infra/aws/mfa/mfa.mjs enroll you@example.com
 
 1. Makes authenticator-app (TOTP) MFA optional in the pool.
 2. Creates the `laurelin` client and records its id in the SSM parameter
-   `/aprovan/prd/laurelin/cognito-client-id`, where the Lab deploy finds it.
+   `/aprovan/prd/laurelin/cognito-client-id`, where Laurelin's deploy script
+   finds it.
    Its only callback is `https://laurelin.aprovan.com/auth/callback`, its only
    sign-out address is `https://laurelin.aprovan.com/auth/signed-out`, and its
    tokens last one hour. It cannot request `aws.cognito.signin.user.admin`, so
-   its tokens cannot change MFA settings. The Lab deploy creates the DNS record
-   for that hostname.
+   its tokens cannot change MFA settings. `projects/laurelin/deploy/deploy.sh`
+   in the experiments repo runs Laurelin in Docker on the shared box and
+   creates the DNS record for that hostname.
 3. Gives each known client the default sign-in style.
 4. Switches the `aprovan` sign-in domain from the classic hosted UI to managed
    login. The classic UI reports every sign-in as password only, so Laurelin
@@ -139,9 +141,9 @@ node infra/aws/mfa/mfa.mjs rollback --yes               # classic pages again
 ```
 
 `reset` removes the authenticator and signs the person out. Run `enroll` right
-after. `rollback` leaves MFA settings and clients in place, and Laurelin's own
-sign-in refuses everyone until `setup --yes` runs again, so reopen the Lab's
-admin path for Laurelin first.
+after. `rollback` leaves MFA settings and clients in place. No administrator
+can sign in to Laurelin at `laurelin.aprovan.com` until `setup --yes` runs
+again.
 
 ## Limits
 
