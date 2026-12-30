@@ -1,7 +1,11 @@
 import { defineConfig } from "tsup";
 
 export default defineConfig({
-  entry: { index: "src/index.ts" },
+  entry: {
+    index: "src/index.ts",
+    frame: "src/frame/index.ts",
+    host: "src/frame/host.ts",
+  },
   format: ["esm", "cjs"],
   target: "node20",
   clean: true,

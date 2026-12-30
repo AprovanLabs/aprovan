@@ -1,6 +1,6 @@
 {
   "name": "@aprovan/patchwork",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "license": "MIT",
   "description": "Compile React widgets, mount them in a sandbox, and answer their service calls from the host",
   "type": "module",
@@ -17,15 +17,25 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
       "require": "./dist/index.cjs"
+    },
+    "./frame": {
+      "types": "./dist/frame.d.ts",
+      "import": "./dist/frame.js",
+      "require": "./dist/frame.cjs"
+    },
+    "./host": {
+      "types": "./dist/host.d.ts",
+      "import": "./dist/host.js",
+      "require": "./dist/host.cjs"
     }
   },
   "scripts": {
-    "build": "tsup",
-    "check-types": "tsc --noEmit",
-    "check": "tsc --noEmit && vitest run && tsup",
-    "dev": "tsup --watch",
-    "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "build": "node runtime/build.mjs && tsup",
+    "check-types": "node runtime/build.mjs && tsc --noEmit",
+    "check": "node runtime/build.mjs && tsc --noEmit && vitest run && tsup",
+    "dev": "node runtime/build.mjs && tsup --watch",
+    "test": "node runtime/build.mjs && vitest run",
+    "typecheck": "node runtime/build.mjs && tsc --noEmit"
   },
   "dependencies": {
     "esbuild-wasm": "^0.27.2",

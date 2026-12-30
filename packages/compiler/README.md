@@ -76,6 +76,72 @@ await compiler.mount(widget, { target, network: [] }); // per widget
 
 The sandbox is a `srcdoc` iframe with an opaque origin. Its policy is a Content-Security-Policy. That doesn't cover every channel: a widget can still navigate its own frame, use WebRTC, or put data in a script request to the CDN. Don't pass secrets through `inputs` or call results.
 
+## Isolated frames
+
+For untrusted code, build the frame on the server and serve it by URL. Each frame is one self-contained document. Its scripts are pinned by hash, it has no network access, and the same inputs always give the same document, so it can be cached forever. The `/frame` entry runs in Node and `/host` runs in the browser. Neither loads the compiler above.
+
+```ts
+// Server
+import { createFrameCompiler, frameDocument, manifestFor } from "@aprovan/patchwork/frame";
+
+const compiler = createFrameCompiler();
+const { code } = await compiler.compile(source);
+const manifest = manifestFor("counter", ["store"]);
+const doc = frameDocument({ code, manifest });
+// Serve doc.html with doc.headers at /f/${doc.hash}.
+```
+
+```ts
+// Browser
+import { mountFrame } from "@aprovan/patchwork/host";
+
+const frame = mountFrame({ target, src: `/f/${hash}`, manifest, inputs: { n: 1 }, call, onResize, onError, onStop });
+await frame.ready;
+frame.update({ n: 2 }); // keeps component state
+frame.unmount();
+```
+
+Set `frame-src` on the host page to the frame's origin or path, so a frame can't navigate elsewhere. A preview is the same frame built from draft code.
+
+### Compile
+
+`createFrameCompiler({ imports?, esbuild?, maxBytes?, cacheSize?, queue?, timeoutMs?, idleMs? })` turns one TSX module into a CommonJS body. Only listed imports resolve, and nothing is read from disk. It compiles one module at a time, caches results by content, and ends esbuild when idle. Pass the native `esbuild` module to use it in place of `esbuild-wasm`. Failures reject with a `FrameCompileError` whose `kind` is `size`, `import`, `syntax`, `busy`, or `timeout`. Any other bundler that emits a CommonJS body works too.
+
+### Document
+
+`frameDocument({ code, manifest, ... })` returns `{ html, headers, hash }`.
+
+- `runtime` replaces the built-in React runtime. It is a classic script, or a list run in order, that fills in `window.__patchwork` (see `FrameRuntime`). Extend the built-in one with `runtime: [reactRuntime(), myKit]`.
+- `imports` limits which runtime modules the code may require.
+- `css` adds styles, and `inputs` fixes the first inputs in the document.
+- `cache: false` sends `no-store`. The default is public and immutable, so turn it off for private content.
+- `wasm: true` lets the frame compile WebAssembly embedded in its code.
+- `scripts` lists exact script text the content may insert and run later, for HTML pages.
+
+### Separate origin
+
+Serve frames from their own origin and name the host: `frameDocument({ ..., ancestor: "https://app.example.com" })`. The host passes `origin: "https://frames.example.com"` to `mountFrame`. `frameHeaders(doc.headers, { ancestor, cache })` changes these terms for a stored document. `ancestor: "*"` admits any site, which nested embeds need.
+
+### Offline
+
+Chromium doesn't send navigations of sandboxed iframes through service workers. To keep frames offline, serve the two files from `frameCacheFiles({ ancestor })` on the frame origin. They provide a small trusted page there that stores public frames and shows one inside a sandboxed iframe.
+
+```ts
+import { openFrameCache, mountFrame } from "@aprovan/patchwork/host";
+
+const cache = openFrameCache({ origin: "https://frames.example.com" });
+await cache.save(src); // also list(), remove(src), clear()
+mountFrame({ target, src, cache, manifest, call }); // works without a connection
+```
+
+Use a subdomain of the app's site for frames, because some browsers restrict storage in cross-site iframes.
+
+### Limits and real-time content
+
+`limits` on `mountFrame` overrides `messageChars` (16,384), `perSecond` (60), `pending` (8), `maxHeight` (4000), `readyMs` (10,000), and `callMs` (30,000, or `Infinity`). Content that runs every frame, such as a game, should simulate inside the frame and call the host only at the start and end. Raise `messageChars` to send a whole input log in one call and `callMs` when the host takes long to check it.
+
+Inside the frame, calls use `tools.<namespace>.<operation>(args)`. Console output stays in the frame.
+
 ## Migrating to 0.3
 
 `createCompiler`, `compile`, `mount`, `unmount`, `reload`, project helpers, and `proxyUrl` work as before. Code written for the older `patchwork-compiler` package or for 0.2 of this one usually only needs the new package name and version.
