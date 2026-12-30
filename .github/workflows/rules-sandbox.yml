@@ -1,0 +1,40 @@
+name: Rules sandbox
+
+# Verifies @aprovan/rules-sandbox. Releases are cut by hand with
+# `pnpm --filter @aprovan/rules-sandbox release --yes`.
+
+on:
+  pull_request:
+    paths:
+      - "packages/rules-sandbox/**"
+      - ".github/workflows/rules-sandbox.yml"
+  push:
+    branches: [main]
+    paths:
+      - "packages/rules-sandbox/**"
+      - ".github/workflows/rules-sandbox.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rules-sandbox-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20.19, 22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: pnpm install --frozen-lockfile --filter @aprovan/rules-sandbox...
+      - run: pnpm --filter @aprovan/rules-sandbox check
