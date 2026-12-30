@@ -2,13 +2,13 @@
 
 - **Status**: accepted
 - **Date**: 2026-12-30
-- **Origin**: Workspace migration
+- **Origin**: Retirement of the Chat app
 
 ## Context
 
 This repository held the Chat app, its gateway, a desktop shell, and an MCP
-plugin. The new Workspace replaces them, and almost no one used the old app.
-Other projects still depend on the shared packages and infrastructure here.
+plugin. That app has been retired. Other projects still depend on the shared
+packages and infrastructure here.
 
 ## Decision
 
@@ -22,8 +22,8 @@ removed code, the `openspec/` plans, and decisions 0001 through 0004.
 
 ## Alternatives
 
-- **Keep the code in place**: lost — it would keep building and deploying an
-  app that has been replaced.
+- **Keep the code in place**: lost — it would keep building and deploying a
+  retired app.
 - **Move the old documentation to an archive folder**: lost — the tag keeps
   it available without mixing it into current documentation.
 
