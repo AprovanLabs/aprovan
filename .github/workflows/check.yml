@@ -32,9 +32,9 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm build --filter '!@aprovan/infra'
-      - run: pnpm typecheck --filter '!@aprovan/infra'
-      - run: pnpm test --filter '!@aprovan/native' --filter '!@aprovan/registry-ui'
+      - run: pnpm run build --filter '!@aprovan/infra'
+      - run: pnpm run typecheck --filter '!@aprovan/infra'
+      - run: pnpm run test --filter '!@aprovan/native' --filter '!@aprovan/registry-ui'
       # One known failure in each of these packages predates this workflow.
       # Drop the exclusions once the tests are fixed.
       - name: Test @aprovan/native

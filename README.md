@@ -45,13 +45,13 @@ Use Node 22 and pnpm 9 (`corepack enable`).
 pnpm install
 pnpm build
 pnpm typecheck
-pnpm test
+pnpm run test
 ```
 
 To work on one package and its dependencies:
 
 ```bash
-pnpm turbo run test --filter @aprovan/editor
+pnpm run test --filter @aprovan/editor
 ```
 
 [`.github/workflows/check.yml`](.github/workflows/check.yml) runs these checks
