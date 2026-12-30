@@ -6,10 +6,19 @@
 # SSH is opened to your address only while the connection is made.
 set -euo pipefail
 
-NAME="${BOX_NAME:-prd-use2-box}"
 REGION="${BOX_REGION:-us-east-2}" # pragma: allowlist secret
-ls_() { aws lightsail "$@" --region "$REGION" --instance-name "$NAME"; }
 die() { echo "box: $*" >&2; exit 1; }
+
+# A resize moves the box to a new instance, which carries the tag
+# box=prd-use2-box. BOX_NAME picks an instance directly.
+NAME="${BOX_NAME:-}"
+if [ -z "$NAME" ]; then
+  NAME="$(aws lightsail get-instances --region "$REGION" --output text \
+    --query "instances[?tags[?key=='box' && value=='prd-use2-box']].name")"
+  [ "$(wc -w <<<"$NAME")" -le 1 ] || die "several instances are tagged as the box: $NAME"
+  NAME="${NAME:-prd-use2-box}"
+fi
+ls_() { aws lightsail "$@" --region "$REGION" --instance-name "$NAME"; }
 
 reset() {
   ls_ put-instance-public-ports --port-infos \

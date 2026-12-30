@@ -1,21 +1,25 @@
 # Lightsail box
 
-One persistent Ubuntu 24.04 instance for running several containers. The stack
-is [src/box.ts](../src/box.ts) and the first-boot setup is [setup.sh](setup.sh).
+One persistent Ubuntu 24.04 instance for running several containers. The live
+instance is `prd-use2-box-2`, restored from a snapshot on December 30, 2026.
+Scripts find it by its tag `box=prd-use2-box`. The stack in
+[src/box.ts](../src/box.ts) creates a fresh box, and [setup.sh](setup.sh) is its
+first-boot setup.
 
 ## Cost
 
 | Item | Monthly |
 | --- | --- |
-| `micro_3_0`: 2 vCPUs (10% baseline), 1 GB memory, 40 GB SSD, 2 TB transfer, public IPv4 | $7.00 |
-| Daily automatic snapshots, seven kept, $0.05 per GB | about $0.25–1.00 |
-| **Total** | **about $7.25–8.00** |
+| `small_3_0`: 2 vCPUs (20% baseline), 2 GB memory, 60 GB SSD, 3 TB transfer, public IPv4 | $12.00 |
+| Static IP `prd-use2-box-ip`, free while attached | $0.00 |
+| Daily automatic snapshots, seven kept, $0.05 per GB | about $0.50–1.50 |
+| **Total** | **about $12.50–13.50** |
 
-There is no NAT gateway, load balancer, extra disk, or static IP. A stopped
-instance is still billed. Transfer beyond 2 TB costs extra. The 2 GB plan is
-$12, or $10 with IPv6 only.
+There is no NAT gateway, load balancer, or extra disk. A stopped instance is
+still billed, and so is a static IP left unattached for over an hour. Transfer
+beyond 3 TB costs extra.
 
-## Deploy
+## Create a fresh box
 
 The box is its own CDK app, so deploying it never touches the core stacks.
 
@@ -33,9 +37,35 @@ After deploying, confirm that SSH is limited to the console:
 aws lightsail get-instance-port-states --instance-name prd-use2-box
 ```
 
-Lightsail cannot resize an instance or rerun its launch script in place.
-Deleting the stack keeps the instance and its billing; delete the instance
-itself to stop paying.
+`box:deploy` refuses while a box restored from a snapshot exists, or when the
+change would replace the live instance. Deleting the stack keeps the instance
+and its billing; delete the instance itself to stop paying.
+
+## Resize
+
+Lightsail cannot resize an instance, rerun its launch script, rename it, or
+hand a restored instance to CloudFormation. To resize:
+
+1. Snapshot the running box and create a new instance from the snapshot with
+   the new bundle, a new name, and the same tags and automatic snapshots.
+2. Limit SSH on the new instance to `lightsail-connect` and open the ports the
+   old one served.
+3. Stop the containers on both, copy `/srv` and the Docker volumes across,
+   check that they match, and start the containers on the new instance. Copy
+   any host configuration or images added since the snapshot too.
+4. Move the static IP and the `box` tag to the new instance, then stop the old
+   one.
+
+## Roll back the December 30 resize
+
+The 1 GB instance `prd-use2-box` is stopped and holds the data as it was at
+the move. To return to it, start it and reach it with
+`BOX_NAME=prd-use2-box box/ssh.sh`. Copy current images, `/srv`, and volumes
+back with the containers stopped, then run
+`cd /srv/coordinator && sudo docker compose up -d` there. Attach the static IP
+to it and move the `box` tag there. Its CloudFormation stack `prd-use2-box`
+still exists. Delete that stack and the instance together once it is no longer
+needed.
 
 ## Connect
 
@@ -45,11 +75,14 @@ box/ssh.sh uptime     # one command; stdin and the exit code pass through
 ```
 
 The script needs the AWS CLI, `curl`, `node`, and `ssh`, with credentials that
-may call `lightsail:GetInstanceAccessDetails`, `OpenInstancePublicPorts`, and
-`CloseInstancePublicPorts`. It opens port 22 to your public address, connects
-with a short-lived certificate, and closes the port before your session starts.
-Set `BOX_SSH_CIDR` (no wider than /24) if your outbound address varies. If the
-script is killed while connecting, `box/ssh.sh --reset` restores the firewall.
+may call `lightsail:GetInstances`, `GetInstanceAccessDetails`,
+`OpenInstancePublicPorts`, and `CloseInstancePublicPorts`. It connects to the
+instance tagged `box=prd-use2-box`, or to the one named in `BOX_NAME`. It opens
+port 22 to your public address, connects with a short-lived certificate, and
+closes the port before your session starts. Set `BOX_SSH_CIDR` (no wider than
+/24) if your outbound address varies. If the script is killed while
+connecting, `box/ssh.sh --reset` restores the firewall and closes every other
+port.
 
 The browser SSH client in the Lightsail console also works. Run `docker` with
 `sudo`. `/var/lib/box-setup.done` appears when setup has finished, and
@@ -78,16 +111,15 @@ the same network.
 
 ## What fits
 
-After a fresh boot, about 550 MB of the 909 MB visible to Linux is available. A 2 GB swap
-file absorbs spikes but is slow.
+About 1,400 MB of the 1,905 MB visible to Linux is available while the
+coordinator idles. A 2 GB swap file absorbs spikes but is slow.
 
 - A freshly started coordinator used about 200 MB and a Laurelin control plane
   about 90 MB. Long-running coordinator demos reached about 800 MB, and the
   coordinator's README asks for 2 GB.
-- Expect the coordinator alone with a light workload, or a handful of small
-  services. Running the coordinator, its adapter, and Laurelin together under
-  real load will swap heavily.
-- Build images elsewhere. Sustained CPU is limited to 10%.
+- The coordinator fits with room for a few small services beside it. Give
+  each container a memory limit.
+- Build images elsewhere. Sustained CPU is limited to 20%.
 
 ## Isolation
 
