@@ -17,6 +17,7 @@ import {
   blocksOf,
   isBlock,
   layouts,
+  readings,
   parse,
   walk,
   type BlockNode,
@@ -209,7 +210,7 @@ export function relink(
   const expect = all.map((r, i) => next[i] ?? r.ref).join('\n');
   if (
     !later.length &&
-    held(parse(out), options)
+    held(parse(out, readings.get(doc)), options)
       .map((r) => r.ref)
       .join('\n') === expect
   )
@@ -246,9 +247,10 @@ export function relink(
   });
   out = applyEdits(doc.source, direct);
   for (const [k, props] of perBlock) {
-    const now = parse(out);
+    const now = parse(out, readings.get(doc));
     const b = blocksOf(now.children)[k];
-    if (b && !b.broken) out = updateBlock(now, b, { props });
+    if (b && !b.broken && !layouts.get(b)?.lenient)
+      out = updateBlock(now, b, { props });
   }
   if (data.some((v) => v !== undefined)) {
     let i = 0;

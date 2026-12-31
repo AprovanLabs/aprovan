@@ -1,8 +1,16 @@
 {
   "name": "@aprovan/docs",
   "version": "0.1.0",
-  "description": "Parse, edit, link, merge, and check Aprovan Docs documents and whiteboards",
-  "keywords": ["aprovan", "markdown", "documents", "directives", "merge", "whiteboard", "excalidraw"],
+  "description": "Parse, edit, link, merge, check, and show Aprovan Docs documents and whiteboards",
+  "keywords": [
+    "aprovan",
+    "markdown",
+    "documents",
+    "directives",
+    "merge",
+    "whiteboard",
+    "excalidraw"
+  ],
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -11,7 +19,9 @@
   },
   "homepage": "https://github.com/AprovanLabs/aprovan/tree/main/packages/docs#readme",
   "type": "module",
-  "sideEffects": false,
+  "sideEffects": [
+    "*.css"
+  ],
   "main": "./dist/index.js",
   "types": "./dist/types/index.d.ts",
   "exports": {
@@ -30,15 +40,30 @@
       "import": "./dist/data.js",
       "default": "./dist/data.js"
     },
+    "./view": {
+      "types": "./dist/types/view/index.d.ts",
+      "import": "./dist/view.js",
+      "default": "./dist/view.js"
+    },
+    "./widgets": {
+      "types": "./dist/types/widgets/index.d.ts",
+      "import": "./dist/widgets.js",
+      "default": "./dist/widgets.js"
+    },
+    "./styles.css": "./dist/styles.css",
     "./spec/*": "./spec/*",
     "./package.json": "./package.json"
   },
-  "files": ["dist", "spec", "LICENSE"],
+  "files": [
+    "dist",
+    "spec",
+    "LICENSE"
+  ],
   "scripts": {
-    "build": "rm -rf dist && tsc -p tsconfig.json && node scripts/build.mjs",
+    "build": "rm -rf dist && tsc -p tsconfig.json && tsc -p tsconfig.ui.json && node scripts/build.mjs",
     "prepack": "npm run build",
-    "check-types": "tsc -p tsconfig.json --noEmit && tsc -p test/tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p test/tsconfig.json",
+    "check-types": "tsc -p tsconfig.json --noEmit && tsc -p test/tsconfig.json && tsc -p tsconfig.ui.json --noEmit && tsc -p test/tsconfig.ui.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p test/tsconfig.json && tsc -p tsconfig.ui.json --noEmit && tsc -p test/tsconfig.ui.json",
     "test": "vitest run",
     "smoke": "node scripts/smoke.mjs",
     "check": "pnpm typecheck && pnpm test && pnpm build && pnpm smoke",
@@ -50,7 +75,10 @@
   },
   "devDependencies": {
     "@types/node": "^25.5.0",
+    "@types/react": "^19.2.2",
+    "@types/react-dom": "19.2.4",
     "esbuild": "^0.27.3",
+    "lucide-react": "^0.525.0",
     "mdast-util-directive": "^3.2.1",
     "mdast-util-from-markdown": "^2.1.0",
     "mdast-util-frontmatter": "^2.0.1",
@@ -59,11 +87,25 @@
     "micromark-extension-frontmatter": "^2.0.0",
     "micromark-extension-gfm": "^3.0.0",
     "re2js": "^2.13.1",
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
     "typescript": "^5.7.3",
     "vitest": "2.1.5",
     "yaml": "^2.9.0"
   },
   "engines": {
     "node": ">=20.19.0"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    }
   }
 }

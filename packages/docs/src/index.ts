@@ -17,6 +17,7 @@ export {
   type MarkdownNode,
   type MarkdownType,
   type Node,
+  type ParseOptions,
   type Problem,
   type ProblemCode,
 } from './parse.js';
@@ -131,6 +132,16 @@ export {
   type FileEntry,
   type Host,
   type HostFiles,
+  type RefUse,
   type Service,
+  type Version,
 } from './host.js';
 export * from './review/index.js';
+export {
+  isConflict,
+  Saver,
+  Saves,
+  type SaveOptions,
+  type SaveState,
+} from './save.js';
+export type { Rewrite, WriteOptions, Writer } from './writer.js';

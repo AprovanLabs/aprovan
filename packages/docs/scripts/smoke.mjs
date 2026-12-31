@@ -19,6 +19,8 @@ try {
     'dist/index.js',
     'dist/board-model.js',
     'dist/data.js',
+    'dist/view.js',
+    'dist/styles.css',
     'dist/THIRD-PARTY-NOTICES.md',
     'dist/types/index.d.ts',
     'spec/README.md',

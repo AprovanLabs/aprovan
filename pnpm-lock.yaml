@@ -424,9 +424,18 @@ importers:
       '@types/node':
         specifier: ^25.5.0
         version: 25.9.5
+      '@types/react':
+        specifier: ^19.2.2
+        version: 19.2.18
+      '@types/react-dom':
+        specifier: 19.2.4
+        version: 19.2.4(@types/react@19.2.18)
       esbuild:
         specifier: ^0.27.3
         version: 0.27.3
+      lucide-react:
+        specifier: ^0.525.0
+        version: 0.525.0(react@19.2.7)
       mdast-util-directive:
         specifier: ^3.2.1
         version: 3.2.1
@@ -451,6 +460,12 @@ importers:
       re2js:
         specifier: ^2.13.1
         version: 2.13.1
+      react:
+        specifier: 19.2.7
+        version: 19.2.7
+      react-dom:
+        specifier: 19.2.7
+        version: 19.2.7(react@19.2.7)
       typescript:
         specifier: ^5.7.3
         version: 5.9.3
@@ -19634,7 +19649,7 @@ snapshots:
   vitest@2.1.5(@types/node@22.19.11)(happy-dom@20.11.1)(jsdom@30.0.1(@noble/hashes@2.3.0))(lightningcss@1.32.0)(terser@5.49.2):
     dependencies:
       '@vitest/expect': 2.1.5
-      '@vitest/mocker': 2.1.5(vite@5.4.21(@types/node@25.9.5)(lightningcss@1.32.0)(terser@5.49.2))
+      '@vitest/mocker': 2.1.5(vite@5.4.21(@types/node@22.19.11)(lightningcss@1.32.0)(terser@5.49.2))
       '@vitest/pretty-format': 2.1.9
       '@vitest/runner': 2.1.5
       '@vitest/snapshot': 2.1.5
