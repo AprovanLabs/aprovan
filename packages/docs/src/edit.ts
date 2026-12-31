@@ -325,6 +325,11 @@ export function updateBlock(
   const { node, layout } = find(doc, target);
   if (node.broken)
     throw new DocError('invalid', `This ${node.name} block is broken`);
+  if (layout.lenient)
+    throw new DocError(
+      'invalid',
+      `This ${node.name} block has to be rewritten before it can be changed`,
+    );
   const src = doc.source;
   const eol = eolOf(src);
   const o = openerAt(src, layout.at, layout.open);

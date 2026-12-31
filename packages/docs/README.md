@@ -1,6 +1,6 @@
 # @aprovan/docs
 
-The core library for [Aprovan Docs](spec/README.md), a format for Markdown documents and whiteboards with blocks, variables, and embedded files. It parses, edits, links, merges, and checks them. It has no runtime dependencies, makes no network requests, and runs the same in Node, browsers, workers, and webviews.
+The library for [Aprovan Docs](spec/README.md), a format for Markdown documents and whiteboards with blocks, variables, and embedded files. It parses, edits, links, merges, checks, and shows them. The core has no runtime dependencies, makes no network requests, and runs the same in Node, browsers, workers, and webviews.
 
 ````markdown
 ---
@@ -234,6 +234,31 @@ picks = chooseOnBoard(picks, { first: 'b' });
 const [question] = boardAnswers(picks); // { name: 'first', value: 'b', ... }
 ```
 
+### Show documents
+
+`@aprovan/docs/view` draws documents and decks with React 19, an optional peer dependency. Import `@aprovan/docs/styles.css` once and theme it with the `--docs-*` custom properties.
+
+```tsx
+import { DocsProvider, Document, Deck } from '@aprovan/docs/view';
+import { widgets } from '@aprovan/docs/widgets';
+import '@aprovan/docs/styles.css';
+
+const { view, pause } = widgets({ mount }); // mount puts a widget in an isolated frame
+const views = {
+  files: [view],
+  pause,
+  blocks: { Hello: { render: ({ props }) => <b>Hello {props.who}</b> } },
+};
+
+<DocsProvider host={host} views={views}>
+  <Document path="guide/intro.md" doc={source} overlays={{ pricing: { color: '#2068a7', after: <Note /> } }} />
+</DocsProvider>;
+```
+
+Controls bound to saved variables write through `host.files.write`, or through a `writer` when the app holds the source. `scope.writer` and `saves.change` apply any rewrite the same way, and `update` on a block or embedded file saves widget inputs. `widgets({ mount, editable })` wires that to `block.update`, and apps with their own frames can use `blockCalls`. `marks` cover passages by their offsets, such as the `span` of a hunk from `diff`.
+
+A `Host` supplies files and navigation. `Views` adds what the app draws itself: `blocks` by name and `files` for kinds of files. The same views serve documents, decks, and whiteboards. `Overlays` attach a color, a mark, and trailing content to sections. `Saves` in the core keeps autosave and conflicts for open files. `parse(source, { lenient: true })` also reads unquoted lists and `::When` … `::`.
+
 ## API
 
 | Area | Functions |
@@ -251,7 +276,9 @@ const [question] = boardAnswers(picks); // { name: 'first', value: 'b', ... }
 | Merging | `merge`, `settle` |
 | Review | `diff`, `undoHunks`, `revert`, `fold`, `sessions`, `anchorFor`, `locate`, `summarize`, `briefText` |
 | Output and checks | `toPlain`, `validate` |
-| Hosting | `Host`, `callService` |
+| Hosting | `Host`, `callService`, `Saves`, `Saver`, `Writer`, `Rewrite` |
+| `/view` | `DocsProvider`, `Document`, `Deck`, `Embed`, `Excerpt`, `FileContent`, `DocScope`, `Nodes`, `BlockContent`, `useDocs`, `useScope`, `useSaver` |
+| `/widgets` | `widgets`, `blockCalls`, `Scheduler`, `Slots`, `Pause` |
 | `/data` | `load`, `loadFrom`, `loadSources`, `query`, `affects`, `snapshot`, `readData`, `select`, `passes`, `natural`, `countWords` |
 | `/board-model` | `parseBoard`, `writeBoard`, `expandBoard`, `shortenBoard`, `patchBoard`, `mergeBoards`, `blockIn`, `embedIn`, `embedFields`, `boardRefs`, `relinkBoard`, `followBoardMoves`, `describeBoard`, `framesOf`, `cardSize`, `boxOf`, `freeSpot`, `choiceIn`, `boardAnswers`, `chooseOnBoard`, `showValue` |
 
@@ -263,4 +290,4 @@ UPDATE_FIXTURES=1 pnpm --filter @aprovan/docs test   # refresh fixture expectati
 pnpm --filter @aprovan/docs release                  # dry run; add --yes to publish
 ```
 
-The build bundles the Markdown and YAML parsers into `dist/`, so that folder works on its own. Their licenses are in `dist/THIRD-PARTY-NOTICES.md`.
+The build bundles the Markdown and YAML parsers into `dist/`, so that folder works on its own. The views import only their peer dependencies. Their licenses are in `dist/THIRD-PARTY-NOTICES.md`.

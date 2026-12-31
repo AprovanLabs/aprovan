@@ -1,20 +1,29 @@
-// Bundles the library with its dependencies into one file that needs
-// nothing from its environment, and collects their licenses.
+// Bundles the library with its dependencies and collects their licenses.
+// The core needs nothing from its environment. The views need only the
+// peer dependencies.
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
+const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+const peers = Object.keys(pkg.peerDependencies ?? {});
+const isPeer = (path) =>
+  peers.some((p) => path === p || path.startsWith(`${p}/`));
+
+const entries = { index: 'src/index.ts', 'board-model': 'src/board/index.ts' };
+for (const [name, target] of Object.entries(pkg.exports))
+  if (target.import && name !== '.' && name !== './board-model')
+    entries[name.slice(2)] = target.types
+      .replace('./dist/types/', 'src/')
+      .replace('.d.ts', '.ts');
+
 const { metafile } = await build({
   absWorkingDir: root,
-  entryPoints: {
-    index: 'src/index.ts',
-    'board-model': 'src/board/index.ts',
-    data: 'src/data/index.ts',
-  },
+  entryPoints: entries,
   outdir: 'dist',
-  // One shared chunk keeps a single DocError class across entries.
+  // Shared chunks keep one DocError class and one context across entries.
   splitting: true,
   bundle: true,
   format: 'esm',
@@ -23,6 +32,9 @@ const { metafile } = await build({
   conditions: ['worker'],
   mainFields: ['module', 'main'],
   target: 'es2022',
+  jsx: 'automatic',
+  external: peers.flatMap((p) => [p, `${p}/*`]),
+  define: { 'process.env.NODE_ENV': '"production"' },
   minifySyntax: true,
   legalComments: 'none',
   metafile: true,
@@ -30,12 +42,31 @@ const { metafile } = await build({
 });
 
 const outside = Object.values(metafile.outputs).flatMap((o) =>
-  o.imports.filter((i) => i.external),
+  o.imports.filter((i) => i.external && !isPeer(i.path)),
 );
 if (outside.length)
   throw new Error(
     `The bundle imports ${outside.map((i) => i.path).join(', ')}`,
   );
+// The core must load without any peer.
+const needs = (file, seen = new Set()) => {
+  if (seen.has(file)) return [];
+  seen.add(file);
+  return metafile.outputs[file].imports.flatMap((i) =>
+    i.external ? [i.path] : needs(i.path, seen),
+  );
+};
+for (const core of ['dist/index.js', 'dist/board-model.js', 'dist/data.js'])
+  if (needs(core).length) throw new Error(`${core} imports ${needs(core)}`);
+
+const styles = [
+  'src/view/view.css',
+  'src/editor/editor.css',
+  'src/canvas/canvas.css',
+]
+  .filter((f) => existsSync(join(root, f)))
+  .map((f) => readFileSync(join(root, f), 'utf8'));
+writeFileSync(join(root, 'dist/styles.css'), styles.join('\n'));
 
 const dirs = new Set();
 for (const file of Object.keys(metafile.inputs)) {

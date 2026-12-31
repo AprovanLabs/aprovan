@@ -1,0 +1,867 @@
+// Draws documents. Code in a document is only ever shown as text.
+import {
+  createElement,
+  Fragment,
+  useEffect,
+  createContext,
+  useContext,
+  useMemo,
+  useRef,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
+import {
+  defOf,
+  eachItems,
+  figuresOf,
+  isCore,
+  isShown,
+  propsOf,
+  tableOf,
+} from '../blocks.js';
+import { readEditable, updateProps, type Editable } from '../editable.js';
+import { isMedia } from '../files.js';
+import type { Span } from '../markdown.js';
+import { equal, own, type Json, type Props } from '../json.js';
+import {
+  blocksOf,
+  isBlock,
+  parse,
+  sourceOf,
+  textOf,
+  type Block,
+  type BlockNode,
+  type Doc,
+  type Node,
+} from '../parse.js';
+import {
+  format,
+  fill,
+  lookup,
+  namedBy,
+  toNumber,
+  toText as str,
+} from '../values.js';
+import {
+  kindIn,
+  useDocs,
+  type BlockProps,
+  type BlockView,
+  type Update,
+} from './context.js';
+import { CONTROL_VIEWS, readable } from './controls.js';
+import { Embed } from './embed.js';
+import { hiddenIn, isNote, isQuiet, outlineOf, partOf } from './outline.js';
+import {
+  CodeBlock,
+  FileLink,
+  Guard,
+  isOutside,
+  Media,
+  Muted,
+  Problem,
+} from './parts.js';
+import {
+  PieceAt,
+  Scoped,
+  ScopeContext,
+  useScope,
+  type Scope,
+  type ScopeProps,
+} from './scope.js';
+
+const cell = (v: Json | undefined): string =>
+  Array.isArray(v) && v.every((x) => x === null || typeof x !== 'object')
+    ? v.map(str).join(', ')
+    : format(v);
+
+// ---- Markdown ----
+
+const TAGS: Record<string, string> = {
+  paragraph: 'p',
+  strong: 'strong',
+  emphasis: 'em',
+  delete: 'del',
+  blockquote: 'blockquote',
+};
+
+function Link({
+  url,
+  scope,
+  children,
+}: {
+  url: string;
+  scope: Scope;
+  children: ReactNode;
+}): ReactNode {
+  const to = url ? scope.docs.locate(scope.path, url, 'link') : undefined;
+  if (to)
+    return (
+      <FileLink
+        path={to.path}
+        hash={to.hash}
+      >
+        {children}
+      </FileLink>
+    );
+  if (isOutside(url))
+    return (
+      <a
+        href={url}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        {children}
+      </a>
+    );
+  return <span>{children}</span>;
+}
+
+/** Only files in the tree are shown, so reading contacts no one. */
+function Picture({
+  url,
+  alt,
+  scope,
+}: {
+  url: string;
+  alt: string;
+  scope: Scope;
+}): ReactNode {
+  if (/^data:image\/(png|jpe?g|gif|webp);/iu.test(url))
+    return (
+      <img
+        className="doc-img"
+        src={url}
+        alt={alt}
+      />
+    );
+  const file = url
+    ? scope.docs.locate(scope.path, url, 'link')?.file
+    : undefined;
+  return file && isMedia(kindIn(file)) ? (
+    <Media
+      file={file}
+      alt={alt}
+    />
+  ) : (
+    <em className="docs-mut">{alt ? `(${alt})` : '(image)'}</em>
+  );
+}
+
+const draw = (nodes: Node[] | undefined, doc: Doc, s: Scope): ReactNode =>
+  (nodes ?? []).map((n, i) => <Fragment key={i}>{one(n, doc, s)}</Fragment>);
+
+function one(n: Node, doc: Doc, s: Scope): ReactNode {
+  if (isBlock(n)) {
+    if (n.form === 'inline')
+      return (
+        <Var
+          props={n.props}
+          scope={s}
+        />
+      );
+    return (
+      <Guard fallback={<Problem>{n.name} couldn't be shown.</Problem>}>
+        <Placed
+          node={n}
+          doc={doc}
+        />
+      </Guard>
+    );
+  }
+  const kids = (): ReactNode => draw(n.children, doc, s);
+  const target = (): string =>
+    n.url ??
+    outlineOf(s.doc).defs.get((n.identifier ?? '').toLowerCase()) ??
+    '';
+  switch (n.type) {
+    case 'definition':
+      return null;
+    case 'text':
+      return filled(n.value ?? '', s);
+    case 'inlineCode':
+      return <code>{n.value}</code>;
+    case 'break':
+      return <br />;
+    case 'thematicBreak':
+      return <hr />;
+    case 'heading':
+      return createElement(`h${n.depth ?? 2}`, null, kids());
+    case 'link':
+    case 'linkReference':
+      return (
+        <Link
+          url={target()}
+          scope={s}
+        >
+          {kids()}
+        </Link>
+      );
+    case 'image':
+    case 'imageReference':
+      return (
+        <Picture
+          url={target()}
+          alt={n.alt ?? ''}
+          scope={s}
+        />
+      );
+    case 'code':
+      return (
+        <CodeBlock
+          code={n.value ?? ''}
+          lang={n.lang}
+        />
+      );
+    case 'list':
+      return n.ordered ? (
+        <ol start={n.first ?? 1}>{kids()}</ol>
+      ) : (
+        <ul>{kids()}</ul>
+      );
+    case 'listItem':
+      return typeof n.checked === 'boolean' ? (
+        <li className="doc-task">
+          <input
+            type="checkbox"
+            checked={n.checked}
+            disabled
+            aria-label={textOf(n)}
+          />
+          <div>{kids()}</div>
+        </li>
+      ) : (
+        <li>{kids()}</li>
+      );
+    case 'table': {
+      const [head, ...body] = n.children ?? [];
+      const row = (r: Node, tag: 'th' | 'td', i: number): ReactNode => (
+        <tr key={i}>
+          {(r.children ?? []).map((c, j) =>
+            createElement(
+              tag,
+              {
+                key: j,
+                style: n.align?.[j] ? { textAlign: n.align[j] } : undefined,
+              },
+              draw(c.children, doc, s),
+            ),
+          )}
+        </tr>
+      );
+      return (
+        <div className="doc-table">
+          <table>
+            {head && <thead>{row(head, 'th', 0)}</thead>}
+            <tbody>{body.map((r, i) => row(r, 'td', i))}</tbody>
+          </table>
+        </div>
+      );
+    }
+    case 'footnoteReference':
+      return <sup>[{n.identifier}]</sup>;
+    case 'footnoteDefinition':
+      return (
+        <div className="doc-foot">
+          <sup>[{n.identifier}]</sup>
+          <div>{kids()}</div>
+        </div>
+      );
+    case 'html':
+      return n.value;
+    default:
+      return TAGS[n.type] ? createElement(TAGS[n.type], null, kids()) : kids();
+  }
+}
+
+/** Draws nodes of the surrounding document, or of `doc`. */
+export function Nodes({ nodes, doc }: { nodes: Node[]; doc?: Doc }): ReactNode {
+  const s = useScope();
+  const from = doc ?? s.doc;
+  const hide = s.docs.views.hide;
+  const gone = useMemo(() => hiddenIn(nodes, from, hide), [nodes, from, hide]);
+  return nodes.map((n, i) =>
+    gone.has(n) || isQuiet(n) ? null : n.type === 'html' ? (
+      // Block-level HTML is shown as the text it is.
+      <p key={i}>{n.value}</p>
+    ) : (
+      <Fragment key={i}>{one(n, from, s)}</Fragment>
+    ),
+  );
+}
+
+// ---- Blocks ----
+
+/** Whether two blocks stand for the same thing in different versions. */
+const alike = (a: BlockNode) => (b: BlockNode) =>
+  a.name === b.name && equal(own(a.props, 'of') ?? a.label, own(b.props, 'of') ?? b.label);
+
+const shape = (d: Doc): string =>
+  blocksOf(d.children)
+    .map((b) => `${b.name}${b.broken ? '!' : ''}`)
+    .join();
+
+/** Saves props on the `nth` block like `was`. */
+export function updateAt(
+  source: string,
+  was: BlockNode,
+  nth: number,
+  props: Props,
+  editable: Editable,
+  read: (source: string) => Doc = parse,
+): string {
+  const allowed = readEditable(editable);
+  if (!allowed)
+    throw new Error("This widget's editable declaration can't be used");
+  const doc = read(source);
+  const find = (d: Doc): BlockNode | undefined =>
+    was.id !== undefined
+      ? blocksOf(d.children).find((b) => b.id === was.id)
+      : blocksOf(d.children).filter(alike(was))[nth];
+  const node = find(doc);
+  if (!node) throw new Error('This embed is no longer in the document');
+  const out = updateProps(source, node, props, allowed);
+  // Never keep a result that reads differently around the block.
+  const next = read(out);
+  if (shape(next) !== shape(doc) || !find(next))
+    throw new Error("These inputs can't be saved in this part of the document");
+  return out;
+}
+
+function useUpdate(s: Scope, node: BlockNode, doc: Doc): Update | undefined {
+  const before = useContext(PieceAt);
+  const latest = useRef({ node, doc, before, read: s.docs.read });
+  latest.current = { node, doc, before, read: s.docs.read };
+  const { writer } = s;
+  return useMemo<Update | undefined>(
+    () =>
+      writer &&
+      (async (props, editable) => {
+        const { node, doc, before, read } = latest.current;
+        const like = alike(node);
+        const nth =
+          blocksOf(doc.children).filter((b) => like(b) && b.start < node.start)
+            .length + (before?.(like) ?? 0);
+        await writer.write((t) => updateAt(t, node, nth, props, editable, read));
+      }),
+    [writer],
+  );
+}
+
+/** Marks content by where it sits in the source. */
+export interface Mark extends Overlay, Span {
+  /** A class for the content it covers. */
+  className?: string;
+  /** Drawn before it. */
+  before?: ReactNode;
+}
+
+const Overlaid = createContext<Overlays | null>(null);
+
+function Placed({ node, doc }: { node: BlockNode; doc: Doc }): ReactNode {
+  const s = useScope();
+  const extra = s.docs.views.blocks;
+  const props = useMemo(
+    () => propsOf(node, s.values, extra),
+    [node, s.values, extra],
+  );
+  const update = useUpdate(s, node, doc);
+  const over = useContext(Overlaid);
+  if (node.broken) {
+    const why = doc.problems.find(
+      (p) => p.start >= node.start && p.end <= node.end,
+    );
+    return <Problem>{why?.message ?? `${node.name} can't be read.`}</Problem>;
+  }
+  const body = node.children.length ? (
+    <Nodes
+      nodes={node.children}
+      doc={doc}
+    />
+  ) : null;
+  const view = isCore(node.name)
+    ? own(CORE, node.name)
+    : extra && own(extra, node.name)?.render;
+  if (!view)
+    return body && defOf(node.name, extra)?.body !== 'none' ? (
+      body
+    ) : (
+      <Problem>
+        <span>There's no block called {node.name}.</span>
+        <pre>{sourceOf(doc, node).trim()}</pre>
+      </Problem>
+    );
+  const drawn = createElement(view as (p: Inner) => ReactNode, {
+    block: node,
+    props,
+    children: body,
+    scope: s,
+    doc,
+    update,
+  });
+  const o = over && node.id !== undefined && own(over, node.id);
+  return o ? (
+    <Marked
+      o={o}
+      id={node.id}
+    >
+      <Overlaid.Provider value={null}>{drawn}</Overlaid.Provider>
+    </Marked>
+  ) : (
+    drawn
+  );
+}
+
+/** Draws one block that stands outside a document, as on a whiteboard. */
+export function BlockContent({
+  block,
+  update,
+}: {
+  block: Block;
+  update?: Update;
+}): ReactNode {
+  const s = useScope();
+  const extra = s.docs.views.blocks;
+  const doc = useMemo(
+    () => (block.body ? s.docs.read(block.body) : s.doc),
+    [block.body, s.docs, s.doc],
+  );
+  const node: BlockNode = {
+    ...block,
+    type: 'block',
+    form: block.body === undefined ? 'leaf' : 'container',
+    children: block.body ? doc.children : [],
+    start: 0,
+    end: 0,
+  };
+  const view = isCore(block.name)
+    ? own(CORE, block.name)
+    : extra && own(extra, block.name)?.render;
+  const body = node.children.length ? (
+    <Nodes
+      nodes={node.children}
+      doc={doc}
+    />
+  ) : null;
+  if (!view)
+    return body ?? <Problem>There's no block called {block.name}.</Problem>;
+  return (
+    <Guard fallback={<Problem>{block.name} couldn't be shown.</Problem>}>
+      {createElement(view as (p: Inner) => ReactNode, {
+        block: node,
+        props: propsOf(block, s.values, extra),
+        children: body,
+        scope: s,
+        doc,
+        update,
+      })}
+    </Guard>
+  );
+}
+
+interface Inner extends BlockProps {
+  block: BlockNode;
+  doc: Doc;
+}
+
+function shown(props: Props, scope: Scope): string {
+  const name = namedBy(own(props, 'name')) ?? '';
+  return (
+    readable(scope, name) ??
+    format(lookup(scope.values, name), own(props, 'format') ?? 'text')
+  );
+}
+
+const filled = (text: string, s: Scope): string =>
+  text.includes('{{')
+    ? fill(
+        text.replace(
+          /\{\{\s*\$?(\w+)\s*\}\}/gu,
+          (all, name: string) => readable(s, name) ?? all,
+        ),
+        s.values,
+      )
+    : text;
+
+function Var({ props, scope }: { props: Props; scope: Scope }): ReactNode {
+  const text = shown(props, scope);
+  return <span className="doc-var">{text}</span>;
+}
+
+export const toneOf = (v: Json | undefined): string =>
+  ['good', 'warn', 'bad'].includes(str(v)) ? str(v) : 'info';
+
+export function CalloutHead({ props }: { props: Props }): ReactNode {
+  const title = str(own(props, 'title'));
+  const badge = str(own(props, 'badge'));
+  return title || badge ? (
+    <header className="k-callout-head">
+      <b>{title}</b>
+      {badge && <span className="k-pill">{badge}</span>}
+    </header>
+  ) : null;
+}
+
+const CORE: Record<string, (v: Inner) => ReactNode> = {
+  Metrics: ({ props }) => (
+    <div className="k-metrics">
+      {figuresOf(props).map((x, i) => (
+        <div key={i}>
+          <span>{str(own(x, 'label'))}</span>
+          <b>{str(own(x, 'value'))}</b>
+          {own(x, 'note') != null && <small>{str(x['note'])}</small>}
+        </div>
+      ))}
+    </div>
+  ),
+  Bars: ({ props }) => {
+    const list = figuresOf(props);
+    const n = (x: Props): number => toNumber(own(x, 'value')) ?? 0;
+    const max = Math.max(...list.map(n), 1e-9);
+    return (
+      <div className="k-card k-bars">
+        {list.map((x, i) => (
+          <div key={i}>
+            <span>{str(own(x, 'label'))}</span>
+            <i>
+              <i style={{ width: `${Math.max(0, (n(x) / max) * 100)}%` }} />
+            </i>
+            <b>
+              {str(own(x, 'value'))}
+              {str(props['unit'])}
+            </b>
+          </div>
+        ))}
+      </div>
+    );
+  },
+  Callout: ({ block, props, children }) => (
+    <aside className={`k-card k-callout k-${toneOf(props['tone'])}`}>
+      <CalloutHead props={props} />
+      {children ?? (block.label && <p>{block.label}</p>)}
+    </aside>
+  ),
+  Embed: ({ block, props, children, update }) => {
+    const { of, ...inputs } = props;
+    return (
+      <Embed
+        update={update}
+        of={str(of) || block.label || ''}
+        inputs={inputs}
+        fallback={children}
+      />
+    );
+  },
+  Table: ({ props }) => {
+    const { columns, rows } = tableOf(props);
+    if (!rows.length) return <Muted>No rows.</Muted>;
+    return (
+      <div className="doc-table">
+        <table>
+          {columns.length > 0 && (
+            <thead>
+              <tr>
+                {columns.map((c, i) => (
+                  <th key={i}>{c}</th>
+                ))}
+              </tr>
+            </thead>
+          )}
+          <tbody>
+            {rows.map((r, i) => (
+              <tr key={i}>
+                {r.map((v, j) => (
+                  <td key={j}>{cell(v)}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  },
+  When: ({ block, props, scope, children }) => {
+    if (isShown(block, scope.values))
+      return <div className="doc-flow">{children}</div>;
+    if (!scope.editing) return null;
+    const name = str(own(block.props, 'bind') ?? own(block.props, 'value'));
+    return (
+      <p className="k-hidden">
+        Shown when {name.replace(/^\$/u, '')}
+        {props['is'] !== undefined ? ` is ${str(props['is'])}` : ''}
+      </p>
+    );
+  },
+  Each: ({ block, scope, doc }) =>
+    Object.hasOwn(scope.values, 'item') ? (
+      <Problem>Each can't hold another Each.</Problem>
+    ) : (
+      <div className="doc-flow">
+        {eachItems(block, scope.values).map((item, i) => (
+          <ScopeContext.Provider
+            key={i}
+            value={{ ...scope, values: { ...scope.values, item } }}
+          >
+            <Nodes
+              nodes={block.children ?? []}
+              doc={doc}
+            />
+          </ScopeContext.Provider>
+        ))}
+      </div>
+    ),
+  ...CONTROL_VIEWS,
+  var: ({ props, scope }) => <p className="doc-var">{shown(props, scope)}</p>,
+  notes: ({ scope, children }) =>
+    scope.editing ? (
+      <aside className="k-notes doc-flow">
+        <b>Speaker notes</b>
+        {children}
+      </aside>
+    ) : null,
+};
+
+/** Whether this host can draw a block. */
+export const knows = (
+  name: string,
+  extra?: Record<string, BlockView>,
+): boolean => Object.hasOwn(CORE, name) || Boolean(extra && own(extra, name));
+
+/** One piece of source inside the editor. */
+export function Piece({ source }: { source: string }): ReactNode {
+  const { views, read } = useDocs();
+  const doc = read(source);
+  const gone = hiddenIn(doc.children, doc, views.hide);
+  if (doc.children.length && gone.size === doc.children.length)
+    return <p className="k-hidden">{views.hiddenNote ?? 'Hidden content'}</p>;
+  return (
+    <div className="doc-flow">
+      <Guard fallback={<Problem>This block couldn't be shown.</Problem>}>
+        <Nodes
+          nodes={doc.children}
+          doc={doc}
+        />
+      </Guard>
+    </div>
+  );
+}
+
+// ---- Documents ----
+
+/** What a host adds around one section or whiteboard element. */
+export interface Overlay {
+  /** A `#rrggbb` color that marks it. */
+  color?: string;
+  /** Drawn at its start. */
+  mark?: ReactNode;
+  /** Drawn after it and everything nested in it. */
+  after?: ReactNode;
+}
+export type Overlays = Record<string, Overlay>;
+
+export const colorOf = (c: string | undefined): string | undefined =>
+  c === undefined ? undefined : /^#[0-9a-f]{6}$/iu.test(c) ? c : '#2068a7';
+
+export interface DocumentProps extends ScopeProps {
+  /** Leaves out a leading `#` heading with this text. */
+  title?: string;
+  /** The section to scroll to. */
+  section?: string;
+  /** Keyed by section id or block id. */
+  overlays?: Overlays;
+  /** Cover top-level content by its place in the source. */
+  marks?: Mark[];
+  /** Drawn before the content. */
+  before?: ReactNode;
+  className?: string;
+}
+
+/** A whole document, read-only. */
+export function Document(props: DocumentProps): ReactNode {
+  const { doc, path, within, editing, values, onValue, writer } =
+    props as DocumentProps & ScopeProps;
+  return (
+    <Scoped {...{ doc, path, within, editing, values, onValue, writer }}>
+      {(d) => (
+        <DocumentBody
+          {...props}
+          doc={d}
+        />
+      )}
+    </Scoped>
+  );
+}
+
+function DocumentBody({
+  title,
+  section,
+  overlays = {},
+  marks,
+  before,
+  className = '',
+  ...rest
+}: DocumentProps & { doc: Doc }): ReactNode {
+  const docs = useDocs();
+  const { doc } = rest;
+  const { hide, footer } = docs.views;
+  const groups = useMemo(() => {
+    const { at } = outlineOf(doc);
+    const out: { id: string; depth: number; nodes: Node[] }[] = [
+      { id: '', depth: 0, nodes: [] },
+    ];
+    for (const n of partOf(doc, { title }, hide)) {
+      if (isNote(n)) continue;
+      const s = at.get(n);
+      if (s && s.depth > 1) out.push({ id: s.id, depth: s.depth, nodes: [n] });
+      else out.at(-1)!.nodes.push(n);
+    }
+    return out;
+  }, [doc, title, hide]);
+  const ends = new Map<number, string[]>();
+  groups.forEach((g, from) => {
+    if (!g.id || !own(overlays, g.id)?.after) return;
+    let to = from;
+    while (groups[to + 1] && groups[to + 1]!.depth > g.depth) to++;
+    ends.set(to, [...(ends.get(to) ?? []), g.id]);
+  });
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!section) return;
+    const find = (id: string): Element | null | undefined =>
+      box.current?.querySelector(
+        `[data-section="${CSS.escape(id)}"], [data-block="${CSS.escape(id)}"]`,
+      );
+    const home = groups.find((g) =>
+      blocksOf(g.nodes).some((b) => b.id === section),
+    );
+    (find(section) ?? (home?.id ? find(home.id) : null))?.scrollIntoView({
+      block: 'start',
+    });
+  }, [section]);
+  return (
+    <div
+      className={`docs prose doc-view ${className}`.trim()}
+      ref={box}
+    >
+      <Overlaid.Provider value={overlays}>
+        {before}
+        {groups.map((g, i) => {
+          const inner = marks?.length ? (
+            <Passages
+              nodes={g.nodes}
+              marks={marks}
+              until={groups[i + 1]?.nodes[0]?.start ?? Infinity}
+              from={i ? g.nodes[0]!.start : 0}
+            />
+          ) : (
+            <Nodes nodes={g.nodes} />
+          );
+          if (!g.id) return <Fragment key={i}>{inner}</Fragment>;
+          const o = own(overlays, g.id);
+          const color = colorOf(o?.color);
+          return (
+            <Fragment key={i}>
+              <section
+                data-section={g.id}
+                className={`doc-flow${color ? ' doc-live' : ''}`}
+                style={color ? ({ '--c': color } as CSSProperties) : undefined}
+              >
+                {o?.mark && <div className="live-mark">{o.mark}</div>}
+                {inner}
+              </section>
+              {ends.get(i)?.map((id) => (
+                <div
+                  key={id}
+                  className="doc-slot"
+                >
+                  {overlays[id]!.after}
+                </div>
+              ))}
+            </Fragment>
+          );
+        })}
+        {footer?.(doc, rest.path ?? '')}
+      </Overlaid.Provider>
+    </div>
+  );
+}
+
+function Marked({
+  o,
+  id,
+  children,
+}: {
+  o: Overlay & Partial<Mark>;
+  id?: string;
+  children?: ReactNode;
+}): ReactNode {
+  const color = colorOf(o.color);
+  return (
+    <>
+      {o.before && <div className="doc-slot">{o.before}</div>}
+      {children && (
+        <div
+          data-block={id}
+          className={`doc-flow doc-mark${color ? ' doc-live' : ''}${o.className ? ` ${o.className}` : ''}`}
+          style={color ? ({ '--c': color } as CSSProperties) : undefined}
+        >
+          {o.mark && <div className="live-mark">{o.mark}</div>}
+          {children}
+        </div>
+      )}
+      {o.after && <div className="doc-slot">{o.after}</div>}
+    </>
+  );
+}
+
+/** Draws nodes with the marks that cover them. */
+function Passages({
+  nodes,
+  marks,
+  from,
+  until,
+}: {
+  nodes: Node[];
+  marks: Mark[];
+  from: number;
+  until: number;
+}): ReactNode {
+  const out: ReactNode[] = [];
+  const here = marks
+    .filter((m) => m.start >= from && m.start < until)
+    .sort((a, b) => a.start - b.start);
+  let plain: Node[] = [];
+  const flush = (): void => {
+    if (plain.length)
+      out.push(
+        <Nodes
+          key={out.length}
+          nodes={plain}
+        />,
+      );
+    plain = [];
+  };
+  const put = (m: Mark, covered: Node[]): void => {
+    flush();
+    out.push(
+      <Marked
+        key={out.length}
+        o={m}
+      >
+        {covered.length ? <Nodes nodes={covered} /> : undefined}
+      </Marked>,
+    );
+  };
+  let i = 0;
+  for (const m of here) {
+    while (i < nodes.length && nodes[i]!.end <= m.start)
+      plain.push(nodes[i++]!);
+    const covered: Node[] = [];
+    while (i < nodes.length && m.end > m.start && nodes[i]!.start < m.end)
+      covered.push(nodes[i++]!);
+    put(m, covered);
+  }
+  plain.push(...nodes.slice(i));
+  flush();
+  return out;
+}

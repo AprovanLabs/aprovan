@@ -1,6 +1,7 @@
 // Reads a document into a tree of Markdown and blocks. Nothing in a
 // document is ever run.
 import { firstLine, own, put, readProps, type Props } from './json.js';
+import { mask, maskedLists, regroup, regrouped } from './lenient.js';
 import {
   addressAt,
   endOf,
@@ -143,7 +144,21 @@ export interface Layout {
   /** What precedes each inner line, such as `> `. */
   prefix: string;
   attributes: Record<string, string>;
+  /** Read only because parsing was lenient. */
+  lenient?: true;
 }
+
+export interface ParseOptions {
+  /**
+   * Also reads two slips common in generated documents: unquoted lists
+   * such as `options=["a", "b"]`, and `::When{...}` closed by `::`.
+   * Offsets still point into the source as written.
+   */
+  lenient?: boolean;
+}
+
+/** How each document was read, so edits can read it the same way. */
+export const readings = new WeakMap<Doc, ParseOptions>();
 
 export const layouts = new WeakMap<BlockNode, Layout>();
 export const addresses = new WeakMap<MarkdownNode, Span>();
@@ -315,11 +330,16 @@ function block(r: Reader, n: Raw, form: Form): BlockNode {
     attributes,
   };
   layouts.set(b, layout);
+  for (const [k, v] of maskedLists(text, start, open, attributes)) {
+    put(props, k, v);
+    layout.lenient = true;
+  }
+  if (regrouped.has(n)) layout.lenient = true;
   noteId(r, b);
   if (form !== 'container') return b;
 
-  const close = closerOf(n, text);
-  layout.close = lineStart(text, close);
+  const close = regrouped.get(n) ?? closerOf(n, text);
+  layout.close = regrouped.has(n) ? close : lineStart(text, close);
   layout.prefix = prefixOf(text, start);
   layout.insert = nextLine(text, open);
   if (isFence(kids[0])) {
@@ -423,7 +443,8 @@ function convert(r: Reader, list: Raw[]): Node[] {
         out.push(block(r, n, 'leaf'));
         continue;
       case 'containerDirective':
-        if (closerOf(n, r.text) >= 0) out.push(block(r, n, 'container'));
+        if (regrouped.has(n) || closerOf(n, r.text) >= 0)
+          out.push(block(r, n, 'container'));
         else {
           // An unclosed container must not swallow what follows it.
           out.push(orphan(r, n));
@@ -490,8 +511,10 @@ function append(out: Node[], n: Node): void {
 }
 
 /** Reads a document. It never throws on bad content. */
-export function parse(source: string): Doc {
-  const top = read(source);
+export function parse(source: string, options: ParseOptions = {}): Doc {
+  const seen = options.lenient ? mask(source) : source;
+  let top = read(seen);
+  if (options.lenient && source.includes('::')) top = regroup(top, seen, read);
   const r: Reader = { text: source, problems: [], ids: new Set() };
 
   const doc: Doc = {
@@ -503,6 +526,7 @@ export function parse(source: string): Doc {
     children: [],
     problems: r.problems,
   };
+  if (options.lenient) readings.set(doc, options);
   if (top[0]?.type === 'yaml') {
     const head = { start: 0, end: endOf(top[0]) };
     doc.head = head;

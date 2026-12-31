@@ -1,0 +1,5 @@
+{
+  "extends": "../tsconfig.ui.json",
+  "compilerOptions": { "types": ["node"], "noEmit": true, "rootDir": ".." },
+  "include": ["./**/*.tsx"]
+}
