@@ -1,0 +1,126 @@
+[
+  {
+    "name": "title and summary from content",
+    "source": [
+      "# Launch plan",
+      "",
+      "We launch in **May**.",
+      "",
+      "## Pricing",
+      "## Pricing",
+      "### Discounts & offers"
+    ],
+    "expect": {
+      "title": "Launch plan",
+      "summary": "We launch in May.",
+      "tags": [],
+      "sections": [
+        {
+          "id": "launch-plan",
+          "title": "Launch plan",
+          "depth": 1
+        },
+        {
+          "id": "pricing",
+          "title": "Pricing",
+          "depth": 2
+        },
+        {
+          "id": "pricing-2",
+          "title": "Pricing",
+          "depth": 2
+        },
+        {
+          "id": "discounts-offers",
+          "title": "Discounts & offers",
+          "depth": 3
+        }
+      ]
+    }
+  },
+  {
+    "name": "frontmatter wins",
+    "source": [
+      "---",
+      "id: p1",
+      "title: Plan",
+      "summary: Short.",
+      "tags: [a, b]",
+      "---",
+      "# Other",
+      "Text."
+    ],
+    "expect": {
+      "id": "p1",
+      "title": "Plan",
+      "summary": "Short.",
+      "tags": ["a", "b"],
+      "sections": [
+        {
+          "id": "other",
+          "title": "Other",
+          "depth": 1
+        }
+      ]
+    }
+  },
+  {
+    "name": "deck",
+    "source": [
+      "---",
+      "title: Pitch",
+      "---",
+      "Welcome.",
+      "",
+      "## Problem",
+      "It hurts.",
+      "",
+      ":::notes",
+      "Pause here.",
+      ":::",
+      "",
+      "## Solution",
+      "::Embed{of=\"demo.tsx\"}"
+    ],
+    "deck": true,
+    "expect": [
+      {
+        "title": "Pitch",
+        "cover": true,
+        "nodes": ["paragraph"],
+        "notes": []
+      },
+      {
+        "title": "Problem",
+        "cover": false,
+        "nodes": ["heading", "paragraph"],
+        "notes": ["Pause here."]
+      },
+      {
+        "title": "Solution",
+        "cover": false,
+        "nodes": ["heading", "Embed"],
+        "notes": []
+      }
+    ]
+  },
+  {
+    "name": "deck without cover",
+    "source": ["## One", "## Two"],
+    "deck": true,
+    "expect": [
+      {
+        "title": "One",
+        "cover": false,
+        "nodes": ["heading"],
+        "notes": []
+      },
+      {
+        "title": "Two",
+        "cover": false,
+        "nodes": ["heading"],
+        "notes": []
+      }
+    ]
+  }
+]

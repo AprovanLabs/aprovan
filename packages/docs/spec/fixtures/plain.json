@@ -1,0 +1,276 @@
+[
+  {
+    "name": "untouched markdown is kept",
+    "source": ["Some _emphasis_ and   spacing.", "", "* star bullet"],
+    "expect": ["Some _emphasis_ and   spacing.", "", "* star bullet"]
+  },
+  {
+    "name": "frontmatter title becomes a heading",
+    "source": ["---", "title: Report", "tags: [x]", "---", "Body."],
+    "expect": ["# Report", "", "Body."]
+  },
+  {
+    "name": "embeds",
+    "source": [
+      "::Embed{of=\"demo.tsx\"}",
+      "",
+      "::Embed[The demo]{of=\"my demo.tsx\"}",
+      "",
+      "::Embed{of=\"shot.png\"}",
+      "",
+      ":::Embed{of=\"demo.tsx\"}",
+      "[Open the demo](demo.tsx)",
+      ":::"
+    ],
+    "expect": [
+      "[demo.tsx](demo.tsx)",
+      "",
+      "[The demo](my%20demo.tsx)",
+      "",
+      "![shot.png](shot.png)",
+      "",
+      "[Open the demo](demo.tsx)"
+    ]
+  },
+  {
+    "name": "callouts",
+    "source": [
+      ":::Callout{title=\"Note\" badge=\"new\" tone=\"good\"}",
+      "First.",
+      "",
+      "Second.",
+      ":::",
+      "",
+      "::Callout[Short]"
+    ],
+    "expect": [
+      "> **Note** (new)",
+      ">",
+      "> First.",
+      ">",
+      "> Second.",
+      "",
+      "> Short"
+    ]
+  },
+  {
+    "name": "figures",
+    "source": [
+      ":::Metrics",
+      "```yaml props",
+      "items: [{ label: Users, value: 1200, note: weekly }]",
+      "```",
+      ":::",
+      "",
+      ":::Bars{unit=\"%\"}",
+      "```yaml props",
+      "items: [{ label: A, value: 40 }, { label: B, value: 60 }]",
+      "```",
+      ":::"
+    ],
+    "expect": ["- Users: **1200** (weekly)", "", "- A: **40%**", "- B: **60%**"]
+  },
+  {
+    "name": "tables",
+    "source": [
+      ":::Table",
+      "```yaml props",
+      "data: [{ name: Ada, age: 36 }, { name: \"A|B\", age: 1 }]",
+      "```",
+      ":::",
+      "",
+      ":::Table",
+      "```json props",
+      "{ \"columns\": [\"x\", \"y\"], \"rows\": [[1, 2]] }",
+      "```",
+      ":::"
+    ],
+    "expect": [
+      "| name | age |",
+      "| --- | --- |",
+      "| Ada | 36 |",
+      "| A\\|B | 1 |",
+      "",
+      "| x | y |",
+      "| --- | --- |",
+      "| 1 | 2 |"
+    ]
+  },
+  {
+    "name": "variables and conditions",
+    "source": [
+      "---",
+      "state:",
+      "  lang: { type: enum, values: [es, en], default: es }",
+      "  share: { type: number, default: 0.256 }",
+      "---",
+      "::Choice{bind=\"lang\"}",
+      "",
+      "Language {{lang}}, share :var{name=\"share\" format=\"percent\"}, {{unknown}} and `{{lang}}`.",
+      "",
+      ":::When{value=\"$lang\" is=\"es\"}",
+      "Hola.",
+      ":::",
+      "",
+      ":::When{bind=\"lang\" is=\"en\"}",
+      "Hello.",
+      ":::",
+      "",
+      "After."
+    ],
+    "expect": [
+      "Language es, share 25.6%, {{unknown}} and `{{lang}}`.",
+      "",
+      "Hola.",
+      "",
+      "After."
+    ]
+  },
+  {
+    "name": "given values replace defaults",
+    "source": [
+      "---",
+      "state:",
+      "  on: { type: boolean, default: false }",
+      "---",
+      ":::When{value=\"$on\"}",
+      "Shown.",
+      ":::"
+    ],
+    "values": {
+      "on": true
+    },
+    "expect": ["Shown."]
+  },
+  {
+    "name": "each",
+    "source": [
+      ":::Each",
+      "```yaml props",
+      "items: [{ name: Ada }, { name: Grace }]",
+      "```",
+      "- {{item.name}}",
+      ":::"
+    ],
+    "expect": ["- Ada", "- Grace"]
+  },
+  {
+    "name": "notes are dropped and unknown blocks fall back",
+    "source": [
+      ":::notes",
+      "Secret.",
+      ":::",
+      "",
+      ":::Chart",
+      "Sales rose.",
+      ":::",
+      "",
+      "::Chart[Sales chart]",
+      "",
+      "::Chart"
+    ],
+    "expect": ["Sales rose.", "", "Sales chart"]
+  },
+  {
+    "name": "blocks inside quotes",
+    "source": ["> :::Callout{title=\"Q\"}", "> quoted", "> :::"],
+    "expect": ["> > **Q**", "> >", "> > quoted"]
+  },
+  {
+    "name": "saved answers",
+    "source": [
+      "---",
+      "doc: 1",
+      "state:",
+      "  lookup:",
+      "    type: enum",
+      "    saved: true",
+      "    label: Where should lookup run?",
+      "    values: [server, hybrid]",
+      "    labels: { server: Server only, hybrid: Hybrid shard }",
+      "    default: hybrid",
+      "    value: server",
+      "  spikes:",
+      "    type: list",
+      "    saved: true",
+      "    label: Which spikes?",
+      "    values: [recall, mastery, sense]",
+      "    value: [recall, sense]",
+      "  budget: { type: string, saved: true, label: Budget }",
+      "  ok: { type: boolean, saved: true, label: Ship it, value: false }",
+      "---",
+      "",
+      "## Lookup",
+      "",
+      "One API answers every tap.",
+      "",
+      "::Option{bind=\"lookup\" value=\"server\"}",
+      "",
+      "A local index works offline.",
+      "",
+      "::Option{bind=\"lookup\" value=\"hybrid\"}",
+      "",
+      "## Plan",
+      "",
+      "::Choice{bind=\"spikes\"}",
+      "",
+      "::Input{bind=\"budget\" multiline}",
+      "",
+      "::Toggle{#ship bind=\"ok\"}",
+      "",
+      ":::When{bind=\"spikes\" is=\"sense\"}",
+      "Sense spike chosen.",
+      ":::"
+    ],
+    "expect": [
+      "## Lookup",
+      "",
+      "One API answers every tap.",
+      "",
+      "- [x] Server only",
+      "",
+      "A local index works offline.",
+      "",
+      "- [ ] Hybrid shard",
+      "",
+      "## Plan",
+      "",
+      "**Which spikes?** recall, sense",
+      "",
+      "**Budget:** Unanswered",
+      "",
+      "**Ship it:** No",
+      "",
+      "Sense spike chosen."
+    ]
+  },
+  {
+    "name": "multiline answer and unsaved controls",
+    "source": [
+      "---",
+      "state:",
+      "  why: { type: string, saved: true, label: Why, value: \"First line\\n\\nSecond *line*\" }",
+      "  tmp: { type: list, values: [x, y], default: [x] }",
+      "---",
+      "",
+      "::Input{bind=\"why\" multiline}",
+      "",
+      "::Choice{bind=\"tmp\"}",
+      "",
+      "::Option{bind=\"tmp\" value=\"x\"}",
+      "",
+      ":::When{bind=\"tmp\" is=\"x\"}",
+      "Shown.",
+      ":::"
+    ],
+    "expect": [
+      "**Why:**",
+      "",
+      "> First line",
+      ">",
+      "> Second \\*line\\*",
+      "",
+      "Shown."
+    ]
+  }
+]

@@ -66,6 +66,7 @@ box/zolvery/deploy.sh serve --yes
 
 Use Zolvery `main` at `1527519` or later. `setup` is safe to repeat. Run it
 again after changing `Caddyfile`, `edge.yml`, or `host.sh`. `deploy` builds the checkout's commit here and uploads the image.
+It runs the `host.sh` from this checkout and installs it once the deploy succeeds.
 The first deploy needs `--env`, a copy of Zolvery's `deploy/zolvery.env.example`
 with `ORIGIN=https://zolvery.com`. Later deploys keep those settings unless
 `--env` replaces them.
@@ -78,6 +79,47 @@ That discards everything since.
 
 `serve` waits for DNS so that failed certificate requests don't use up Let's
 Encrypt's limits. No script here changes DNS.
+
+## AI game building
+
+Zolvery's AI game building is off until a deploy gives it an OpenRouter key.
+Storing the key changes nothing by itself.
+
+1. Create a key used only by Zolvery at https://openrouter.ai/settings/keys
+   and give it a credit limit.
+2. Store it in SSM Parameter Store in the box's region as a SecureString in
+   the Standard tier, named `/aprovan/prd/zolvery/open-router-api-key`, with the default <!-- pragma: allowlist secret -->
+   KMS key. This keeps the value out of shell history and the process list.
+   Replace `REGION` with that region, then paste the key at the prompt:
+
+   ```bash
+   (printf 'OpenRouter key: '; read -rs K; echo; printf %s "$K" |
+     aws ssm put-parameter --region REGION --type SecureString --tier Standard \
+       --value file:///dev/stdin --name /aprovan/prd/zolvery/open-router-api-key) # pragma: allowlist secret
+   ```
+
+3. Deploy the commit that is running, or a newer one:
+
+   ```bash
+   box/zolvery/deploy.sh deploy ~/zolvery --ai on --yes
+   ```
+
+`deploy` checks that OpenRouter accepts the key and that it has a credit
+limit, then sets `OPENROUTER_API_KEY` in `zolvery.env` on the box. It never
+prints the key. Other settings stay as they are, so Zolvery's default daily
+budget applies unless `ZOLVERY_AI_BUDGET` is set. A `ZOLVERY_GENERATE_BUDGET`
+without `ZOLVERY_GENERATE_KEY` would spend from the same key.
+
+Later deploys keep the key, including those with `--env`, which must leave
+`OPENROUTER_API_KEY` out. To replace the key, update the parameter and deploy
+with `--ai on` again. `--ai off` removes it from the box. `status` shows
+whether it is on.
+
+The credentials that run `deploy` need `ssm:DescribeParameters` and
+`ssm:GetParameter` for that parameter. On the box the key is readable by root
+in `zolvery.env` and in the container's environment, and it is in the box's
+daily snapshots. Zolvery's own backups leave it out. If a key leaks, revoke it
+at OpenRouter.
 
 ## Backups
 
@@ -200,3 +242,6 @@ no longer sign in.
 Hosting adds nothing to the box's fixed price. S3 Standard costs $0.023 per GB
 a month, so twenty-five 100 MB backups cost about $0.06. Requests, uploads
 from the box, and the expiry function are negligible.
+
+The Standard SSM parameter for the AI key is free. AI game building spends
+up to Zolvery's daily budget at OpenRouter, $2 by default.

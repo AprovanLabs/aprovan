@@ -33,13 +33,16 @@ their interfaces.
 | [`packages/cdk`](packages/cdk) | `@aprovan/cdk` | CDK naming, constants, and environment helpers |
 | [`packages/session`](packages/session) | `@aprovan/session` | Server-side sign-in with cookie sessions and explicit admission |
 | [`packages/hosted-registry`](packages/hosted-registry) | `@aprovan/hosted-registry` | Aprovan's hosted Registry service |
+| [`packages/docs`](packages/docs) | `@aprovan/docs` | Parses, edits, merges, and shows Aprovan Docs documents and whiteboards |
+| [`packages/docs-books`](packages/docs-books) | `@aprovan/docs-books` | Optional Aprovan Docs extension for books |
 
 ## Infrastructure
 
 [`infra/aws`](infra/aws/README.md) holds the CDK app for shared sign-in, web hosting, and
 deploy access, along with the [shared box](infra/aws/box/README.md) and the
 [hosted Registry deployment](infra/aws/box/registry/README.md).
-[`docs/infrastructure.md`](docs/infrastructure.md) describes naming conventions.
+[`docs/infrastructure.md`](docs/infrastructure.md) describes naming conventions,
+and [`docs/feature-flags.md`](docs/feature-flags.md) is the feature flag standard.
 
 ## Development
 

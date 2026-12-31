@@ -35,3 +35,32 @@ const { cookie, next } = await session.end(req);
   `returns` origins. Anything else lands on `home`.
 - A failed step carries a `failure` code. The app renders its own page.
 - The app still checks the `Origin` of state-changing requests.
+
+## Devices
+
+Apps on a person's devices sign in through the browser and get a token of
+their own. This works on top of any sign-in the app already has.
+
+```ts
+import { createDevices, memoryDevices } from '@aprovan/session';
+
+const devices = createDevices({ store: memoryDevices(), admit: group('team') });
+
+const request = devices.request(url.searchParams); // show request.name
+const to = await devices.approve(request, who); // redirect the browser here
+const { token } = await devices.exchange({ code, verifier, redirect });
+const device = await devices.get(headers.authorization); // or null
+await devices.revoke(device.id);
+```
+
+- The app opens a page of yours with `name`, `challenge` (base64url SHA-256 of
+  a random verifier), `state`, and `redirect`.
+- Always ask the signed-in person before calling `approve`. `deny` returns the
+  address for a refusal.
+- `redirect` is a loopback address such as `http://127.0.0.1:53124/done`, or
+  one of the reverse-domain app addresses in `redirects`.
+- A code works once, within two minutes. Pending codes are kept in memory.
+- A session lasts while used and ends after `idle`, 30 days by default.
+  `scope` ends every device session when it changes.
+- The store keeps only token hashes. The app decides which calls a device
+  token may make.

@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "types": ["node"],
+    "noImplicitReturns": false
+  },
+  "include": ["src/view/**/*", "src/widgets/**/*", "src/editor/**/*", "src/canvas/**/*", "src/vite/**/*"]
+}

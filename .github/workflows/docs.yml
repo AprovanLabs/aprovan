@@ -1,0 +1,43 @@
+name: Docs
+
+# Verifies @aprovan/docs. Releases are cut by hand with
+# `pnpm --filter @aprovan/docs release --yes`.
+
+on:
+  pull_request:
+    paths:
+      - "packages/docs/**"
+      - "packages/docs-books/**"
+      - ".github/workflows/docs.yml"
+  push:
+    branches: [main]
+    paths:
+      - "packages/docs/**"
+      - "packages/docs-books/**"
+      - ".github/workflows/docs.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20.19, 22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: pnpm install --frozen-lockfile --filter @aprovan/docs... --filter @aprovan/docs-books...
+      - run: pnpm --filter @aprovan/docs check
+      - run: pnpm --filter @aprovan/docs-books check

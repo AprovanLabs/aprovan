@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Hosts Zolvery on the shared box. See README.md. Changes need --yes.
 #   deploy.sh setup [--yes]                        Tenant, backup bucket and key, proxy, timer
-#   deploy.sh deploy CHECKOUT [--env FILE] [--restore NAME] [--yes]
+#   deploy.sh deploy CHECKOUT [--env FILE] [--ai on|off] [--restore NAME] [--yes]
 #                                                  Build and roll out a Zolvery checkout
 #   deploy.sh serve [--yes]                        Start the proxy once DNS points here
 #   deploy.sh backup [--yes]                       Back up off the host now
@@ -15,14 +15,16 @@ REGION=us-east-2 # pragma: allowlist secret
 STACK=prd-use2-zolvery-backups
 DOMAIN=zolvery.com
 IP_NAME=prd-use2-box-ip
+AI_PARAM=/aprovan/prd/zolvery/open-router-api-key # pragma: allowlist secret
 die() { echo "zolvery: $*" >&2; exit 1; }
 usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
 
-yes=0 envfile="" from="" args=()
+yes=0 envfile="" from="" ai="" args=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --yes) yes=1 ;;
     --env) envfile="${2:?--env needs a file}"; shift ;;
+    --ai) ai="${2:-}"; [[ "$ai" =~ ^(on|off)$ ]] || die "--ai needs on or off"; shift ;;
     --restore) from="${2:?--restore needs a backup name}"; shift ;;
     *) args+=("$1") ;;
   esac
@@ -31,6 +33,7 @@ done
 set -- "${args[@]}"
 cmd="${1:-}"
 [ $# -eq 0 ] || shift
+[ -z "$ai" ] || [ "$cmd" = deploy ] || die "--ai goes with deploy"
 
 umask 077
 TMP="$(mktemp -d)"
@@ -41,7 +44,8 @@ host() { "$BOX/ssh.sh" "sudo bash /srv/zolvery/host.sh $*" </dev/null; }
 # Sends the files in $TMP/in to the box and runs a command on their folder.
 send() {
   local run=/srv/zolvery/host.sh
-  [ "$1" != install ] || run="\$t/host.sh"
+  # A deploy runs the host.sh it brings, so the box never ignores what it carries.
+  [ ! -f "$TMP/in/host.sh" ] || run="\$t/host.sh"
   tar -C "$TMP/in" -c . | "$BOX/ssh.sh" "sudo bash -c 'set -e; umask 077; install -d -m 700 /srv/zolvery/incoming; t=\$(mktemp -d -p /srv/zolvery/incoming); trap \"rm -rf \$t\" EXIT; tar -x -C \$t; bash $run $1 \$t ${*:2}'"
 }
 box_ip() {
@@ -75,6 +79,36 @@ pointed() {
 # True once the frame host has a valid certificate. Its root answers 404.
 framed() { curl -sS -o /dev/null --max-time 10 --resolve "frames.$DOMAIN:443:$1" "https://frames.$DOMAIN/" 2>/dev/null; }
 
+# Checks that the AI key is stored as intended, without reading it.
+ai_stored() {
+  local kind
+  kind="$(aws ssm describe-parameters --region "$REGION" --output json \
+    --parameter-filters "Key=Name,Option=Equals,Values=$AI_PARAM" |
+    jq -r '.Parameters[0] // empty | "\(.Type) \(.Tier)"')" || die "could not look up $AI_PARAM"
+  [ -n "$kind" ] || die "$AI_PARAM is not in SSM in $REGION"
+  [ "$kind" = "SecureString Standard" ] || die "$AI_PARAM must be a SecureString in the Standard tier. It is $kind"
+}
+# Reads the AI key into $TMP/in/ai once OpenRouter confirms it has a credit limit.
+ai_key() {
+  local key code limit
+  key="$(aws ssm get-parameter --region "$REGION" --name "$AI_PARAM" --with-decryption --output json |
+    jq -er '.Parameter | select(.Type == "SecureString") | .Value | gsub("^\\s+|\\s+$"; "")')" ||
+    die "could not read $AI_PARAM"
+  # Plain characters only, so the value can't add settings or be expanded by Compose.
+  [[ "$key" =~ ^[A-Za-z0-9_-]{20,200}$ ]] || die "$AI_PARAM does not look like an OpenRouter key"
+  code="$(printf 'header = "Authorization: Bearer %s"\n' "$key" |
+    curl -q -sS -K - --max-time 20 -o "$TMP/ai.json" -w '%{http_code}' https://openrouter.ai/api/v1/key)" ||
+    die "could not reach OpenRouter"
+  [ "$code" = 200 ] || die "OpenRouter refused the key in $AI_PARAM ($code)"
+  limit="$(jq -er '.data | select((.is_management_key or .is_provisioning_key) | not)
+    | select((.limit | type) == "number" and .limit > 0)
+    | "$\(.limit) (resets: \(.limit_reset // "never"))"' \
+    "$TMP/ai.json")" || die "the key in $AI_PARAM needs a credit limit at OpenRouter and can't be a management key"
+  rm -f "$TMP/ai.json"
+  echo "OpenRouter accepts the key. Its credit limit is $limit."
+  printf '%s\n' "$key" >"$TMP/in/ai"
+}
+
 case "$cmd" in
   setup)
     ip="$(box_ip)" || die "the static IP $IP_NAME is not attached"
@@ -104,12 +138,12 @@ case "$cmd" in
     ;;
 
   deploy)
-    src="${1:?usage: deploy CHECKOUT [--env FILE] [--yes]}"
+    src="${1:?usage: deploy CHECKOUT [--env FILE] [--ai on|off] [--yes]}"
     [ -f "$src/deploy/Dockerfile" ] || die "$src is not a Zolvery checkout"
     [ -z "$(git -C "$src" status --porcelain)" ] || die "$src has uncommitted changes"
     tag="zolvery:$(git -C "$src" rev-parse --short=12 HEAD)"
     mkdir "$TMP/in"
-    cp "$src/deploy/compose.yml" "$TMP/in/"
+    cp "$src/deploy/compose.yml" "$HERE/host.sh" "$TMP/in/"
     if [ -n "$envfile" ]; then
       grep -qx "ORIGIN=https://$DOMAIN" "$envfile" || die "$envfile must set ORIGIN=https://$DOMAIN"
       ! grep '^FRAME_ORIGIN=.' "$envfile" | grep -qvx "FRAME_ORIGIN=https://frames.$DOMAIN" ||
@@ -118,9 +152,17 @@ case "$cmd" in
         ip="$(box_ip)" || die "the static IP $IP_NAME is not attached"
         framed "$ip" || die "frames.$DOMAIN has no certificate yet, so games would not load. Run serve first"
       fi
+      ! grep -Eq '^[[:space:]]*(export[[:space:]]+)?OPENROUTER_API_KEY[[:space:]]*[=:][[:space:]]*[^[:space:]]' "$envfile" ||
+        die "leave OPENROUTER_API_KEY out of $envfile. Use --ai on or --ai off"
       cp "$envfile" "$TMP/in/zolvery.env"
     fi
-    approve "Build $tag here and roll it out on the box${from:+, replacing its data with $from}."
+    note=""
+    case "$ai" in
+      on) ai_stored; note=", turning on AI game building with the key in $AI_PARAM" ;;
+      off) : >"$TMP/in/ai"; note=", turning off AI game building" ;;
+    esac
+    approve "Build $tag here and roll it out on the box$note${from:+, replacing its data with $from}."
+    [ "$ai" != on ] || ai_key
     [ -z "$from" ] || fetch "$from"
     docker image inspect "$tag" >/dev/null 2>&1 ||
       docker build --platform linux/amd64 -f "$src/deploy/Dockerfile" -t "$tag" "$src"

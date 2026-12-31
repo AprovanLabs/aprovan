@@ -459,3 +459,15 @@ export function createSession(o: SessionOptions): Session {
     },
   };
 }
+
+export {
+  createDevices,
+  DeviceError,
+  memoryDevices,
+  type Device,
+  type DeviceFailure,
+  type DeviceRequest,
+  type Devices,
+  type DevicesOptions,
+  type DeviceStore,
+} from './devices.js';
