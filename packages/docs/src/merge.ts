@@ -1,13 +1,20 @@
 // Three-way merge. Pure and deterministic, so a server and an offline
 // client reach the same result.
+import {
+  align as matches,
+  gaps as hunks,
+  lines,
+  type Gap as Hunk,
+} from './align.js';
 import { mergeBoards, settleBoard } from './board/model.js';
 import { wholeFile as whole, type Conflict, type Merged } from './conflict.js';
 import { headOf } from './edit.js';
-import { isMarkdown, kindOf } from './files.js';
+import { extensionOf, isMarkdown, kindOf } from './files.js';
 import { equal, isProps, own, put, readProps, type Props } from './json.js';
 import { eolOf, nextLine } from './markdown.js';
 import { indented, nestedOf, splitNested, type Nested } from './nested.js';
 import { parse, type Doc } from './parse.js';
+import { mergeData, settleData } from './review/data.js';
 import { splitEntries, type Entries, type Entry } from './yaml.js';
 
 export interface MergeOptions {
@@ -16,105 +23,6 @@ export interface MergeOptions {
    * merged as a document.
    */
   path?: string;
-}
-
-// ---- Diff ----
-
-const MAX_EDITS = 2000;
-
-/** For each item of `a`, the index of its match in `b`, or -1. */
-function matches(a: string[], b: string[]): Int32Array {
-  const out = new Int32Array(a.length).fill(-1);
-  let lo = 0;
-  while (lo < a.length && lo < b.length && a[lo] === b[lo]) {
-    out[lo] = lo;
-    lo++;
-  }
-  let n = a.length - lo;
-  let m = b.length - lo;
-  while (n > 0 && m > 0 && a[lo + n - 1] === b[lo + m - 1]) {
-    n--;
-    m--;
-    out[lo + n] = lo + m;
-  }
-  if (!n || !m) return out;
-
-  const max = Math.min(n + m, MAX_EDITS);
-  const off = max + 1;
-  const v = new Int32Array(2 * max + 3);
-  const trace: Int32Array[] = [];
-  let found = -1;
-  for (let d = 0; d <= max && found < 0; d++) {
-    trace.push(v.slice(off - d - 1, off + d + 2));
-    for (let k = -d; k <= d; k += 2) {
-      let x =
-        k === -d || (k !== d && v[off + k - 1]! < v[off + k + 1]!)
-          ? v[off + k + 1]!
-          : v[off + k - 1]! + 1;
-      let y = x - k;
-      while (x < n && y < m && a[lo + x] === b[lo + y]) {
-        x++;
-        y++;
-      }
-      v[off + x - y] = x;
-      if (x >= n && y >= m) {
-        found = d;
-        break;
-      }
-    }
-  }
-  // Past the limit the middle counts as replaced whole.
-  if (found < 0) return out;
-  let x = n;
-  let y = m;
-  for (let d = found; d > 0; d--) {
-    const t = trace[d]!;
-    const at = (k: number): number => t[k + d + 1]!;
-    const k = x - y;
-    const down = k === -d || (k !== d && at(k - 1) < at(k + 1));
-    const pk = down ? k + 1 : k - 1;
-    const px = at(pk);
-    const py = px - pk;
-    while (x > px && y > py) {
-      x--;
-      y--;
-      out[lo + x] = lo + y;
-    }
-    x = px;
-    y = py;
-  }
-  while (x > 0 && y > 0) {
-    x--;
-    y--;
-    out[lo + x] = lo + y;
-  }
-  return out;
-}
-
-interface Hunk {
-  from: number;
-  to: number;
-  start: number;
-  end: number;
-}
-
-function hunks(map: Int32Array, length: number): Hunk[] {
-  const out: Hunk[] = [];
-  let i = 0;
-  let j = 0;
-  while (i < map.length || j < length) {
-    if (i < map.length && map[i] === j) {
-      i++;
-      j++;
-      continue;
-    }
-    const from = i;
-    const start = j;
-    while (i < map.length && map[i]! < 0) i++;
-    j = i < map.length ? map[i]! : length;
-    out.push({ from, to: i, start, end: j });
-  }
-  return out;
 }
 
 type Region =
@@ -210,9 +118,6 @@ class Output {
 
 const same = (a: string[], b: string[]): boolean =>
   a.length === b.length && a.every((x, i) => x === b[i]);
-
-const lines = (s: string): string[] =>
-  s.match(/[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+$/gu) ?? [];
 
 function mergeLines(
   out: Output,
@@ -524,7 +429,7 @@ function mergeDoc(base: string, mine: string, theirs: string): Merged {
 /**
  * Merges two edited versions of `base`. Documents merge per frontmatter key,
  * per variable in `state`, and per top-level block, then per line inside a block both sides changed.
- * Whiteboards merge per element.
+ * Whiteboards merge per element, and JSON and YAML mappings per key.
  */
 export function merge(
   base: string,
@@ -538,6 +443,11 @@ export function merge(
   if (isMarkdown(kind)) return mergeDoc(base, mine, theirs);
   if (kind === 'whiteboard') return mergeBoards(base, mine, theirs);
   if (kind === 'image' || kind === 'video') return whole(base, mine, theirs);
+  if (kind === 'data') {
+    const lang = extensionOf(options.path!) === '.json' ? 'json' : 'yaml';
+    const merged = mergeData(base, mine, theirs, lang);
+    if (merged) return merged;
+  }
   const out = new Output();
   mergeLines(out, base, mine, theirs, 'lines');
   return done(out);
@@ -557,6 +467,14 @@ export function settle(
       if (text !== c.mine) chosen.set(c.key!, text);
     });
     return settleBoard(merged.text, chosen);
+  }
+  if (merged.conflicts[0]?.kind === 'key') {
+    const chosen = new Map<string, string>();
+    merged.conflicts.forEach((c, i) => {
+      const text = pick(c, i);
+      if (text !== c.mine) chosen.set(c.key!, text);
+    });
+    return settleData(merged.text, chosen);
   }
   let out = '';
   let at = 0;
