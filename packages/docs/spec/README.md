@@ -369,6 +369,8 @@ Each change has a `kind` (`add`, `del`, `edit`, `move`), a `scope`, a short `lab
 | Image, video | Whole file. |
 | Other text | Run of lines. |
 
+A changed answer to a question both versions ask comes first, with scope `answer` and kind `edit`. Its `at` is the variable or choice group, its text is the answer as people read it, and in a document `span` and `was` mark the control that asks it. Other changes to the same declaration are a separate change.
+
 Changes only to spacing or formatting of structure are not listed. Implementations may compare very large files more coarsely.
 
 `undoHunks(before, after, ids)` returns `after` with the chosen changes taken back. Taking back every change returns exactly `before`.
@@ -376,6 +378,18 @@ Changes only to spacing or formatting of structure are not listed. Implementatio
 `revert(current, steps)` takes a list of steps, oldest first, out of `current` by merging each step's inverse, newest first. Later edits elsewhere survive. In a conflict `mine` is the current content and `theirs` the earlier. A step already undone is skipped, and a file deleted since stays deleted. Undoing a creation removes the file, and undoing a deletion restores it; either is a whole-file conflict when the file changed since. On whiteboards, a later move of an element the revert would move is a conflict.
 
 `fold(steps)` gives the net effect of steps. Where others edited between them, each step's own changes are applied in turn to the first `before`.
+
+### Anchors and comments
+
+An anchor remembers a place in a file: `{ at?, quote?, prefix?, suffix? }`. `at` is a section, block, element, or key. A passage anchor also holds the quoted source and up to 32 characters on each side. An anchor to a whole place holds `at` and the place's title as `quote`, without surroundings.
+
+To find an anchor again, look for the quote, preferring the occurrence inside `at` whose surroundings match best, then ignoring spacing and markup, then a similar passage between the same surroundings. A whole place is found by `at`. When the place is gone the result is `null`.
+
+A comment thread is `{ id, file?, anchor?, comments: [{ id, by, text, at }], resolved? }`, where `by` is `{ kind: 'person' | 'agent' | 'remote' | 'system', id, name? }` and `at` is a time in milliseconds. Hosts store threads outside the file.
+
+### Briefs
+
+A brief gathers feedback on files for an agent: `{ intent?, note?, files: [{ path, title?, before, after }], threads?, limit? }`. `summarize` counts answers given or changed, questions still open, other edits, and comments in unresolved threads. A question asked only inside hidden `When` blocks is not open. `briefText` writes the same as Markdown of at most `limit` characters (12000 by default), keeping the note, answers, and comments ahead of edits. `intent` may be `revise`, `implement`, or free text.
 
 ## 13. Conformance and change
 
@@ -408,3 +422,4 @@ Each file in `fixtures/` is a list of cases with a `name`, inputs, and `expect`.
 | `merge.json` | Merged text and conflicts. |
 | `boards.json` | Whiteboard references, short form, authoring, and merging. |
 | `review.json` | Changes between versions, undoing some by index, merging data, reverting, and folding. An object stands for its JSON. Labels and summaries are this implementation's wording. |
+| `feedback.json` | Changed answers, anchors made in `source` and found `in` another version, and briefs. Wording is this implementation's. |

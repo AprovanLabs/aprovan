@@ -1,4 +1,6 @@
 // Whiteboards, compared per element.
+import { boardAnswers, choiceIn } from '../board/choice.js';
+import { answered } from './answers.js';
 import {
   blockIn,
   bump,
@@ -108,6 +110,8 @@ export function readSide(text: string): Side | undefined {
 /** What to call an element. */
 export function thingName(t: Thing): string | undefined {
   if (t.words.trim()) return quoted(t.words);
+  const option = choiceIn(t.el)?.label;
+  if (option) return quoted(option);
   const shown = embedIn(t.el);
   const of = shown?.of ?? str(t.el.of);
   if (of) {
@@ -205,6 +209,23 @@ const any = (d: Delta): boolean =>
 const onlyPlaced = (d: Delta): boolean =>
   d.placed && !d.reworded && !d.restyled && !d.edited && !d.reframed;
 
+function withChosen(e: El, on: boolean): El {
+  const { chosen: _, ...rest } = e.customData.choice as El;
+  return {
+    ...e,
+    customData: {
+      ...e.customData,
+      choice: on ? { ...rest, chosen: true } : rest,
+    },
+  };
+}
+
+/** The group an element stays an option of across both versions. */
+function stays(a: El | undefined, b: El | undefined): string | undefined {
+  const g = choiceIn(a)?.group;
+  return g !== undefined && g === choiceIn(b)?.group ? g : undefined;
+}
+
 export function boardPlan(before: string, after: string): Plan | undefined {
   const [A, B] = [readSide(before), readSide(after)];
   if (!A || !B) return undefined;
@@ -214,10 +235,39 @@ export function boardPlan(before: string, after: string): Plan | undefined {
   const deltas = new Map<string, Delta>();
   const ids = order([...B.things.keys()], [...A.things.keys()]);
 
+  const asked = new Map<string, Draft>();
+  const flipped = new Set<string>();
+  for (const [id, b] of B.all) {
+    const a = A.all.get(id);
+    const g = stays(a, b);
+    if (g && Boolean(choiceIn(a)!.chosen) !== Boolean(choiceIn(b)!.chosen))
+      flipped.add(g);
+  }
+  if (flipped.size)
+    for (const { now, draft: d } of answered(
+      boardAnswers(A.board),
+      boardAnswers(B.board).filter((q) => flipped.has(q.name)),
+      (q) => {
+        const t = q.at === undefined ? undefined : B.things.get(q.at);
+        const section = t && frameName(B, frameOf(t));
+        return section ? { section } : {};
+      },
+    )) {
+      drafts.push(d);
+      asked.set(now.name, d);
+    }
+
   for (const id of ids) {
     const [a, b] = [A.things.get(id), B.things.get(id)];
     if (a && b) {
-      const d = delta(a, b);
+      const g = stays(a.el, b.el);
+      const d =
+        g && asked.has(g)
+          ? delta(
+              { ...a, el: withChosen(a.el, false) },
+              { ...b, el: withChosen(b.el, false) },
+            )
+          : delta(a, b);
       if (any(d)) deltas.set(id, d);
     }
   }
@@ -386,6 +436,18 @@ export function boardPlan(before: string, after: string): Plan | undefined {
       }
       for (const [id, e] of A.all)
         if (back.has(ownerOf(e)) && !out.has(id)) out.set(id, { ...e });
+      if (asked.size)
+        for (const [id, e] of out) {
+          const [a, b] = [A.all.get(id), B.all.get(id)];
+          const g = stays(a, b);
+          const d = g === undefined ? undefined : asked.get(g);
+          if (!d) continue;
+          const on = Boolean(choiceIn(chosen.has(d) ? a : b)!.chosen);
+          if (on === Boolean(choiceIn(e)!.chosen)) continue;
+          const next = withChosen(e, on);
+          if (typeof next.version === 'number') bump(next, next);
+          out.set(id, next);
+        }
       const elements = repair(
         order([...B.all.keys()], [...A.all.keys()]).filter((id) => out.has(id)),
         out,

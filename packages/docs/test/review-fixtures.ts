@@ -1,4 +1,11 @@
 import {
+  anchorFor,
+  briefText,
+  locate,
+  summarize,
+  type BriefInput,
+} from '../src/index.js';
+import {
   diff,
   fold,
   merge,
@@ -74,7 +81,7 @@ export function reviewCase(c: Case): unknown {
   return {
     summary: d.summary,
     hunks: d.hunks.map(({ id: _i, span: _s, was: _w, before, after, ...h }) =>
-      board ? h : { ...h, before, after },
+      board && h.scope === 'element' ? h : { ...h, before, after },
     ),
     ...(c['undo']
       ? {
@@ -90,4 +97,32 @@ export function reviewCase(c: Case): unknown {
         }
       : {}),
   };
+}
+
+export function feedbackCase(c: Case): unknown {
+  const o = c['path'] ? { path: c['path'] as string } : {};
+  if (c['brief']) {
+    const b: BriefInput = {
+      ...c['brief'],
+      files: c['brief'].files.map((f: Case) => ({
+        ...f,
+        before: text(f['before']),
+        after: text(f['after']),
+      })),
+    };
+    return { summary: summarize(b), text: briefText(b).split('\n') };
+  }
+  if (c['source']) {
+    const anchor = anchorFor(text(c['source'])!, c['target'], o);
+    const now = text(c['in'])!;
+    const l = locate(now, anchor, o);
+    return {
+      anchor,
+      located: l && {
+        ...(l.at ? { at: l.at } : {}),
+        ...(l.span ? { text: now.slice(l.span.start, l.span.end) } : {}),
+      },
+    };
+  }
+  return reviewCase(c);
 }
