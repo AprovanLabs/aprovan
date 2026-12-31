@@ -260,6 +260,10 @@ Plain output is for readers that know no directives. It uses default values unle
 - Anything else is a conflict. The merged text holds `mine` there and reports all three versions.
 - A document of a newer major version conflicts as a whole.
 
+### Merging data
+
+JSON and YAML files whose root is a mapping merge per key, descending into nested mappings. Lists and other values merge whole. Different changes to one key conflict. Other data merges per line.
+
 ## 10. Widgets and safety
 
 A widget is a `.tsx` module whose default export is a React component. It receives the embed's other props.
@@ -318,7 +322,29 @@ Whiteboards merge per element id.
 - A deletion wins over a concurrent move or restyle and conflicts with a concurrent change to content.
 - Bound arrows and labels follow the shape they belong to.
 
-## 12. Conformance and change
+## 12. Reviewing changes
+
+`diff(before, after)` lists the changes between two versions of a file. It is pure and deterministic. A missing version means the file was created or deleted, which is one change to the whole file.
+
+Each change has a `kind` (`add`, `del`, `edit`, `move`), a `scope`, a short `label` for people, and its `before` and `after` text. `at` names the section, block, element, or key, and `section` gives the title around it. `span` and `was` locate it in the later and earlier source. A deletion has an empty `span`. A `summary` describes all changes in one phrase. The exact wording is up to the implementation.
+
+| File | Compared per |
+| --- | --- |
+| Document | Frontmatter key, with `state` per variable and `id` ignored. Then per top-level node or block. Similar replaced nodes are one edit, with word by word changes to their prose. A list that keeps some items is compared per item. A whole section added or removed is one change. Content found elsewhere unchanged, or a block with the same id, is a move. |
+| Whiteboard | Element, with its label. Bookkeeping such as `version`, `seed`, `updated`, and `index` is ignored. Several elements that only moved form one change. Arrows that only followed their ends belong to that change. Text is the short form. |
+| Data | Key of a mapping, descending into nested mappings. Lists are whole. |
+| Image, video | Whole file. |
+| Other text | Run of lines. |
+
+Changes only to spacing or formatting of structure are not listed. Implementations may compare very large files more coarsely.
+
+`undoHunks(before, after, ids)` returns `after` with the chosen changes taken back. Taking back every change returns exactly `before`.
+
+`revert(current, steps)` takes a list of steps, oldest first, out of `current` by merging each step's inverse, newest first. Later edits elsewhere survive. In a conflict `mine` is the current content and `theirs` the earlier. A step already undone is skipped, and a file deleted since stays deleted. Undoing a creation removes the file, and undoing a deletion restores it; either is a whole-file conflict when the file changed since. On whiteboards, a later move of an element the revert would move is a conflict.
+
+`fold(steps)` gives the net effect of steps. Where others edited between them, each step's own changes are applied in turn to the first `before`.
+
+## 13. Conformance and change
 
 | Level | Requires |
 | --- | --- |
@@ -326,7 +352,7 @@ Whiteboards merge per element id.
 | Reader | Also shows core blocks and fallbacks. |
 | Full | Also runs widgets as section 10 requires. |
 
-Merging, plain output, and whiteboards are optional. Implementations that offer them follow sections 8, 9, and 11.
+Merging, plain output, whiteboards, and review are optional. Implementations that offer them follow sections 8, 9, 11, and 12.
 
 Additions within a major version are backward compatible. A document whose `doc` is greater than the implementation supports opens read-only.
 
@@ -347,3 +373,4 @@ Each file in `fixtures/` is a list of cases with a `name`, inputs, and `expect`.
 | `answers.json` | Saved answers and current values, after applying `set` when given, and whether each condition in `when` holds. `error` is the code of a refused `set`. |
 | `merge.json` | Merged text and conflicts. |
 | `boards.json` | Whiteboard references, short form, authoring, and merging. |
+| `review.json` | Changes between versions, undoing some by index, merging data, reverting, and folding. An object stands for its JSON. Labels and summaries are this implementation's wording. |

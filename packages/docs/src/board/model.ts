@@ -134,7 +134,7 @@ export function cardSize(
   }
 }
 
-function read(text: string): Board | undefined {
+export function readBoard(text: string): Board | undefined {
   try {
     const d = JSON.parse(text) as unknown;
     return isObj(d) && Array.isArray(d.elements) ? (d as Board) : undefined;
@@ -145,7 +145,7 @@ function read(text: string): Board | undefined {
 
 /** Reads a stored whiteboard. */
 export function parseBoard(text: string): Board {
-  const d = read(text);
+  const d = readBoard(text);
   if (!d)
     throw new DocError(
       'invalid',
@@ -170,7 +170,7 @@ export interface BoardRef {
 /** Every file reference on a whiteboard. */
 export function boardRefs(board: Board | string): BoardRef[] {
   if (typeof board === 'string' && !board.includes('"customData"')) return [];
-  const d = typeof board === 'string' ? read(board) : board;
+  const d = typeof board === 'string' ? readBoard(board) : board;
   if (!d) return [];
   return live(d).flatMap((e) => {
     const shown = embedIn(e);
@@ -183,7 +183,7 @@ export function relinkBoard(
   text: string,
   to: (ref: BoardRef) => string | undefined,
 ): string {
-  const d = read(text);
+  const d = readBoard(text);
   if (!d) return text;
   let changed = false;
   for (const e of live(d)) {
@@ -391,8 +391,18 @@ function changed(a: Obj, b: Obj): boolean {
   return false;
 }
 
+/** What differs between two versions of an element, ignoring bookkeeping. */
+export function changesIn(a: Obj, b: Obj): { group: string; keys: string[] }[] {
+  const out: { group: string; keys: string[] }[] = [];
+  for (const [group, keys] of groupsOf(a, b)) {
+    const tell = telling(a, group, keys).filter((k) => differs(a, b, [k]));
+    if (tell.length) out.push({ group, keys: tell });
+  }
+  return out;
+}
+
 /** Marks an element changed. Derived from its inputs, so merges repeat. */
-function bump(e: Obj, ...from: Obj[]): void {
+export function bump(e: Obj, ...from: Obj[]): void {
   const most = (k: string): number =>
     Math.max(0, ...from.map((f) => (num(f[k]) ? f[k] : 0)));
   e.version = most('version') + 1;
@@ -405,7 +415,7 @@ function bump(e: Obj, ...from: Obj[]): void {
   e.versionNonce = h >>> 1 || 1;
 }
 
-const ends = (e: Obj): string[] =>
+export const ends = (e: Obj): string[] =>
   [e.startBinding?.elementId, e.endBinding?.elementId].filter(
     (id): id is string => typeof id === 'string',
   );
@@ -420,14 +430,35 @@ export function mergeBoards(
   mine: string,
   theirs: string,
 ): Merged {
+  return combine(base, mine, theirs, false);
+}
+
+/** Like `mergeBoards`, but two different moves of one element conflict. */
+export const mergeBoardsStrictly = (
+  base: string,
+  mine: string,
+  theirs: string,
+): Merged => combine(base, mine, theirs, true);
+
+function combine(
+  base: string,
+  mine: string,
+  theirs: string,
+  strict: boolean,
+): Merged {
   if (mine === theirs || theirs === base) return { text: mine, conflicts: [] };
   if (mine === base) return { text: theirs, conflicts: [] };
-  const [b, m, t] = [read(base), read(mine), read(theirs)];
+  const [b, m, t] = [readBoard(base), readBoard(mine), readBoard(theirs)];
   if (!b || !m || !t) return wholeFile(base, mine, theirs);
   const index = (d: Board): Map<string, Obj> =>
     new Map(live(d).map((e) => [String(e.id), e]));
   const [B, M, T] = [index(b), index(m), index(t)];
   const conflicts = new Map<string, [Obj?, Obj?, Obj?]>();
+  const shifted = new Set<string>();
+  const movedByBoth = (id: string): boolean => {
+    const [x, y, z] = [B.get(id), M.get(id), T.get(id)];
+    return Boolean(x && y && z && differs(x, y, PLACE) && differs(x, z, PLACE));
+  };
   const out = new Map<string, Obj>();
   /** Whose geometry each element took. */
   const placed = new Map<string, 'mine' | 'theirs'>();
@@ -470,6 +501,18 @@ export function mergeBoards(
       const theirsDid = differs(was, o, tell);
       if (mineDid && theirsDid && g === 'words' && differs(a, o, [...MEANING]))
         conflicts.set(id, [was, a, o]);
+      if (
+        strict &&
+        mineDid &&
+        theirsDid &&
+        g === 'place' &&
+        differs(a, o, tell) &&
+        !was.containerId &&
+        !(was.type === 'arrow' && ends(was).some(movedByBoth))
+      ) {
+        conflicts.set(id, [was, a, o]);
+        shifted.add(id);
+      }
       if (theirsDid && !mineDid) tookTheirs = true;
       if (g === 'place')
         placed.set(id, mineDid ? 'mine' : theirsDid ? 'theirs' : 'mine');
@@ -555,9 +598,9 @@ export function mergeBoards(
         key,
         start: 0,
         end: text.length,
-        base: pack(x, B, !y || !z),
-        mine: pack(y, M, !z),
-        theirs: pack(z, T, !y),
+        base: pack(x, B, !y || !z || shifted.has(key)),
+        mine: pack(y, M, !z || shifted.has(key)),
+        theirs: pack(z, T, !y || shifted.has(key)),
       }),
     ),
   };
@@ -580,7 +623,7 @@ const pack = (
 
 /** Puts chosen elements into a merged whiteboard. '' removes one. */
 export function settleBoard(text: string, chosen: Map<string, string>): string {
-  const d = read(text);
+  const d = readBoard(text);
   if (!d || !chosen.size) return text;
   const out = new Map(live(d).map((e) => [String(e.id), e]));
   for (const [id, json] of chosen) {
@@ -600,7 +643,7 @@ export function settleBoard(text: string, chosen: Map<string, string>): string {
   return write({ ...d, elements: repair([...out.keys()], out) });
 }
 
-function repair(order: string[], out: Map<string, Obj>): Obj[] {
+export function repair(order: string[], out: Map<string, Obj>): Obj[] {
   // Drop labels of removed shapes and mend what pointed at them.
   for (const [id, e] of out)
     if (e.containerId && !out.has(e.containerId)) out.delete(id);

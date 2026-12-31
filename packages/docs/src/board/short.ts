@@ -406,7 +406,7 @@ const endOf = (v: unknown): string | undefined => {
 };
 
 /** Labels held by each container. */
-function labels(all: Args[]): Map<string, Args> {
+export function labels(all: Args[]): Map<string, Args> {
   const byId = new Map(all.map((e) => [e.id, e]));
   const out = new Map<string, Args>();
   for (const e of all)
@@ -1013,7 +1013,7 @@ export function describeBoard(text: string): string {
     .slice(0, 200);
 }
 
-function shorten(d: Drawing): Args[] {
+export function shorten(d: Drawing): Args[] {
   const all = live(d);
   const held = labels(all);
   const folded = new Set([...held.values()].map((t) => t.id));

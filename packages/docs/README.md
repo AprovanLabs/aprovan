@@ -66,7 +66,25 @@ if (result.conflicts.length) {
 }
 ```
 
-Pass `{ path }` to merge a whiteboard per element or another text file by line.
+Pass `{ path }` to merge a whiteboard per element, JSON or YAML data per key, or another text file by line.
+
+### Review changes
+
+```ts
+import { diff, undoHunks, revert, fold, sessions } from '@aprovan/docs';
+
+const { hunks, summary } = diff(before, after); // "Edited Storage and added Sync"
+const kept = undoHunks(before, after, [hunks[0].id]); // reject one change
+
+// Take earlier steps out of the current file and keep later edits.
+const { text, conflicts, merged } = revert(current, [{ before, after }]);
+if (merged) settle(merged, 'theirs'); // `mine` is current, `theirs` is earlier
+
+const net = fold(steps); // one net step, even when others edited in between
+const rows = sessions(entries, { gap: 10 * 60_000 });
+```
+
+These take `{ path }` too. `null` stands for a file that doesn't exist. When a whole-file conflict involves a missing file, `conflict.absent` lists those sides. `undoHunks` throws a `DocError` with code `not-found` for an id from other versions.
 
 ### Variables and output
 
@@ -160,6 +178,7 @@ board = followBoardMoves(board, 'concepts.excalidraw', { 'concepts/poll.tsx': 'p
 | Blocks | `CORE_BLOCKS`, `propsOf`, `isShown`, `eachItems`, `tableOf` |
 | Editing | `applyEdits`, `setMeta`, `replaceSection`, `writeBlock`, `updateBlock` |
 | Merging | `merge`, `settle` |
+| Review | `diff`, `undoHunks`, `revert`, `fold`, `sessions` |
 | Output and checks | `toPlain`, `validate` |
 | Hosting | `Host`, `callService` |
 | `/board-model` | `parseBoard`, `writeBoard`, `expandBoard`, `shortenBoard`, `patchBoard`, `mergeBoards`, `blockIn`, `embedIn`, `embedFields`, `boardRefs`, `relinkBoard`, `followBoardMoves`, `describeBoard`, `framesOf`, `cardSize`, `boxOf`, `freeSpot` |
