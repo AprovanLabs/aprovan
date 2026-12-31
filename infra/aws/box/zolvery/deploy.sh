@@ -3,6 +3,7 @@
 #   deploy.sh setup [--yes]                        Tenant, backup bucket and key, proxy, timer
 #   deploy.sh deploy CHECKOUT [--env FILE] [--ai on|off] [--restore NAME] [--yes]
 #                                                  Build and roll out a Zolvery checkout
+#     --storage cloud|local                        Move its data to or from DSQL and S3
 #   deploy.sh serve [--yes]                        Start the proxy once DNS points here
 #   deploy.sh backup [--yes]                       Back up off the host now
 #   deploy.sh backups                              List backups off the host
@@ -17,14 +18,15 @@ DOMAIN=zolvery.com
 IP_NAME=prd-use2-box-ip
 AI_PARAM=/aprovan/prd/zolvery/open-router-api-key # pragma: allowlist secret
 die() { echo "zolvery: $*" >&2; exit 1; }
-usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+usage() { sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
 
-yes=0 envfile="" from="" ai="" args=()
+yes=0 envfile="" from="" ai="" storage="" args=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --yes) yes=1 ;;
     --env) envfile="${2:?--env needs a file}"; shift ;;
     --ai) ai="${2:-}"; [[ "$ai" =~ ^(on|off)$ ]] || die "--ai needs on or off"; shift ;;
+    --storage) storage="${2:-}"; [[ "$storage" =~ ^(cloud|local)$ ]] || die "--storage needs cloud or local"; shift ;;
     --restore) from="${2:?--restore needs a backup name}"; shift ;;
     *) args+=("$1") ;;
   esac
@@ -34,6 +36,7 @@ set -- "${args[@]}"
 cmd="${1:-}"
 [ $# -eq 0 ] || shift
 [ -z "$ai" ] || [ "$cmd" = deploy ] || die "--ai goes with deploy"
+[ -z "$storage" ] || [ "$cmd" = deploy ] || die "--storage goes with deploy"
 
 umask 077
 TMP="$(mktemp -d)"
@@ -64,6 +67,7 @@ fetch() {
   [ "$born" -ge $(($(date +%s) - 25 * 86400)) ] || die "$1 has expired"
   bucket="$(output Bucket)"
   aws s3 cp --region "$REGION" --only-show-errors "s3://$bucket/backups/$1" "$TMP/in/restore.tar.gz"
+  echo "$1" >"$TMP/in/restore.name"
 }
 # True when the zone sends the name to the box and nowhere else.
 pointed() {
@@ -154,6 +158,9 @@ case "$cmd" in
       fi
       ! grep -Eq '^[[:space:]]*(export[[:space:]]+)?OPENROUTER_API_KEY[[:space:]]*[=:][[:space:]]*[^[:space:]]' "$envfile" ||
         die "leave OPENROUTER_API_KEY out of $envfile. Use --ai on or --ai off"
+      managed="$(sed -n 's/^\([A-Z0-9_]*\)=.*/\1/p' "$HERE/storage.env" | paste -sd'|' -)"
+      ! grep -Eq "^[[:space:]]*(export[[:space:]]+)?($managed|ZOLVERY_DSQL_[A-Z_]*|ZOLVERY_S3_[A-Z_]*|AWS_[A-Z_]*)[[:space:]]*[=:][[:space:]]*[^[:space:]]" "$envfile" ||
+        die "leave storage settings and AWS keys out of $envfile. Use --storage cloud or --storage local"
       cp "$envfile" "$TMP/in/zolvery.env"
     fi
     note=""
@@ -161,8 +168,14 @@ case "$cmd" in
       on) ai_stored; note=", turning on AI game building with the key in $AI_PARAM" ;;
       off) : >"$TMP/in/ai"; note=", turning off AI game building" ;;
     esac
+    case "$storage" in
+      cloud) "$HERE/storage.sh" env >/dev/null; note="$note, keeping its data in Aurora DSQL and S3 (moved there if it is local)" ;;
+      local) note="$note, keeping its data on the box (moved back if it is remote)" ;;
+    esac
     approve "Build $tag here and roll it out on the box$note${from:+, replacing its data with $from}."
     [ "$ai" != on ] || ai_key
+    [ -z "$storage" ] || echo "$storage" >"$TMP/in/storage"
+    [ "$storage" != cloud ] || "$HERE/storage.sh" inject "$TMP/in"
     [ -z "$from" ] || fetch "$from"
     docker image inspect "$tag" >/dev/null 2>&1 ||
       docker build --platform linux/amd64 -f "$src/deploy/Dockerfile" -t "$tag" "$src"

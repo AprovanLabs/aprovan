@@ -1,0 +1,175 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Throwaway Aurora DSQL and S3 storage for testing Zolvery. See STORAGE.md.
+
+Parameters:
+  AlertTopic:
+    Type: String
+    Default: ''
+    Description: SNS topic told when testing goes over its daily budget.
+  DailyDpu:
+    Type: Number
+    Default: 40000
+    MinValue: 1000
+    Description: DSQL work allowed in 24 hours before access pauses. 125,000 is about $1.
+
+Conditions:
+  Alert: !Not [!Equals [!Ref AlertTopic, '']]
+
+Resources:
+  Database:
+    Type: AWS::DSQL::Cluster
+    Properties:
+      DeletionProtectionEnabled: false
+      RecoveryPeriodInDays: 0
+      Tags:
+        - { Key: Name, Value: test-use2-zolvery }
+        - { Key: app, Value: zolvery }
+
+  Files:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules: [{ ObjectOwnership: BucketOwnerEnforced }]
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire
+            Status: Enabled
+            ExpirationInDays: 2
+            AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 }
+
+  FilesPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Files
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource: [!GetAtt Files.Arn, !Sub '${Files.Arn}/*']
+            Condition: { Bool: { 'aws:SecureTransport': 'false' } }
+
+  # The same permissions the server has, on these resources only. Operators
+  # assume it for an hour at a time. Nothing outside this account can.
+  Tester:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: zolvery-storage-test
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          # Principals of this account that are allowed sts:AssumeRole.
+          - Sid: Operators
+            Effect: Allow
+            Principal: { AWS: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:root' }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: zolvery-storage-test
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: dsql:DbConnect
+                Resource: !GetAtt Database.ResourceArn
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject, s3:DeleteObject]
+                Resource: !Sub '${Files.Arn}/*'
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt Files.Arn
+
+  # DSQL has no spending cap. Past the budget, this shuts the tester out until
+  # the last 24 hours are back under it.
+  Budget:
+    Type: AWS::CloudWatch::Alarm
+    DependsOn: GuardPermission
+    Properties:
+      AlarmName: zolvery-storage-test-budget
+      AlarmDescription: Zolvery storage tests used their daily DSQL budget and are paused.
+      Namespace: AWS/AuroraDSQL
+      MetricName: TotalDPU
+      Dimensions: [{ Name: ClusterId, Value: !Ref Database }]
+      Statistic: Sum
+      Period: 86400
+      EvaluationPeriods: 1
+      Threshold: !Ref DailyDpu
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: !If [Alert, [!GetAtt Guard.Arn, !Ref AlertTopic], [!GetAtt Guard.Arn]]
+      OKActions: [!GetAtt Guard.Arn]
+
+  GuardPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref Guard
+      Action: lambda:InvokeFunction
+      Principal: lambda.alarms.cloudwatch.amazonaws.com
+      SourceArn: !Sub 'arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:zolvery-storage-test-budget'
+
+  GuardRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: pause-tests
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [iam:PutRolePolicy, iam:DeleteRolePolicy]
+                Resource: !GetAtt Tester.Arn
+              - Effect: Allow
+                Action: cloudwatch:DescribeAlarms
+                Resource: '*'
+
+  Guard:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: python3.13
+      Handler: index.handler
+      Role: !GetAtt GuardRole.Arn
+      Timeout: 30
+      Environment:
+        Variables: { ROLE: !Ref Tester, ALARM: zolvery-storage-test-budget }
+      Code:
+        ZipFile: |
+          import json, os
+          import boto3
+
+          def handler(event, context):
+              iam = boto3.client("iam")
+              role = os.environ["ROLE"]
+              # Events can arrive out of order, so read the current state.
+              alarms = boto3.client("cloudwatch").describe_alarms(AlarmNames=[os.environ["ALARM"]])
+              state = alarms["MetricAlarms"][0]["StateValue"]
+              if state == "ALARM":
+                  deny = {"Version": "2012-10-17", "Statement": [
+                      {"Effect": "Deny", "Action": ["dsql:DbConnect", "s3:PutObject"], "Resource": "*"}]}
+                  iam.put_role_policy(RoleName=role, PolicyName="over-budget", PolicyDocument=json.dumps(deny))
+              elif state == "OK":
+                  try:
+                      iam.delete_role_policy(RoleName=role, PolicyName="over-budget")
+                  except iam.exceptions.NoSuchEntityException:
+                      pass
+              return state
+
+Outputs:
+  Cluster: { Value: !Ref Database }
+  Endpoint: { Value: !GetAtt Database.Endpoint }
+  Bucket: { Value: !Ref Files }
+  TesterArn: { Value: !GetAtt Tester.Arn }
