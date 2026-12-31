@@ -134,7 +134,7 @@ export function cardSize(
   }
 }
 
-function read(text: string): Board | undefined {
+export function readBoard(text: string): Board | undefined {
   try {
     const d = JSON.parse(text) as unknown;
     return isObj(d) && Array.isArray(d.elements) ? (d as Board) : undefined;
@@ -145,7 +145,7 @@ function read(text: string): Board | undefined {
 
 /** Reads a stored whiteboard. */
 export function parseBoard(text: string): Board {
-  const d = read(text);
+  const d = readBoard(text);
   if (!d)
     throw new DocError(
       'invalid',
@@ -170,7 +170,7 @@ export interface BoardRef {
 /** Every file reference on a whiteboard. */
 export function boardRefs(board: Board | string): BoardRef[] {
   if (typeof board === 'string' && !board.includes('"customData"')) return [];
-  const d = typeof board === 'string' ? read(board) : board;
+  const d = typeof board === 'string' ? readBoard(board) : board;
   if (!d) return [];
   return live(d).flatMap((e) => {
     const shown = embedIn(e);
@@ -183,7 +183,7 @@ export function relinkBoard(
   text: string,
   to: (ref: BoardRef) => string | undefined,
 ): string {
-  const d = read(text);
+  const d = readBoard(text);
   if (!d) return text;
   let changed = false;
   for (const e of live(d)) {
@@ -392,7 +392,7 @@ function changed(a: Obj, b: Obj): boolean {
 }
 
 /** Marks an element changed. Derived from its inputs, so merges repeat. */
-function bump(e: Obj, ...from: Obj[]): void {
+export function bump(e: Obj, ...from: Obj[]): void {
   const most = (k: string): number =>
     Math.max(0, ...from.map((f) => (num(f[k]) ? f[k] : 0)));
   e.version = most('version') + 1;
@@ -422,7 +422,7 @@ export function mergeBoards(
 ): Merged {
   if (mine === theirs || theirs === base) return { text: mine, conflicts: [] };
   if (mine === base) return { text: theirs, conflicts: [] };
-  const [b, m, t] = [read(base), read(mine), read(theirs)];
+  const [b, m, t] = [readBoard(base), readBoard(mine), readBoard(theirs)];
   if (!b || !m || !t) return wholeFile(base, mine, theirs);
   const index = (d: Board): Map<string, Obj> =>
     new Map(live(d).map((e) => [String(e.id), e]));
@@ -580,7 +580,7 @@ const pack = (
 
 /** Puts chosen elements into a merged whiteboard. '' removes one. */
 export function settleBoard(text: string, chosen: Map<string, string>): string {
-  const d = read(text);
+  const d = readBoard(text);
   if (!d || !chosen.size) return text;
   const out = new Map(live(d).map((e) => [String(e.id), e]));
   for (const [id, json] of chosen) {

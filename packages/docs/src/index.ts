@@ -87,6 +87,7 @@ export {
   type AnswerOptions,
   type Condition,
 } from './answers.js';
+export { readEditable, updateProps, type Editable } from './editable.js';
 export {
   CORE_BLOCKS,
   eachItems,

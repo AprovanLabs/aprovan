@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/AprovanLabs/aprovan/main/packages/docs/spec/schema/editable.schema.json",
+  "title": "Editable inputs",
+  "description": "The inputs a widget lets people change, each described by a schema.",
+  "type": "object",
+  "minProperties": 1,
+  "maxProperties": 32,
+  "propertyNames": {
+    "pattern": "^[\\p{L}\\p{N}_][\\p{L}\\p{N}_.:-]{0,63}$",
+    "not": {
+      "enum": ["of", "id", "class", "__proto__", "constructor", "prototype"]
+    }
+  },
+  "additionalProperties": {
+    "allOf": [
+      { "$ref": "block-definition.schema.json#/$defs/schema" },
+      { "not": { "required": ["format"] } }
+    ]
+  }
+}

@@ -41,8 +41,24 @@
         "frameId": { "type": ["string", "null"] },
         "customData": {
           "type": "object",
-          "properties": { "block": { "$ref": "block.schema.json" } }
+          "properties": {
+            "block": { "$ref": "block.schema.json" },
+            "choice": { "$ref": "#/$defs/choice" }
+          }
         }
+      }
+    },
+    "choice": {
+      "description": "Makes an element one option of a question.",
+      "type": "object",
+      "required": ["group"],
+      "properties": {
+        "group": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "label": { "type": "string", "maxLength": 500 },
+        "title": { "type": "string", "maxLength": 500 },
+        "chosen": { "type": "boolean" },
+        "recommended": { "type": "boolean" },
+        "many": { "type": "boolean" }
       }
     },
     "short": {
@@ -82,7 +98,10 @@
           }
         },
         "of": { "type": "string", "maxLength": 1000 },
-        "props": { "type": "object" }
+        "props": { "type": "object" },
+        "choice": {
+          "anyOf": [{ "$ref": "#/$defs/choice" }, { "type": "null" }]
+        }
       }
     },
     "patch": {

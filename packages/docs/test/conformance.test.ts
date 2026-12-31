@@ -11,6 +11,9 @@ import {
 } from '../src/board/index.js';
 import {
   answers,
+  blocksOf,
+  readEditable,
+  updateProps,
   describe as about,
   DocError,
   matches,
@@ -138,7 +141,7 @@ const suites: Record<string, (c: Case) => Json | unknown> = {
     lines(toPlain(text(c['source']), { values: (c['values'] ?? {}) as Props })),
   answers: (c) => {
     const o = c['path'] ? { path: c['path'] as string } : {};
-    let src = text(c['source']);
+    let src = c['board'] ? JSON.stringify(c['board']) : text(c['source']);
     if (c['set'])
       try {
         src = setValues(src, c['set'], o);
@@ -150,7 +153,7 @@ const suites: Record<string, (c: Case) => Json | unknown> = {
     return {
       answers: answers(src, o).map((a) => ({ ...a, shown: showValue(a) })),
       values,
-      ...(c['set'] ? { source: lines(src) } : {}),
+      ...(c['set'] && !c['board'] ? { source: lines(src) } : {}),
       ...(c['when']
         ? {
             matches: (c['when'] as Case[]).map((w) =>
@@ -159,6 +162,31 @@ const suites: Record<string, (c: Case) => Json | unknown> = {
           }
         : {}),
     };
+  },
+  editable: (c) => {
+    if (!c['target']) return readEditable(c['editable']) ?? null;
+    const src = c['board'] ? JSON.stringify(c['board']) : text(c['source']);
+    try {
+      const out = updateProps(
+        src,
+        c['target'],
+        c['props'],
+        c['editable'],
+        c['path'] ? { path: c['path'] } : {},
+      );
+      if (c['board'])
+        return (JSON.parse(out).elements as BoardElement[]).find(
+          (e) => e['id'] === c['target'],
+        )!['customData'].block.props;
+      return {
+        props: blocksOf(parse(out).children).find((b) => b.id === c['target'])!
+          .props,
+        values: valuesOf(out),
+      };
+    } catch (e) {
+      if (e instanceof DocError) return { error: e.code };
+      throw e;
+    }
   },
   boards: (c) => {
     const j = (v: unknown): string => JSON.stringify(v);
