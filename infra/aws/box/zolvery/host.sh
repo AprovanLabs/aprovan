@@ -175,6 +175,15 @@ vet() {
     ))' >/dev/null || die "compose.yml or zolvery.env breaks the tenant's limits (one service, 200 MB, 0.5 CPU, ORIGIN=https://$DOMAIN, FRAME_ORIGIN empty or https://frames.$DOMAIN)"
 }
 
+# Sets OPENROUTER_API_KEY in zolvery.env, or removes it when empty.
+set_ai() {
+  local f=$1
+  # awk ends every line, even when the file's last one has no newline.
+  { awk '!/^[[:space:]]*(export[[:space:]]+)?OPENROUTER_API_KEY[[:space:]]*[=:]/' "$f"
+    [ -z "$2" ] || printf 'OPENROUTER_API_KEY=%s\n' "$2"; } >"$f.new"
+  mv "$f.new" "$f"
+}
+
 frames() { docker compose -f compose.yml config --format json | jq -r '.services.zolvery.environment.FRAME_ORIGIN // ""'; }
 
 healthy() {
@@ -235,6 +244,15 @@ case "${1:-}" in
     fi
     [ ! -f "$in/zolvery.env" ] || install -m 600 "$in/zolvery.env" zolvery.env
     [ -f zolvery.env ] || die "the first deploy needs --env FILE"
+    # The AI key changes only when asked, even if --env replaces the other settings.
+    if [ -f "$in/ai" ]; then
+      ai="$(cat "$in/ai")"
+      [[ "$ai" =~ ^[A-Za-z0-9_-]{0,200}$ ]] || { undo; die "bad AI key"; }
+      set_ai zolvery.env "$ai"
+    elif [ -f "$in/zolvery.env" ]; then
+      ai="$(setting previous/zolvery.env OPENROUTER_API_KEY)"
+      [ -z "$ai" ] || set_ai zolvery.env "$ai"
+    fi
     install -m 644 "$in/compose.yml" compose.yml
     echo "ZOLVERY_IMAGE=$new" >.env
     (vet compose.yml) || { undo; exit 1; }
@@ -246,6 +264,12 @@ case "${1:-}" in
       app up -d --wait --wait-timeout 120 && healthy
     }
     if start; then
+      [ ! -f "$in/host.sh" ] || { install -m 700 "$in/host.sh" host.sh.new && mv host.sh.new host.sh; }
+      if [ -f "$in/ai" ]; then
+        # No earlier key stays behind on the box.
+        [ ! -f previous/zolvery.env ] || set_ai previous/zolvery.env ""
+        if [ -n "$ai" ]; then echo "AI game building is on"; else echo "AI game building is off"; fi
+      fi
       prune
       docker images zolvery --format '{{.Repository}}:{{.Tag}}' | grep -vxF -e "$new" -e "${old:-$new}" |
         xargs -r docker rmi >/dev/null 2>&1 || true
@@ -306,6 +330,7 @@ case "${1:-}" in
 
   status)
     echo "Image: $(image)"
+    if [ -n "$(setting zolvery.env OPENROUTER_API_KEY)" ]; then echo "AI game building: on"; else echo "AI game building: off"; fi
     docker ps -a --filter name=^zolvery --format '{{.Names}} {{.Status}}'
     if [ -s backup.ok ]; then echo "Last upload: $(cat backup.ok) at $(date -u -r backup.ok '+%F %R UTC')"; else echo "Last upload: never"; fi
     systemctl list-timers --no-pager "$UNIT.timer" zolvery-prune.timer || true
