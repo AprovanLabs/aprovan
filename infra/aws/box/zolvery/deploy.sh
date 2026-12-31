@@ -15,7 +15,7 @@ REGION=us-east-2 # pragma: allowlist secret
 STACK=prd-use2-zolvery-backups
 DOMAIN=zolvery.com
 IP_NAME=prd-use2-box-ip
-AI_PARAM=/zolvery/openrouter-api-key
+AI_PARAM=/aprovan/prd/zolvery/open-router-api-key # pragma: allowlist secret
 die() { echo "zolvery: $*" >&2; exit 1; }
 usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
 

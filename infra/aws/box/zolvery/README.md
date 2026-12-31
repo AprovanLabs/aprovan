@@ -88,13 +88,13 @@ Storing the key changes nothing by itself.
 1. Create a key used only by Zolvery at https://openrouter.ai/settings/keys
    and give it a credit limit.
 2. Store it in SSM Parameter Store in the box's region as a SecureString in
-   the Standard tier, named `/zolvery/openrouter-api-key`, with the default
+   the Standard tier, named `/aprovan/prd/zolvery/open-router-api-key`, with the default <!-- pragma: allowlist secret -->
    KMS key. This keeps the value out of shell history and the process list.
    Replace `REGION` with that region, then paste the key at the prompt:
 
    ```bash
    (printf 'OpenRouter key: '; read -rs K; echo; printf %s "$K" |
-     aws ssm put-parameter --region REGION --name /zolvery/openrouter-api-key \
+     aws ssm put-parameter --region REGION --name /aprovan/prd/zolvery/open-router-api-key \ # pragma: allowlist secret
        --type SecureString --tier Standard --value file:///dev/stdin)
    ```
 
