@@ -1,0 +1,177 @@
+[
+  {
+    "name": "b.md from docs/guide/a.md",
+    "from": "docs/guide/a.md",
+    "ref": "b.md",
+    "expect": {
+      "type": "local",
+      "path": "docs/guide/b.md"
+    }
+  },
+  {
+    "name": "./b.md from docs/guide/a.md",
+    "from": "docs/guide/a.md",
+    "ref": "./b.md",
+    "expect": {
+      "type": "local",
+      "path": "docs/guide/b.md"
+    }
+  },
+  {
+    "name": "../img/c.png from docs/guide/a.md",
+    "from": "docs/guide/a.md",
+    "ref": "../img/c.png",
+    "expect": {
+      "type": "local",
+      "path": "docs/img/c.png"
+    }
+  },
+  {
+    "name": "/top.md from docs/guide/a.md",
+    "from": "docs/guide/a.md",
+    "ref": "/top.md",
+    "expect": {
+      "type": "local",
+      "path": "top.md"
+    }
+  },
+  {
+    "name": "page.md#pricing from docs/guide/a.md",
+    "from": "docs/guide/a.md",
+    "ref": "page.md#pricing",
+    "expect": {
+      "type": "local",
+      "path": "docs/guide/page.md",
+      "hash": "pricing"
+    }
+  },
+  {
+    "name": "board.excalidraw#frame-1 from docs/guide/a.md",
+    "from": "docs/guide/a.md",
+    "ref": "board.excalidraw#frame-1",
+    "expect": {
+      "type": "local",
+      "path": "docs/guide/board.excalidraw",
+      "hash": "frame-1"
+    }
+  },
+  {
+    "name": "#local from docs/guide/a.md",
+    "from": "docs/guide/a.md",
+    "ref": "#local",
+    "expect": {
+      "type": "local",
+      "path": "docs/guide/a.md",
+      "hash": "local"
+    }
+  },
+  {
+    "name": "my%20file.md from docs/guide/a.md",
+    "from": "docs/guide/a.md",
+    "ref": "my%20file.md",
+    "expect": {
+      "type": "local",
+      "path": "docs/guide/my file.md"
+    }
+  },
+  {
+    "name": "b.md?raw=1#x from docs/guide/a.md",
+    "from": "docs/guide/a.md",
+    "ref": "b.md?raw=1#x",
+    "expect": {
+      "type": "local",
+      "path": "docs/guide/b.md",
+      "hash": "x"
+    }
+  },
+  {
+    "name": ".. from docs/guide/a.md",
+    "from": "docs/guide/a.md",
+    "ref": "..",
+    "expect": {
+      "type": "local",
+      "path": "docs"
+    }
+  },
+  {
+    "name": "../outside.md from a.md",
+    "from": "a.md",
+    "ref": "../outside.md",
+    "expect": {
+      "type": "invalid",
+      "reason": "outside"
+    }
+  },
+  {
+    "name": "/../outside.md from a.md",
+    "from": "a.md",
+    "ref": "/../outside.md",
+    "expect": {
+      "type": "invalid",
+      "reason": "outside"
+    }
+  },
+  {
+    "name": "https://example.com/x from a.md",
+    "from": "a.md",
+    "ref": "https://example.com/x",
+    "expect": {
+      "type": "external",
+      "url": "https://example.com/x"
+    }
+  },
+  {
+    "name": "mailto:me@example.com from a.md",
+    "from": "a.md",
+    "ref": "mailto:me@example.com",
+    "expect": {
+      "type": "external",
+      "url": "mailto:me@example.com"
+    }
+  },
+  {
+    "name": "javascript:alert(1) from a.md",
+    "from": "a.md",
+    "ref": "javascript:alert(1)",
+    "expect": {
+      "type": "invalid",
+      "reason": "unsafe"
+    }
+  },
+  {
+    "name": "JavaScript:alert(1) from a.md",
+    "from": "a.md",
+    "ref": "JavaScript:alert(1)",
+    "expect": {
+      "type": "invalid",
+      "reason": "unsafe"
+    }
+  },
+  {
+    "name": "data:text/html,hi from a.md",
+    "from": "a.md",
+    "ref": "data:text/html,hi",
+    "expect": {
+      "type": "invalid",
+      "reason": "unsafe"
+    }
+  },
+  {
+    "name": "//example.com/x from a.md",
+    "from": "a.md",
+    "ref": "//example.com/x",
+    "expect": {
+      "type": "invalid",
+      "reason": "unsafe"
+    }
+  },
+  {
+    "name": "(empty) from a.md",
+    "from": "a.md",
+    "ref": "",
+    "expect": {
+      "type": "invalid",
+      "reason": "empty"
+    }
+  }
+]

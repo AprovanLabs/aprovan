@@ -1,0 +1,257 @@
+// Turns a document into ordinary Markdown with no directives.
+import {
+  defOf,
+  eachItems,
+  isShown,
+  MAX_ROWS,
+  propsOf,
+  tableOf,
+  type BlockDefs,
+} from './blocks.js';
+import { asDoc } from './edit.js';
+import { isMedia, kindOf } from './files.js';
+import { isProps, own, type Json, type Props } from './json.js';
+import { lineEnd, lineStart, nextLine, stripPrefix } from './markdown.js';
+import {
+  isBlock,
+  layouts,
+  type Block,
+  type BlockNode,
+  type Doc,
+  type Node,
+} from './parse.js';
+import { resolveRef, splitRef } from './refs.js';
+import {
+  defaults,
+  format,
+  isKnown,
+  lookup,
+  namedBy,
+  placeholders,
+  toList,
+  toText,
+} from './values.js';
+
+export interface PlainOptions {
+  /** Values that replace the defaults in `state`. */
+  values?: Props;
+  blocks?: BlockDefs;
+  /** Markdown for a host's block. `body` is its content, already plain. */
+  fallback?: (block: Block, props: Props, body: string) => string | undefined;
+}
+
+const escape = (s: string): string =>
+  s.replace(/\s*[\r\n]+\s*/gu, ' ').replace(/[\\`*_[\]<>|~]/gu, '\\$&');
+
+const cell = (v: Json | undefined): string => escape(format(v));
+
+function table(columns: string[], rows: Json[][]): string {
+  const width = Math.max(columns.length, ...rows.map((r) => r.length));
+  if (!rows.length || !width) return '';
+  const line = (r: string[]): string =>
+    `| ${Array.from({ length: width }, (_, i) => r[i] ?? '').join(' | ')} |`;
+  return [
+    line(columns.map(escape)),
+    line(Array<string>(width).fill('---')),
+    ...rows.map((r) => line(r.map(cell))),
+  ].join('\n');
+}
+
+const quote = (s: string): string =>
+  s
+    .split('\n')
+    .map((l) => (l ? `> ${l}` : '>'))
+    .join('\n');
+
+const entries = (v: Json | undefined): Props[] =>
+  toList(v)
+    .slice(0, MAX_ROWS)
+    .map((x) => (isProps(x) ? x : { value: x }));
+
+function code(s: string): string {
+  const n = Math.max(2, ...[...s.matchAll(/`{3,}/gu)].map((m) => m[0].length));
+  const f = '`'.repeat(n + 1);
+  return `${f}\n${s}\n${f}`;
+}
+
+/** The document as Markdown any reader can show. */
+export function toPlain(d: Doc | string, options: PlainOptions = {}): string {
+  const doc = asDoc(d);
+  const src = doc.source;
+  const values: Props = { ...defaults(doc.state), ...options.values };
+
+  /** Source between two offsets with the nodes inside made plain. */
+  const range = (
+    nodes: Node[],
+    start: number,
+    end: number,
+    scope: Props,
+    inEach: boolean,
+  ): string => {
+    let out = '';
+    let at = start;
+    for (const n of nodes) {
+      if (isBlock(n) && n.form !== 'inline') {
+        const l = layouts.get(n)!;
+        const text = block(n, scope, inEach);
+        const line = lineStart(src, l.at);
+        const before = src.slice(line, l.at);
+        const prefix = before.replace(/[^>\s]/gu, ' ');
+        if (!text && line >= at && !before.replace(/[>\s]/gu, '')) {
+          // Drop the whole line, and one blank line after it.
+          out += src.slice(at, line);
+          at = nextLine(src, lineEnd(src, n.end));
+          const blank = nextLine(src, lineEnd(src, at));
+          if (
+            blank > at &&
+            !src.slice(at, blank).replace(/[>\s]/gu, '') &&
+            (!out || /(?:^|\n)[ \t>]*\r?\n$/u.test(out))
+          )
+            at = blank;
+          continue;
+        }
+        out +=
+          src.slice(at, l.at) +
+          text
+            .split('\n')
+            .map((x, i) => (i ? (x ? prefix + x : prefix.trimEnd()) : x))
+            .join('\n');
+        at = n.end;
+        continue;
+      }
+      out += src.slice(at, n.start) + inline(n, scope, inEach);
+      at = n.end;
+    }
+    return out + src.slice(at, end);
+  };
+
+  const inline = (n: Node, scope: Props, inEach: boolean): string => {
+    const raw = src.slice(n.start, n.end);
+    if (isBlock(n))
+      return escape(
+        format(
+          lookup(scope, namedBy(own(n.props, 'name')) ?? ''),
+          own(n.props, 'format'),
+        ),
+      );
+    if (n.type === 'text') {
+      let out = '';
+      let at = 0;
+      for (const p of placeholders(raw)) {
+        if (!isKnown(scope, p.path)) continue;
+        out += raw.slice(at, p.start) + escape(format(lookup(scope, p.path)));
+        at = p.end;
+      }
+      return out + raw.slice(at);
+    }
+    if (n.type === 'link' && !raw.startsWith('[')) return raw;
+    return n.children ? range(n.children, n.start, n.end, scope, inEach) : raw;
+  };
+
+  const bodyOf = (n: BlockNode, scope: Props, inEach: boolean): string => {
+    const l = layouts.get(n)!;
+    if (!l.body) return '';
+    return stripPrefix(
+      range(n.children, l.body.start, l.body.end, scope, inEach).replace(
+        /\r\n?/gu,
+        '\n',
+      ),
+      l.prefix,
+    ).replace(/\s+$/u, '');
+  };
+
+  const block = (n: BlockNode, scope: Props, inEach: boolean): string => {
+    const l = layouts.get(n)!;
+    if (n.broken)
+      return n.body ? bodyOf(n, scope, inEach) : code(src.slice(l.at, n.end));
+    const def = defOf(n.name, options.blocks);
+    const p = propsOf(n, scope, options.blocks);
+    const get = (k: string): string => escape(toText(own(p, k)));
+    const label = escape(n.label ?? '');
+    switch (n.name) {
+      case 'When':
+        return isShown(n, scope) ? bodyOf(n, scope, inEach) : '';
+      case 'Each': {
+        if (inEach) return '';
+        // Repeated list items form one tight list.
+        const only = n.children.length === 1 ? n.children[0] : undefined;
+        const tight = only?.type === 'list' && !only.spread;
+        return eachItems(n, scope)
+          .map((item) => bodyOf(n, { ...scope, item }, true))
+          .filter(Boolean)
+          .join(tight ? '\n' : '\n\n');
+      }
+      case 'notes':
+      case 'Choice':
+      case 'Toggle':
+      case 'Slider':
+      case 'Input':
+        return '';
+      case 'var':
+        return escape(
+          format(
+            lookup(scope, namedBy(own(p, 'name')) ?? ''),
+            own(p, 'format'),
+          ),
+        );
+    }
+    const body = bodyOf(n, scope, inEach);
+    switch (n.name) {
+      case 'Callout': {
+        const title = get('title') || (body ? label : '');
+        const badge = get('badge');
+        const head = [title && `**${title}**`, badge && `(${badge})`]
+          .filter(Boolean)
+          .join(' ');
+        const all = [head, body || label].filter(Boolean).join('\n\n');
+        return all ? quote(all) : '';
+      }
+      case 'Embed': {
+        if (body) return body;
+        const of = toText(own(p, 'of')).trim();
+        const t = resolveRef('', of);
+        if (
+          t.type === 'external' ||
+          (t.type === 'invalid' && t.reason !== 'outside')
+        )
+          return label;
+        const path = splitRef(of).path;
+        const url = of.replace(
+          /[ ()<>]/gu,
+          (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
+        );
+        return `${isMedia(kindOf(path)) ? '!' : ''}[${label || escape(of)}](${url})`;
+      }
+      case 'Metrics':
+      case 'Bars': {
+        if (body) return body;
+        const unit = n.name === 'Bars' ? get('unit') : '';
+        return entries(own(p, 'items'))
+          .map((e) => {
+            const name = escape(toText(own(e, 'label')));
+            const note = escape(toText(own(e, 'note')));
+            return `- ${name ? `${name}: ` : ''}**${cell(own(e, 'value'))}${unit}**${note ? ` (${note})` : ''}`;
+          })
+          .join('\n');
+      }
+      case 'Table': {
+        if (body) return body;
+        const t = tableOf(p);
+        return table(t.columns, t.rows);
+      }
+    }
+    const custom = def ? options.fallback?.(n, p, body) : undefined;
+    return (custom ?? (body || label)).trim();
+  };
+
+  const start = doc.head ? doc.head.end : src.startsWith('\uFEFF') ? 1 : 0;
+  let out = range(doc.children, start, src.length, values, false)
+    .replace(/\r\n?/gu, '\n')
+    .replace(/^(?:[ \t]*\n)+/u, '')
+    .trimEnd();
+  const title = toText(own(doc.meta, 'title')).trim();
+  const first = doc.children[0];
+  if (title && !(first?.type === 'heading' && first.depth === 1))
+    out = `# ${escape(title)}${out ? `\n\n${out}` : ''}`;
+  return out ? `${out}\n` : '';
+}

@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/AprovanLabs/aprovan/main/packages/docs/spec/schema/block-definition.schema.json",
+  "title": "Block definition",
+  "description": "What a block accepts. Core, host, and extension blocks share this shape.",
+  "type": "object",
+  "properties": {
+    "description": {
+      "type": "string"
+    },
+    "body": {
+      "enum": ["content", "fallback", "none"],
+      "default": "fallback"
+    },
+    "forms": {
+      "type": "array",
+      "items": {
+        "enum": ["inline", "leaf", "container"]
+      },
+      "default": ["leaf", "container"]
+    },
+    "props": {
+      "$ref": "#/$defs/schema"
+    }
+  },
+  "$defs": {
+    "schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/type"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/type"
+              }
+            }
+          ]
+        },
+        "description": {
+          "type": "string"
+        },
+        "enum": {
+          "type": "array"
+        },
+        "properties": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/schema"
+          }
+        },
+        "required": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/$defs/schema"
+            }
+          ]
+        },
+        "items": {
+          "$ref": "#/$defs/schema"
+        },
+        "anyOf": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/schema"
+          }
+        },
+        "format": {
+          "enum": ["ref", "variable"]
+        }
+      }
+    },
+    "type": {
+      "enum": [
+        "string",
+        "number",
+        "integer",
+        "boolean",
+        "array",
+        "object",
+        "null"
+      ]
+    }
+  }
+}
