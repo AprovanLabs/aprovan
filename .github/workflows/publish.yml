@@ -31,7 +31,6 @@ jobs:
             --filter @aprovan/registry-main \
             --filter @aprovan/registry-ui \
             --filter @aprovan/native \
-            --filter @aprovan/cli \
             --filter @aprovan/patchwork \
             --filter @aprovan/editor \
             build
@@ -42,7 +41,6 @@ jobs:
             @aprovan/registry-main \
             @aprovan/registry-ui \
             @aprovan/native \
-            @aprovan/cli \
             @aprovan/patchwork \
             @aprovan/editor; do
             dir=$(pnpm --filter "$pkg" exec pwd 2>/dev/null | tail -1) || continue

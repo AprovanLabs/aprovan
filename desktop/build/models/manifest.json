@@ -1,9 +1,0 @@
-{
-  "id": "whisper-tiny.en",
-  "filename": "ggml-tiny.en.bin",
-  "sha1": "c78c86eb1a8faa21b369bcd33207cc90d64ae9df",
-  "sizeBytes": 77704715,
-  "source": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en.bin",
-  "license": "MIT",
-  "bundled": true
-}
