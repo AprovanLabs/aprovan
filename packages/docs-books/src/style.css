@@ -275,13 +275,15 @@
   font-variant-numeric: tabular-nums;
 }
 .tools {
-  display: none;
+  display: flex;
   gap: 2px;
 }
-.chapter:hover .tools,
-.chapter:focus-within .tools,
-.tools.shown {
-  display: flex;
+/* Kept in the tab order while hidden. */
+.chapter:not(:hover, :focus-within) .tools:not(.shown) {
+  position: absolute;
+  right: 0;
+  opacity: 0;
+  pointer-events: none;
 }
 .chapter:hover .count:has(+ .tools),
 .chapter:focus-within .count:has(+ .tools) {
@@ -298,8 +300,10 @@
   color: var(--fg);
 }
 @media (hover: none) {
-  .tools {
-    display: flex;
+  .chapter:not(:hover, :focus-within) .tools:not(.shown) {
+    position: static;
+    opacity: 1;
+    pointer-events: auto;
   }
 }
 .others {

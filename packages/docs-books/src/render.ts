@@ -177,7 +177,7 @@ export function render(src: string, o: RenderOptions): string {
       case 'code':
         return `<pre><code>${xml(n.value ?? '')}</code></pre>\n`;
       case 'html':
-        return /^<!--[\s\S]*-->$/u.test((n.value ?? '').trim())
+        return /^<\x21--[\s\S]*-->$/u.test((n.value ?? '').trim())
           ? ''
           : xml(n.value ?? '');
       case 'table': {

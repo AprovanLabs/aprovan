@@ -240,9 +240,13 @@ export function readExtension(source: string): Extension {
     return fail(`The bundle can't be read: ${firstLine(e)}`);
   }
   const o = map(raw, 'The bundle');
+  const code = text(o, 'code', MAX_EXTENSION);
+  // Frames rewrite these, which breaks regular expressions.
+  if (/<(\/script|!--)/iu.test(code))
+    fail('code holds "<!--" or "</script"; write the < as \\x3c');
   return {
     manifest: readManifest(own(o, 'manifest')),
-    code: text(o, 'code', MAX_EXTENSION),
+    code,
     css: text(o, 'css', MAX_EXTENSION, ''),
     hash: sha256Of(source),
   };

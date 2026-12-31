@@ -55,6 +55,11 @@ describe('manifests', () => {
       createHash('sha256').update(src).digest('hex'),
     );
   });
+  it('refuses code a frame would alter', () => {
+    expect(() =>
+      readExtension(JSON.stringify({ manifest: raw, code: '/<!--/' })),
+    ).toThrow(/x3c/u);
+  });
   it('refuses what reaches too far', () => {
     const bad = (o: object) => () => readManifest({ ...raw, ...o });
     expect(bad({ writes: ['id'] })).toThrow();
