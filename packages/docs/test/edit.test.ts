@@ -284,3 +284,38 @@ describe('relink', () => {
     expect(swap('<https://a.b> www.c.d', 'x')).toBe('<https://a.b> www.c.d');
   });
 });
+
+describe('a leaf that becomes a container', () => {
+  const fence = '```yaml props\nn: 1\n```';
+  const grow = (s: string): string =>
+    updateBlock(
+      s,
+      blocksOf(parse(s).children).find((b) => b.name === 'Embed')!,
+      { props: { n: 1 } },
+    );
+  it('lengthens the fences around it', () => {
+    const out = grow(
+      '::::Each\n:::When{bind="x"}\n::Embed{of="a"}\nAfter\n:::\n::::\n',
+    );
+    expect(out).toBe(
+      `:::::Each\n::::When{bind="x"}\n:::Embed{of="a"}\n${fence}\n:::\nAfter\n::::\n:::::\n`,
+    );
+    expect(parse(out).problems).toEqual([]);
+  });
+  it('leaves fences that are long enough', () => {
+    expect(grow('::::When\n::Embed{of="a"}\n::::')).toBe(
+      `::::When\n:::Embed{of="a"}\n${fence}\n:::\n::::`,
+    );
+  });
+  it('works inside a list', () => {
+    const out = grow('- x\n\n  ::Embed{of="a"}');
+    expect(out).toContain('\n  :::');
+    expect(parse(out).problems).toEqual([]);
+  });
+  it('works inside a quote', () => {
+    const out = grow('> :::When\n> ::Embed{of="a"}\n> After\n> :::');
+    expect(out.startsWith('> ::::When\n')).toBe(true);
+    expect(out.endsWith('> ::::')).toBe(true);
+    expect(parse(out).problems).toEqual([]);
+  });
+});

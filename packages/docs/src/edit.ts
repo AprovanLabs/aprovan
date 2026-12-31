@@ -232,6 +232,38 @@ function find(
   return { node, layout };
 }
 
+/** Lengthens the fences around a block that now needs `colons` of its own. */
+function widen(doc: Doc, node: BlockNode, colons: number): Edit[] {
+  if (colons < 3) return [];
+  const src = doc.source;
+  const edits: Edit[] = [];
+  const around = blocksOf(doc.children)
+    .filter(
+      (b) =>
+        b.form === 'container' && b.start < node.start && b.end >= node.end,
+    )
+    .reverse();
+  let need = colons;
+  for (const b of around) {
+    const l = layouts.get(b);
+    if (!l) continue;
+    const open = /^:+/u.exec(src.slice(l.at, l.open))?.[0].length ?? 0;
+    const close = /:+/u.exec(src.slice(l.close, b.end));
+    need++;
+    if (open >= need) need = open;
+    else edits.push({ start: l.at, end: l.at, text: ':'.repeat(need - open) });
+    if (close && close[0].length < need) {
+      const at = l.close + close.index;
+      edits.push({
+        start: at,
+        end: at,
+        text: ':'.repeat(need - close[0].length),
+      });
+    }
+  }
+  return edits;
+}
+
 /** Edits to the attributes on a block's opening line. */
 function attrEdits(o: Opener, set: Map<string, string | undefined>): Edit[] {
   const edits: Edit[] = [];
@@ -333,16 +365,23 @@ export function updateBlock(
     throw new DocError('invalid', 'Inline blocks take only text props');
 
   const rewrite = (): string => {
-    const out = indent(
-      writeBlock(want, node.form === 'inline' ? 'inline' : undefined),
-      layout.prefix,
-      eol,
+    const written = writeBlock(
+      want,
+      node.form === 'inline' ? 'inline' : undefined,
     );
+    const prefix =
+      node.form === 'leaf'
+        ? src
+            .slice(lineStart(src, layout.at), layout.at)
+            .replace(/[^>\s]/gu, ' ')
+        : layout.prefix;
+    const out = indent(written, prefix, eol);
     return applyEdits(src, [
+      ...widen(doc, node, /^:+/u.exec(written)![0].length),
       {
         start: layout.at,
         end: node.end,
-        text: out.slice(layout.prefix.length),
+        text: out.slice(prefix.length),
       },
     ]);
   };
