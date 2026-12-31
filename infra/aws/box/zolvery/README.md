@@ -186,10 +186,13 @@ docker exec zolvery-zolvery-1 cat /data/deletions.jsonl |
   jq -r 'select(.kind == "identity" and .value != null) | .value'
 ```
 
-Each line is `POOL:SUB`. Remove that user:
+Each line is `POOL:SUB`. Look up that user's name, which differs from `SUB` for
+Google-only users, and remove it. `None` means the user is already gone.
 
 ```bash
-aws cognito-idp admin-delete-user --user-pool-id POOL --username SUB
+aws cognito-idp list-users --user-pool-id POOL --filter 'sub = "SUB"' \
+  --query 'Users[0].Username' --output text
+aws cognito-idp admin-delete-user --user-pool-id POOL --username NAME
 ```
 
 The entry stays in the record afterward. It is harmless, because that user can
