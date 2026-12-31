@@ -94,8 +94,8 @@ Storing the key changes nothing by itself.
 
    ```bash
    (printf 'OpenRouter key: '; read -rs K; echo; printf %s "$K" |
-     aws ssm put-parameter --region REGION --name /aprovan/prd/zolvery/open-router-api-key \ # pragma: allowlist secret
-       --type SecureString --tier Standard --value file:///dev/stdin)
+     aws ssm put-parameter --region REGION --type SecureString --tier Standard \
+       --value file:///dev/stdin --name /aprovan/prd/zolvery/open-router-api-key) # pragma: allowlist secret
    ```
 
 3. Deploy the commit that is running, or a newer one:
