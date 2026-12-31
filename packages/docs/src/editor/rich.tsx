@@ -50,6 +50,7 @@ import { slug } from '../outline.js';
 import type { Views } from '../view/context.js';
 import { isOutside } from '../view/parts.js';
 import { colorOf, type Mark, type Overlays } from '../view/render.js';
+import { focusSoon } from './autofocus.js';
 import { insertBlock } from './blocks.js';
 import { check, placeholder, schemaExtensions } from './schema.js';
 import { pasted, reload, safeLink, type Reading } from './source.js';
@@ -884,17 +885,6 @@ export function Rich(props: Props): ReactNode {
     [editor],
   );
 
-  const wanted = props.autoFocus;
-  useEffect(() => {
-    if (!wanted) return;
-    // After any dialog that led here has closed.
-    const t = setTimeout(
-      () => !editor.isDestroyed && editor.commands.focus('end'),
-      30,
-    );
-    return () => clearTimeout(t);
-  }, [editor, wanted]);
-
   // Effects can run before the view is mounted.
   const mounted = (run: () => void): (() => void) => {
     if (!editor.isDestroyed) {
@@ -909,6 +899,33 @@ export function Rich(props: Props): ReactNode {
   };
   const onMount = useRef(mounted);
   onMount.current = mounted;
+
+  const wanted = props.autoFocus;
+  useEffect(() => {
+    if (!wanted) return;
+    let off = (): void => undefined;
+    const stop = onMount.current(() => {
+      const { view } = editor;
+      const root = box.current ?? view.dom;
+      // Waits for any dialog that led here to close.
+      off = focusSoon(
+        root,
+        () => editor.isDestroyed || root.contains(document.activeElement),
+        () => {
+          const { state } = view;
+          view.dispatch(
+            state.tr.setSelection(Selection.atEnd(state.doc)).scrollIntoView(),
+          );
+          // At once, so no click can land before focus does.
+          view.focus();
+        },
+      );
+    });
+    return () => {
+      stop();
+      off();
+    };
+  }, [editor, wanted]);
 
   useEffect(
     () =>
