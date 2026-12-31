@@ -13,9 +13,10 @@ const isPeer = (path) =>
   peers.some((p) => path === p || path.startsWith(`${p}/`));
 
 const entries = { index: 'src/index.ts', 'board-model': 'src/board/index.ts' };
+const tools = {};
 for (const [name, target] of Object.entries(pkg.exports))
   if (target.import && name !== '.' && name !== './board-model')
-    entries[name.slice(2)] = target.types
+    (name === './vite' ? tools : entries)[name.slice(2)] = target.types
       .replace('./dist/types/', 'src/')
       .replace('.d.ts', '.ts');
 
@@ -58,6 +59,18 @@ const needs = (file, seen = new Set()) => {
 };
 for (const core of ['dist/index.js', 'dist/board-model.js', 'dist/data.js'])
   if (needs(core).length) throw new Error(`${core} imports ${needs(core)}`);
+
+// Build tools run in Node.
+await build({
+  absWorkingDir: root,
+  entryPoints: tools,
+  outdir: 'dist',
+  bundle: true,
+  format: 'esm',
+  platform: 'node',
+  target: 'node20',
+  logLevel: 'warning',
+});
 
 const styles = [
   'src/view/view.css',

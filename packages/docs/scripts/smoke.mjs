@@ -20,6 +20,8 @@ try {
     'dist/board-model.js',
     'dist/data.js',
     'dist/view.js',
+    'dist/board.js',
+    'dist/vite.js',
     'dist/styles.css',
     'dist/THIRD-PARTY-NOTICES.md',
     'dist/types/index.d.ts',

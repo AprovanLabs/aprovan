@@ -259,6 +259,20 @@ Controls bound to saved variables write through `host.files.write`, or through a
 
 A `Host` supplies files and navigation. `Views` adds what the app draws itself: `blocks` by name and `files` for kinds of files. The same views serve documents, decks, and whiteboards. `Overlays` attach a color, a mark, and trailing content to sections. `Saves` in the core keeps autosave and conflicts for open files. `parse(source, { lenient: true })` also reads unquoted lists and `::When` … `::`.
 
+### Draw on whiteboards
+
+`@aprovan/docs/board` shows and edits whiteboards with Excalidraw 0.18.1, an optional peer dependency that loads only when a board is shown. Add `boardAssets()` from `@aprovan/docs/vite` to the Vite config to serve its fonts with the app.
+
+```tsx
+import { Board, boards } from '@aprovan/docs/board';
+
+<DocsProvider host={host} views={{ files: [boards, view], pause }}>
+  <Board path="plan.excalidraw" version={{ text, rev }} actions={(selected) => <Ask on={selected} />} />
+</DocsProvider>;
+```
+
+Cards use the same `Views` as documents. Elements with a `choice` get a control, and `overlays` attach to any element by id.
+
 ## API
 
 | Area | Functions |
@@ -280,6 +294,8 @@ A `Host` supplies files and navigation. `Views` adds what the app draws itself: 
 | `/view` | `DocsProvider`, `Document`, `Deck`, `Embed`, `Excerpt`, `FileContent`, `DocScope`, `Nodes`, `BlockContent`, `useDocs`, `useScope`, `useSaver` |
 | `/widgets` | `widgets`, `blockCalls`, `Scheduler`, `Slots`, `Pause` |
 | `/data` | `load`, `loadFrom`, `loadSources`, `query`, `affects`, `snapshot`, `readData`, `select`, `passes`, `natural`, `countWords` |
+| `/board` | `Board`, `BoardPreview`, `boards`, `setBoardAssets` |
+| `/vite` | `boardAssets` |
 | `/board-model` | `parseBoard`, `writeBoard`, `expandBoard`, `shortenBoard`, `patchBoard`, `mergeBoards`, `blockIn`, `embedIn`, `embedFields`, `boardRefs`, `relinkBoard`, `followBoardMoves`, `describeBoard`, `framesOf`, `cardSize`, `boxOf`, `freeSpot`, `choiceIn`, `boardAnswers`, `chooseOnBoard`, `showValue` |
 
 ## Develop
