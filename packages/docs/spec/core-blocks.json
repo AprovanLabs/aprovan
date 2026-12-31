@@ -1,0 +1,281 @@
+{
+  "Embed": {
+    "description": "Shows another file. Other props are inputs to a widget.",
+    "body": "fallback",
+    "props": {
+      "type": "object",
+      "properties": {
+        "of": {
+          "type": "string",
+          "format": "ref"
+        }
+      },
+      "required": ["of"]
+    }
+  },
+  "Callout": {
+    "description": "Sets content apart.",
+    "body": "content",
+    "props": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "badge": {
+          "type": "string"
+        },
+        "tone": {
+          "enum": ["info", "good", "warn", "bad"]
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "Metrics": {
+    "description": "A row of labeled figures.",
+    "body": "fallback",
+    "props": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": ["string", "number", "boolean"]
+              },
+              "value": {
+                "type": ["string", "number", "boolean"]
+              },
+              "note": {
+                "type": ["string", "number", "boolean"]
+              }
+            },
+            "required": ["value"]
+          }
+        }
+      },
+      "required": ["items"],
+      "additionalProperties": false
+    }
+  },
+  "Bars": {
+    "description": "Horizontal bars scaled to the largest value.",
+    "body": "fallback",
+    "props": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": ["string", "number", "boolean"]
+              },
+              "value": {
+                "type": "number"
+              },
+              "note": {
+                "type": ["string", "number", "boolean"]
+              }
+            },
+            "required": ["value"]
+          }
+        },
+        "unit": {
+          "type": "string"
+        }
+      },
+      "required": ["items"],
+      "additionalProperties": false
+    }
+  },
+  "Table": {
+    "description": "A table from `data` records or from `columns` and `rows`.",
+    "body": "fallback",
+    "props": {
+      "type": "object",
+      "properties": {
+        "columns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "array"
+          }
+        },
+        "data": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "When": {
+    "description": "Shows its content when a value is true or equals `is`.",
+    "body": "content",
+    "forms": ["container"],
+    "props": {
+      "type": "object",
+      "properties": {
+        "value": {},
+        "bind": {
+          "type": "string",
+          "format": "variable"
+        },
+        "is": {
+          "type": ["string", "number", "boolean"]
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "Each": {
+    "description": "Repeats its content for each item, available as `item`.",
+    "body": "content",
+    "forms": ["container"],
+    "props": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array"
+        }
+      },
+      "required": ["items"],
+      "additionalProperties": false
+    }
+  },
+  "Choice": {
+    "description": "Picks one of several values.",
+    "body": "none",
+    "forms": ["leaf", "container"],
+    "props": {
+      "type": "object",
+      "properties": {
+        "bind": {
+          "type": "string",
+          "format": "variable"
+        },
+        "label": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": ["bind"],
+      "additionalProperties": false
+    }
+  },
+  "Toggle": {
+    "description": "Turns a boolean on or off.",
+    "body": "none",
+    "forms": ["leaf", "container"],
+    "props": {
+      "type": "object",
+      "properties": {
+        "bind": {
+          "type": "string",
+          "format": "variable"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": ["bind"],
+      "additionalProperties": false
+    }
+  },
+  "Slider": {
+    "description": "Picks a number in a range.",
+    "body": "none",
+    "forms": ["leaf", "container"],
+    "props": {
+      "type": "object",
+      "properties": {
+        "bind": {
+          "type": "string",
+          "format": "variable"
+        },
+        "label": {
+          "type": "string"
+        },
+        "min": {
+          "type": "number"
+        },
+        "max": {
+          "type": "number"
+        },
+        "step": {
+          "type": "number"
+        }
+      },
+      "required": ["bind"],
+      "additionalProperties": false
+    }
+  },
+  "Input": {
+    "description": "Takes typed text or a number.",
+    "body": "none",
+    "forms": ["leaf", "container"],
+    "props": {
+      "type": "object",
+      "properties": {
+        "bind": {
+          "type": "string",
+          "format": "variable"
+        },
+        "label": {
+          "type": "string"
+        },
+        "placeholder": {
+          "type": "string"
+        }
+      },
+      "required": ["bind"],
+      "additionalProperties": false
+    }
+  },
+  "var": {
+    "description": "Shows the value of a variable.",
+    "body": "none",
+    "forms": ["inline", "leaf"],
+    "props": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "format": "variable"
+        },
+        "format": {
+          "enum": ["text", "number", "integer", "percent", "usd", "ratio"]
+        }
+      },
+      "required": ["name"],
+      "additionalProperties": false
+    }
+  },
+  "notes": {
+    "description": "Speaker notes, hidden from readers.",
+    "body": "content",
+    "forms": ["container"],
+    "props": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    }
+  }
+}

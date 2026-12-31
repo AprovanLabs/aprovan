@@ -1,0 +1,1025 @@
+[
+  {
+    "name": "plain markdown",
+    "source": [
+      "# Title",
+      "",
+      "Some *emphasis*, **strong**, ~~gone~~ and `code`.",
+      "",
+      "- [x] done",
+      "- [ ] todo",
+      "",
+      "| a | b |",
+      "| :- | -: |",
+      "| 1 | 2 |"
+    ],
+    "expect": {
+      "tree": [
+        {
+          "type": "heading",
+          "depth": 1,
+          "children": [
+            {
+              "type": "text",
+              "value": "Title"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "children": [
+            {
+              "type": "text",
+              "value": "Some "
+            },
+            {
+              "type": "emphasis",
+              "children": [
+                {
+                  "type": "text",
+                  "value": "emphasis"
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "value": ", "
+            },
+            {
+              "type": "strong",
+              "children": [
+                {
+                  "type": "text",
+                  "value": "strong"
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "value": ", "
+            },
+            {
+              "type": "delete",
+              "children": [
+                {
+                  "type": "text",
+                  "value": "gone"
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "value": " and "
+            },
+            {
+              "type": "inlineCode",
+              "value": "code"
+            },
+            {
+              "type": "text",
+              "value": "."
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "ordered": false,
+          "spread": false,
+          "children": [
+            {
+              "type": "listItem",
+              "checked": true,
+              "children": [
+                {
+                  "type": "paragraph",
+                  "children": [
+                    {
+                      "type": "text",
+                      "value": "done"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "listItem",
+              "checked": false,
+              "children": [
+                {
+                  "type": "paragraph",
+                  "children": [
+                    {
+                      "type": "text",
+                      "value": "todo"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "table",
+          "align": ["left", "right"],
+          "children": [
+            {
+              "type": "tableRow",
+              "children": [
+                {
+                  "type": "tableCell",
+                  "children": [
+                    {
+                      "type": "text",
+                      "value": "a"
+                    }
+                  ]
+                },
+                {
+                  "type": "tableCell",
+                  "children": [
+                    {
+                      "type": "text",
+                      "value": "b"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "tableRow",
+              "children": [
+                {
+                  "type": "tableCell",
+                  "children": [
+                    {
+                      "type": "text",
+                      "value": "1"
+                    }
+                  ]
+                },
+                {
+                  "type": "tableCell",
+                  "children": [
+                    {
+                      "type": "text",
+                      "value": "2"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "frontmatter keeps other keys",
+    "source": [
+      "---",
+      "doc: 1",
+      "id: abc123",
+      "title: Reading concepts",
+      "summary: What we tried.",
+      "tags: [research, reading]",
+      "links: [other.md]",
+      "owner: { team: design }",
+      "---",
+      "",
+      "Body."
+    ],
+    "expect": {
+      "meta": {
+        "doc": 1,
+        "id": "abc123",
+        "title": "Reading concepts",
+        "summary": "What we tried.",
+        "tags": ["research", "reading"],
+        "links": ["other.md"],
+        "owner": {
+          "team": "design"
+        }
+      },
+      "tree": [
+        {
+          "type": "paragraph",
+          "children": [
+            {
+              "type": "text",
+              "value": "Body."
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "state declarations",
+    "source": [
+      "---",
+      "state:",
+      "  lang: { type: enum, values: [es, en], default: en, labels: { es: Español } }",
+      "  on: { type: boolean, default: true }",
+      "  n: { type: number, default: 5, min: 0, max: 10, step: 1 }",
+      "  who: { type: string, default: Ada }",
+      "  guessed: { default: 3 }",
+      "  picked: { values: [a, b] }",
+      "---"
+    ],
+    "expect": {
+      "meta": {
+        "state": {
+          "lang": {
+            "type": "enum",
+            "values": ["es", "en"],
+            "default": "en",
+            "labels": {
+              "es": "Español"
+            }
+          },
+          "on": {
+            "type": "boolean",
+            "default": true
+          },
+          "n": {
+            "type": "number",
+            "default": 5,
+            "min": 0,
+            "max": 10,
+            "step": 1
+          },
+          "who": {
+            "type": "string",
+            "default": "Ada"
+          },
+          "guessed": {
+            "default": 3
+          },
+          "picked": {
+            "values": ["a", "b"]
+          }
+        }
+      },
+      "state": {
+        "lang": {
+          "type": "enum",
+          "default": "en",
+          "values": ["es", "en"],
+          "labels": {
+            "es": "Español"
+          }
+        },
+        "on": {
+          "type": "boolean",
+          "default": true
+        },
+        "n": {
+          "type": "number",
+          "default": 5,
+          "min": 0,
+          "max": 10,
+          "step": 1
+        },
+        "who": {
+          "type": "string",
+          "default": "Ada"
+        },
+        "guessed": {
+          "type": "number",
+          "default": 3
+        },
+        "picked": {
+          "type": "enum",
+          "default": "a",
+          "values": ["a", "b"]
+        }
+      },
+      "tree": []
+    }
+  },
+  {
+    "name": "invalid state is skipped",
+    "source": [
+      "---",
+      "state:",
+      "  item: { type: string, default: x }",
+      "  odd: { type: date }",
+      "  empty: { type: enum, values: [] }",
+      "  n: { type: number, default: 50, max: 10 }",
+      "---"
+    ],
+    "expect": {
+      "meta": {
+        "state": {
+          "item": {
+            "type": "string",
+            "default": "x"
+          },
+          "odd": {
+            "type": "date"
+          },
+          "empty": {
+            "type": "enum",
+            "values": []
+          },
+          "n": {
+            "type": "number",
+            "default": 50,
+            "max": 10
+          }
+        }
+      },
+      "state": {
+        "n": {
+          "type": "number",
+          "default": 0,
+          "max": 10
+        }
+      },
+      "tree": [],
+      "problems": ["frontmatter", "frontmatter", "frontmatter", "frontmatter"]
+    }
+  },
+  {
+    "name": "leaf block",
+    "source": [
+      "::Embed{of=\"demo.tsx\" speed=\"2\"}",
+      "",
+      "::Callout[Heads up]{#note tone=warn}"
+    ],
+    "expect": {
+      "tree": [
+        {
+          "type": "block",
+          "form": "leaf",
+          "name": "Embed",
+          "props": {
+            "of": "demo.tsx",
+            "speed": "2"
+          }
+        },
+        {
+          "type": "block",
+          "form": "leaf",
+          "name": "Callout",
+          "id": "note",
+          "label": "Heads up",
+          "props": {
+            "tone": "warn"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "attributes",
+    "source": [
+      "::Thing{a=\"x &amp; y\" b='say \"hi\"' c=bare flag .wide id=t1}"
+    ],
+    "expect": {
+      "tree": [
+        {
+          "type": "block",
+          "form": "leaf",
+          "name": "Thing",
+          "id": "t1",
+          "props": {
+            "a": "x & y",
+            "b": "say \"hi\"",
+            "c": "bare",
+            "flag": "",
+            "class": "wide"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "container with fallback",
+    "source": [
+      ":::Embed{of=\"../demos/reader.tsx\" lang=\"$lang\"}",
+      "[Open the reader source](../demos/reader.tsx)",
+      ":::"
+    ],
+    "expect": {
+      "tree": [
+        {
+          "type": "block",
+          "form": "container",
+          "name": "Embed",
+          "props": {
+            "of": "../demos/reader.tsx",
+            "lang": "$lang"
+          },
+          "body": "[Open the reader source](../demos/reader.tsx)",
+          "children": [
+            {
+              "type": "paragraph",
+              "children": [
+                {
+                  "type": "link",
+                  "url": "../demos/reader.tsx",
+                  "children": [
+                    {
+                      "type": "text",
+                      "value": "Open the reader source"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "yaml props",
+    "source": [
+      ":::Chart{kind=\"bar\"}",
+      "```yaml props",
+      "data: [{ label: Lookup, value: 40 }, { label: Recall, value: 12 }]",
+      "stacked: true",
+      "```",
+      ":::"
+    ],
+    "expect": {
+      "tree": [
+        {
+          "type": "block",
+          "form": "container",
+          "name": "Chart",
+          "props": {
+            "kind": "bar",
+            "data": [
+              {
+                "label": "Lookup",
+                "value": 40
+              },
+              {
+                "label": "Recall",
+                "value": 12
+              }
+            ],
+            "stacked": true
+          },
+          "body": ""
+        }
+      ]
+    }
+  },
+  {
+    "name": "json props override attributes",
+    "source": [
+      ":::Chart[Sales]{kind=\"bar\" unit=\"usd\"}",
+      "```json props",
+      "{ \"kind\": \"line\", \"max\": 9 }",
+      "```",
+      "",
+      "Fallback text.",
+      ":::"
+    ],
+    "expect": {
+      "tree": [
+        {
+          "type": "block",
+          "form": "container",
+          "name": "Chart",
+          "label": "Sales",
+          "props": {
+            "kind": "line",
+            "unit": "usd",
+            "max": 9
+          },
+          "body": "Fallback text.",
+          "children": [
+            {
+              "type": "paragraph",
+              "children": [
+                {
+                  "type": "text",
+                  "value": "Fallback text."
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "nested containers",
+    "source": [
+      "::::When{value=\"$on\"}",
+      ":::Callout{title=\"Inner\"}",
+      "Inside.",
+      ":::",
+      "::::"
+    ],
+    "expect": {
+      "tree": [
+        {
+          "type": "block",
+          "form": "container",
+          "name": "When",
+          "props": {
+            "value": "$on"
+          },
+          "body": ":::Callout{title=\"Inner\"}\nInside.\n:::",
+          "children": [
+            {
+              "type": "block",
+              "form": "container",
+              "name": "Callout",
+              "props": {
+                "title": "Inner"
+              },
+              "body": "Inside.",
+              "children": [
+                {
+                  "type": "paragraph",
+                  "children": [
+                    {
+                      "type": "text",
+                      "value": "Inside."
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "container inside a quote and a list",
+    "source": [
+      "> :::Callout",
+      "> one",
+      ">",
+      "> - two",
+      "> :::",
+      "",
+      "- :::Callout",
+      "  three",
+      "",
+      "  four",
+      "  :::"
+    ],
+    "expect": {
+      "tree": [
+        {
+          "type": "blockquote",
+          "children": [
+            {
+              "type": "block",
+              "form": "container",
+              "name": "Callout",
+              "props": {},
+              "body": "one\n\n- two",
+              "children": [
+                {
+                  "type": "paragraph",
+                  "children": [
+                    {
+                      "type": "text",
+                      "value": "one"
+                    }
+                  ]
+                },
+                {
+                  "type": "list",
+                  "ordered": false,
+                  "spread": false,
+                  "children": [
+                    {
+                      "type": "listItem",
+                      "children": [
+                        {
+                          "type": "paragraph",
+                          "children": [
+                            {
+                              "type": "text",
+                              "value": "two"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "ordered": false,
+          "spread": false,
+          "children": [
+            {
+              "type": "listItem",
+              "children": [
+                {
+                  "type": "block",
+                  "form": "container",
+                  "name": "Callout",
+                  "props": {},
+                  "body": "three\n\nfour",
+                  "children": [
+                    {
+                      "type": "paragraph",
+                      "children": [
+                        {
+                          "type": "text",
+                          "value": "three"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "paragraph",
+                      "children": [
+                        {
+                          "type": "text",
+                          "value": "four"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "variables in text",
+    "source": [
+      "Hello :var{name=\"who\"} and {{who}}. Total :var{name=\"n\" format=\"usd\"}."
+    ],
+    "expect": {
+      "tree": [
+        {
+          "type": "paragraph",
+          "children": [
+            {
+              "type": "text",
+              "value": "Hello "
+            },
+            {
+              "type": "block",
+              "form": "inline",
+              "name": "var",
+              "props": {
+                "name": "who"
+              }
+            },
+            {
+              "type": "text",
+              "value": " and {{who}}. Total "
+            },
+            {
+              "type": "block",
+              "form": "inline",
+              "name": "var",
+              "props": {
+                "name": "n",
+                "format": "usd"
+              }
+            },
+            {
+              "type": "text",
+              "value": "."
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "colons in prose stay text",
+    "source": [
+      "Meet at 10:30, ratio 2:1, note:this and :var alone. std::vector."
+    ],
+    "expect": {
+      "tree": [
+        {
+          "type": "paragraph",
+          "children": [
+            {
+              "type": "text",
+              "value": "Meet at 10:30, ratio 2:1, note:this and :var alone. std::vector."
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "directives in code stay code",
+    "source": [
+      "```md",
+      "::Embed{of=\"a.md\"}",
+      "```",
+      "",
+      "Use `::Embed{of=\"a.md\"}` here."
+    ],
+    "expect": {
+      "tree": [
+        {
+          "type": "code",
+          "value": "::Embed{of=\"a.md\"}",
+          "lang": "md"
+        },
+        {
+          "type": "paragraph",
+          "children": [
+            {
+              "type": "text",
+              "value": "Use "
+            },
+            {
+              "type": "inlineCode",
+              "value": "::Embed{of=\"a.md\"}"
+            },
+            {
+              "type": "text",
+              "value": " here."
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "raw html is kept as written",
+    "source": ["<div onclick=\"x()\">hi</div>"],
+    "expect": {
+      "tree": [
+        {
+          "type": "html",
+          "value": "<div onclick=\"x()\">hi</div>"
+        }
+      ]
+    }
+  },
+  {
+    "name": "unknown block is preserved",
+    "source": [":::Mystery{level=\"3\"}", "Whatever this is.", ":::"],
+    "expect": {
+      "tree": [
+        {
+          "type": "block",
+          "form": "container",
+          "name": "Mystery",
+          "props": {
+            "level": "3"
+          },
+          "body": "Whatever this is.",
+          "children": [
+            {
+              "type": "paragraph",
+              "children": [
+                {
+                  "type": "text",
+                  "value": "Whatever this is."
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "broken props affect one block",
+    "source": [
+      ":::Chart",
+      "```yaml props",
+      "data: [unclosed",
+      "```",
+      "Fallback.",
+      ":::",
+      "",
+      "After."
+    ],
+    "expect": {
+      "tree": [
+        {
+          "type": "block",
+          "form": "container",
+          "name": "Chart",
+          "props": {},
+          "body": "Fallback.",
+          "broken": true,
+          "children": [
+            {
+              "type": "paragraph",
+              "children": [
+                {
+                  "type": "text",
+                  "value": "Fallback."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "children": [
+            {
+              "type": "text",
+              "value": "After."
+            }
+          ]
+        }
+      ],
+      "problems": ["props"]
+    }
+  },
+  {
+    "name": "props must be a mapping",
+    "source": [":::Chart", "```json props", "[1, 2]", "```", ":::"],
+    "expect": {
+      "tree": [
+        {
+          "type": "block",
+          "form": "container",
+          "name": "Chart",
+          "props": {},
+          "body": "",
+          "broken": true
+        }
+      ],
+      "problems": ["props"]
+    }
+  },
+  {
+    "name": "unclosed container affects only its line",
+    "source": [
+      ":::Callout{title=\"Oops\"}",
+      "This stays ordinary.",
+      "",
+      "## Next"
+    ],
+    "expect": {
+      "tree": [
+        {
+          "type": "block",
+          "form": "container",
+          "name": "Callout",
+          "props": {
+            "title": "Oops"
+          },
+          "body": "",
+          "broken": true
+        },
+        {
+          "type": "paragraph",
+          "children": [
+            {
+              "type": "text",
+              "value": "This stays ordinary."
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "depth": 2,
+          "children": [
+            {
+              "type": "text",
+              "value": "Next"
+            }
+          ]
+        }
+      ],
+      "problems": ["unclosed"]
+    }
+  },
+  {
+    "name": "malformed opener stays text",
+    "source": ["::Embed{of=\"a.md\" speed=[1, 2]}"],
+    "expect": {
+      "tree": [
+        {
+          "type": "paragraph",
+          "children": [
+            {
+              "type": "text",
+              "value": "::Embed{of=\"a.md\" speed=[1, 2]}"
+            }
+          ]
+        }
+      ],
+      "problems": ["syntax"]
+    }
+  },
+  {
+    "name": "duplicate ids",
+    "source": ["::A{#x}", "", "::B{#x}"],
+    "expect": {
+      "tree": [
+        {
+          "type": "block",
+          "form": "leaf",
+          "name": "A",
+          "id": "x",
+          "props": {}
+        },
+        {
+          "type": "block",
+          "form": "leaf",
+          "name": "B",
+          "id": "x",
+          "props": {}
+        }
+      ],
+      "problems": ["duplicate-id"]
+    }
+  },
+  {
+    "name": "newer major version is read-only",
+    "source": ["---", "doc: 2", "---", "Hello."],
+    "expect": {
+      "version": 2,
+      "readOnly": true,
+      "meta": {
+        "doc": 2
+      },
+      "tree": [
+        {
+          "type": "paragraph",
+          "children": [
+            {
+              "type": "text",
+              "value": "Hello."
+            }
+          ]
+        }
+      ],
+      "problems": ["newer-version"]
+    }
+  },
+  {
+    "name": "invalid version",
+    "source": ["---", "doc: one", "---"],
+    "expect": {
+      "meta": {
+        "doc": "one"
+      },
+      "tree": [],
+      "problems": ["version"]
+    }
+  },
+  {
+    "name": "invalid frontmatter",
+    "source": ["---", "title: [oops", "---", "Body."],
+    "expect": {
+      "tree": [
+        {
+          "type": "paragraph",
+          "children": [
+            {
+              "type": "text",
+              "value": "Body."
+            }
+          ]
+        }
+      ],
+      "problems": ["frontmatter"]
+    }
+  },
+  {
+    "name": "crlf line endings",
+    "source": "---\r\ntitle: T\r\n---\r\n\r\n:::Callout\r\nHi\r\n:::\r\n",
+    "expect": {
+      "meta": {
+        "title": "T"
+      },
+      "tree": [
+        {
+          "type": "block",
+          "form": "container",
+          "name": "Callout",
+          "props": {},
+          "body": "Hi",
+          "children": [
+            {
+              "type": "paragraph",
+              "children": [
+                {
+                  "type": "text",
+                  "value": "Hi"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+]

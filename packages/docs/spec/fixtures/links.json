@@ -1,0 +1,339 @@
+[
+  {
+    "name": "every kind of reference",
+    "source": [
+      "---",
+      "links: [related.md, https://example.com]",
+      "import:",
+      "  Chart: ./widgets/chart.tsx",
+      "  Poll: \"@acme/poll#Poll\"",
+      "---",
+      "See [setup](setup.md#install), ![shot](img/shot.png) and [ref][r].",
+      "",
+      "::Embed{of=\"../demo.tsx\"}",
+      "",
+      ":::Embed",
+      "```yaml props",
+      "of: data.json",
+      "```",
+      "[Data](data.json)",
+      ":::",
+      "",
+      "[r]: /shared.md"
+    ],
+    "path": "docs/index.md",
+    "expect": {
+      "refs": [
+        {
+          "ref": "related.md",
+          "kind": "meta",
+          "target": {
+            "type": "local",
+            "path": "docs/related.md"
+          }
+        },
+        {
+          "ref": "https://example.com",
+          "kind": "meta",
+          "target": {
+            "type": "external",
+            "url": "https://example.com"
+          }
+        },
+        {
+          "ref": "./widgets/chart.tsx",
+          "kind": "import",
+          "target": {
+            "type": "local",
+            "path": "docs/widgets/chart.tsx"
+          }
+        },
+        {
+          "ref": "setup.md#install",
+          "kind": "link",
+          "target": {
+            "type": "local",
+            "path": "docs/setup.md",
+            "hash": "install"
+          }
+        },
+        {
+          "ref": "img/shot.png",
+          "kind": "image",
+          "target": {
+            "type": "local",
+            "path": "docs/img/shot.png"
+          }
+        },
+        {
+          "ref": "../demo.tsx",
+          "kind": "embed",
+          "target": {
+            "type": "local",
+            "path": "demo.tsx"
+          }
+        },
+        {
+          "ref": "data.json",
+          "kind": "embed",
+          "target": {
+            "type": "local",
+            "path": "docs/data.json"
+          }
+        },
+        {
+          "ref": "data.json",
+          "kind": "link",
+          "target": {
+            "type": "local",
+            "path": "docs/data.json"
+          }
+        },
+        {
+          "ref": "/shared.md",
+          "kind": "link",
+          "target": {
+            "type": "local",
+            "path": "shared.md"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "moving a target",
+    "source": [
+      "---",
+      "links: [old/a.md]",
+      "import: { Chart: ./old/chart.tsx }",
+      "---",
+      "[A](old/a.md#part) [B](./old/a.md \"Title\") [C](</old/a.md>) [D](keep.md) [E](#here)",
+      "",
+      "::Embed{of='old/chart.tsx' n=\"1\"}"
+    ],
+    "path": "index.md",
+    "moves": {
+      "old": "new/place"
+    },
+    "expect": {
+      "refs": [
+        {
+          "ref": "old/a.md",
+          "kind": "meta",
+          "target": {
+            "type": "local",
+            "path": "old/a.md"
+          }
+        },
+        {
+          "ref": "./old/chart.tsx",
+          "kind": "import",
+          "target": {
+            "type": "local",
+            "path": "old/chart.tsx"
+          }
+        },
+        {
+          "ref": "old/a.md#part",
+          "kind": "link",
+          "target": {
+            "type": "local",
+            "path": "old/a.md",
+            "hash": "part"
+          }
+        },
+        {
+          "ref": "./old/a.md",
+          "kind": "link",
+          "target": {
+            "type": "local",
+            "path": "old/a.md"
+          }
+        },
+        {
+          "ref": "/old/a.md",
+          "kind": "link",
+          "target": {
+            "type": "local",
+            "path": "old/a.md"
+          }
+        },
+        {
+          "ref": "keep.md",
+          "kind": "link",
+          "target": {
+            "type": "local",
+            "path": "keep.md"
+          }
+        },
+        {
+          "ref": "#here",
+          "kind": "link",
+          "target": {
+            "type": "local",
+            "path": "index.md",
+            "hash": "here"
+          }
+        },
+        {
+          "ref": "old/chart.tsx",
+          "kind": "embed",
+          "target": {
+            "type": "local",
+            "path": "old/chart.tsx"
+          }
+        }
+      ],
+      "moved": [
+        "---",
+        "links: [new/place/a.md]",
+        "import: { Chart: ./new/place/chart.tsx }",
+        "---",
+        "[A](new/place/a.md#part) [B](./new/place/a.md \"Title\") [C](</new/place/a.md>) [D](keep.md) [E](#here)",
+        "",
+        "::Embed{of='new/place/chart.tsx' n=\"1\"}"
+      ]
+    }
+  },
+  {
+    "name": "moving the document itself",
+    "source": [
+      "[Sibling](b.md) [Up](../top.md) [Rooted](/top.md)",
+      "",
+      "::Embed{of=\"b.md\"}"
+    ],
+    "path": "one/a.md",
+    "moves": {
+      "one/a.md": "two/deep/a.md"
+    },
+    "expect": {
+      "refs": [
+        {
+          "ref": "b.md",
+          "kind": "link",
+          "target": {
+            "type": "local",
+            "path": "one/b.md"
+          }
+        },
+        {
+          "ref": "../top.md",
+          "kind": "link",
+          "target": {
+            "type": "local",
+            "path": "top.md"
+          }
+        },
+        {
+          "ref": "/top.md",
+          "kind": "link",
+          "target": {
+            "type": "local",
+            "path": "top.md"
+          }
+        },
+        {
+          "ref": "b.md",
+          "kind": "embed",
+          "target": {
+            "type": "local",
+            "path": "one/b.md"
+          }
+        }
+      ],
+      "moved": [
+        "[Sibling](../../one/b.md) [Up](../../top.md) [Rooted](/top.md)",
+        "",
+        "::Embed{of=\"../../one/b.md\"}"
+      ]
+    }
+  },
+  {
+    "name": "moving a whole folder keeps inner links",
+    "source": ["[Sibling](b.md) [Up](../top.md)"],
+    "path": "one/a.md",
+    "moves": {
+      "one": "x/one"
+    },
+    "expect": {
+      "refs": [
+        {
+          "ref": "b.md",
+          "kind": "link",
+          "target": {
+            "type": "local",
+            "path": "one/b.md"
+          }
+        },
+        {
+          "ref": "../top.md",
+          "kind": "link",
+          "target": {
+            "type": "local",
+            "path": "top.md"
+          }
+        }
+      ],
+      "moved": ["[Sibling](b.md) [Up](../../top.md)"]
+    }
+  },
+  {
+    "name": "spaces are encoded",
+    "source": ["[A](a.md)", "", "::Embed{of=\"a.md\"}"],
+    "path": "index.md",
+    "moves": {
+      "a.md": "my notes.md"
+    },
+    "expect": {
+      "refs": [
+        {
+          "ref": "a.md",
+          "kind": "link",
+          "target": {
+            "type": "local",
+            "path": "a.md"
+          }
+        },
+        {
+          "ref": "a.md",
+          "kind": "embed",
+          "target": {
+            "type": "local",
+            "path": "a.md"
+          }
+        }
+      ],
+      "moved": ["[A](my%20notes.md)", "", "::Embed{of=\"my%20notes.md\"}"]
+    }
+  },
+  {
+    "name": "folder links follow their page",
+    "source": ["[Guide](guide/) [Gone](missing.md)"],
+    "path": "index.md",
+    "files": ["index.md", "guide/README.md"],
+    "moves": {
+      "guide": "manual"
+    },
+    "expect": {
+      "refs": [
+        {
+          "ref": "guide/",
+          "kind": "link",
+          "target": {
+            "type": "local",
+            "path": "guide"
+          }
+        },
+        {
+          "ref": "missing.md",
+          "kind": "link",
+          "target": {
+            "type": "local",
+            "path": "missing.md"
+          }
+        }
+      ],
+      "moved": ["[Guide](manual/) [Gone](missing.md)"]
+    }
+  }
+]

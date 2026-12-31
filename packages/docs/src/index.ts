@@ -1,0 +1,113 @@
+export { DocError, type DocErrorCode, type Json, type Props } from './json.js';
+export type { Span } from './markdown.js';
+
+export {
+  VERSION,
+  parse,
+  walk,
+  blocksOf,
+  isBlock,
+  sourceOf,
+  textOf,
+  toBlock,
+  type Block,
+  type BlockNode,
+  type Doc,
+  type Form,
+  type MarkdownNode,
+  type MarkdownType,
+  type Node,
+  type Problem,
+  type ProblemCode,
+} from './parse.js';
+
+export {
+  extensionOf,
+  isMarkdown,
+  isMedia,
+  kindOf,
+  mediaType,
+  normalizePath,
+  relativePath,
+  stemOf,
+  type FileKind,
+} from './files.js';
+export {
+  encodePath,
+  formatRef,
+  resolveRef,
+  type RefStyle,
+  type Target,
+} from './refs.js';
+export { fileTree, type Located, type Tree, type TreeOptions } from './tree.js';
+export {
+  followMoves,
+  refsOf,
+  relink,
+  type MoveOptions,
+  type Moves,
+  type Ref,
+  type RefOptions,
+} from './links.js';
+
+export {
+  anchor,
+  describe,
+  sections,
+  slides,
+  slug,
+  type Description,
+  type Section,
+  type Slide,
+} from './outline.js';
+
+export {
+  bindingOf,
+  defaults,
+  fill,
+  format,
+  lookup,
+  misfit,
+  resolveValue,
+  type Scalar,
+  type Variable,
+  type VariableType,
+} from './values.js';
+export {
+  CORE_BLOCKS,
+  eachItems,
+  isShown,
+  propsOf,
+  tableOf,
+  type BlockDef,
+  type BlockDefs,
+  type Schema,
+  type SchemaType,
+} from './blocks.js';
+
+export {
+  applyEdits,
+  replaceSection,
+  setMeta,
+  updateBlock,
+  writeBlock,
+  type BlockChange,
+  type Edit,
+} from './edit.js';
+export {
+  merge,
+  settle,
+  type Conflict,
+  type Merged,
+  type MergeOptions,
+} from './merge.js';
+export { toPlain, type PlainOptions } from './plain.js';
+export { validate, type ValidateOptions } from './validate.js';
+export { revOf } from './rev.js';
+export {
+  callService,
+  type FileEntry,
+  type Host,
+  type HostFiles,
+  type Service,
+} from './host.js';
