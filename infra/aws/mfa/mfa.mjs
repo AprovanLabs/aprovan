@@ -140,6 +140,8 @@ export function setup(c, apply, log = console.log, extra = []) {
   if (id) {
     if (!all.some((x) => x.ClientId === id)) fail(`client ${id} from ${c.recordName} is gone; delete that parameter to create another`);
     client = describe(id);
+    // google/google.mjs may have added Google sign-in.
+    if (same(client.SupportedIdentityProviders, ["COGNITO", "Google"])) want.SupportedIdentityProviders = ["COGNITO", "Google"];
     const off = Object.keys(want).filter((k) => !same(client[k], want[k]));
     if (client.ClientSecret) off.push("ClientSecret");
     if (off.length) fail(`${CLIENT} differs in ${off.join(", ")}; fix or delete it`);
@@ -281,7 +283,7 @@ export async function enroll({ call, mfa }, Username, io) {
 }
 
 /** Runs one AWS CLI command. Input goes through a private file, off the command line. */
-function aws(service, command, input, region) {
+export function aws(service, command, input, region) {
   const dir = mkdtempSync(join(tmpdir(), "mfa-"));
   try {
     const file = join(dir, "in.json");
