@@ -8,7 +8,8 @@ apps with a password.
 
 The script needs Node 20 or later, a current AWS CLI v2, and credentials that
 can administer the user pool in `us-east-2`, read `/aprovan/prd/env`, and read
-and create `/aprovan/prd/laurelin/cognito-client-id`.
+and create `/aprovan/prd/laurelin/cognito-client-id` and
+`/aprovan/prd/laurelin/cognito-setup-client-id`.
 
 ## Before you start
 
@@ -64,6 +65,30 @@ through a temporary client that only AWS credentials can use, and deletes that
 client afterward. Install `qrencode` to get a QR code. The person needs to have
 signed in to Aprovan at least once.
 
+## Invitations from Laurelin
+
+```bash
+node infra/aws/mfa/mfa.mjs invites        # shows what would change
+node infra/aws/mfa/mfa.mjs invites --yes  # applies it
+```
+
+`invites` creates the `laurelin-setup` client and records its id in
+`/aprovan/prd/laurelin/cognito-setup-client-id`. From Laurelin's next deploy,
+an administrator can invite another member of the `admin` group, who then sets
+up an authenticator on Laurelin's website. `enroll` remains for the first
+administrator and as a fallback.
+
+Cognito registers an authenticator only for a token with the
+`aws.cognito.signin.user.admin` scope, so this client has that scope. It has a
+secret, which Laurelin's deploy script copies to the box, and it allows no
+direct sign-in through the API. Its only callback is
+`https://laurelin.aprovan.com/auth/setup/callback`, its tokens last 15 minutes,
+and Laurelin's server never passes them to the browser. The `laurelin` client
+used for ordinary sign-in is unchanged.
+
+To turn invitations off, delete that parameter and the client, and redeploy
+Laurelin. Invited administrators then lose access.
+
 ## What changes for everyone
 
 - Every Aprovan app shows Cognito's newer sign-in pages. The switch can take up
@@ -116,13 +141,12 @@ under `/aprovan/rehearsal/`.
 mfa() { node infra/aws/mfa/mfa.mjs "$@" --rehearse "$POOL" --origin http://localhost:3000; }
 mfa setup --client "$OTHER" --yes
 mfa setup --client "$OTHER" --yes   # should report nothing to change
+mfa invites --yes
 mfa enroll you@example.com
 ```
 
-Sign in through the new client with
-`acr_values=urn:cognito:loa:4 urn:cognito:loa:1`, exchange the code, and check
-that the access token's `amr` claim holds `pwd`, `otp`, and `mfa`. Then finish
-and clean up:
+Sign in through the new client, exchange the code, and check that the access
+token's `amr` claim holds `pwd`, `otp`, and `mfa`. Then finish and clean up:
 
 ```bash
 mfa reset you@example.com --yes
@@ -130,6 +154,7 @@ mfa rollback --yes
 aws cognito-idp delete-user-pool-domain --user-pool-id "$POOL" --domain "$DOMAIN"
 aws cognito-idp delete-user-pool --user-pool-id "$POOL"
 aws ssm delete-parameter --name "/aprovan/rehearsal/$POOL/laurelin-client-id"
+aws ssm delete-parameter --name "/aprovan/rehearsal/$POOL/laurelin-setup-client-id"
 ```
 
 ## Recover
@@ -139,16 +164,18 @@ node infra/aws/mfa/mfa.mjs reset you@example.com --yes  # lost authenticator
 node infra/aws/mfa/mfa.mjs rollback --yes               # classic pages again
 ```
 
-`reset` removes the authenticator and signs the person out. Run `enroll` right
-after. `rollback` leaves MFA settings and clients in place. No administrator
+`reset` removes the authenticator and signs the person out. For an invited
+administrator, remove them in Laurelin first and invite them again afterward.
+Otherwise run `enroll` right after. `rollback` leaves MFA settings and clients in place. No administrator
 can sign in to Laurelin at `laurelin.aprovan.com` until `setup --yes` runs
 again.
 
 ## Limits
 
-- Until an administrator enrolls, anyone with their password can enroll an
-  authenticator through another client in the pool. Enroll each administrator
-  promptly.
+- Until someone enrolls, anyone with their password can enroll an
+  authenticator through another client in the pool. Laurelin admits only
+  people on its allowlist or approved through an invitation, so that alone
+  gives no access to Laurelin.
 - Other clients in the pool allow direct password sign-in through the API.
   Tokens from that path can replace or disable MFA, but getting one for an
   enrolled account already takes a valid code.

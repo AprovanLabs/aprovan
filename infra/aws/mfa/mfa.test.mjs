@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { connect, enroll, laurelinClient, reset, rollback, setup } from "./mfa.mjs";
+import { connect, enroll, invites, laurelinClient, reset, rollback, setup } from "./mfa.mjs";
 
 const quiet = () => {};
-const production = { pool: "us-east-2_x", origin: "https://laurelin.aprovan.com", record: "/rec", known: { a: "public", b: "api-only" } };
+const production = { pool: "us-east-2_x", origin: "https://laurelin.aprovan.com", record: "/rec", setupRecord: "/rec2", known: { a: "public", b: "api-only" } };
 
 function fake() {
   const w = {
@@ -46,7 +46,7 @@ function fake() {
         return {};
       case "set-user-pool-mfa-config": w.mfa = input; return {};
       case "create-user-pool-client": {
-        const c = { ...input, ClientId: `c${w.clients.length}` };
+        const c = { ...input, ClientId: `c${w.clients.length}`, ...(input.GenerateSecret && { ClientSecret: "s3cret" }) };
         w.clients.push(c);
         return { UserPoolClient: c };
       }
@@ -115,7 +115,6 @@ test("setup refuses unsafe or unexpected settings", () => {
     (w) => (w.mfa.MfaConfiguration = "ON"),
     (w) => (w.pool.UserPoolTier = "LITE"),
     (w) => (w.pool.DeviceConfiguration = {}),
-    (w) => (w.pool.AcrConfiguration = { Level1: { AcrValue: "x" } }),
     (w) => {
       w.params["/rec"] = "z";
       w.clients.push({ ...laurelinClient(), ClientId: "z", CallbackURLs: ["https://evil.example/cb"] });
@@ -162,6 +161,34 @@ test("setup leaves unknown clients alone, even lookalikes", () => {
   assert.throws(() => setup(w.c(), true, quiet, ["nope"]), /no client/);
   setup(w.c(), true, quiet, ["r2"]);
   assert.ok(w.styles.has("r2"));
+});
+
+test("invites creates one confidential client and keeps its secret private", () => {
+  const w = fake();
+  assert.throws(() => invites(w.c(), true, quiet), /setup/);
+  setup(w.c(), true, quiet);
+  w.writes = [];
+  invites(w.c(), false, quiet);
+  assert.deepEqual(w.writes, []);
+  w.deny = true;
+  assert.throws(() => invites(w.c(), true, quiet), /AccessDenied/);
+  assert.equal(w.clients.length, 3);
+  w.deny = false;
+  const out = [];
+  invites(w.c(), true, (s) => out.push(s));
+  const c = w.clients.at(-1);
+  assert.equal(w.params["/rec2"], c.ClientId);
+  assert.equal(w.params["/rec"], "c2");
+  assert.ok(c.ClientSecret && w.styles.has(c.ClientId));
+  assert.deepEqual(c.CallbackURLs, ["https://laurelin.aprovan.com/auth/setup/callback"]);
+  assert.deepEqual(c.ExplicitAuthFlows, ["ALLOW_REFRESH_TOKEN_AUTH"]);
+  w.writes = [];
+  invites(w.c(), true, (s) => out.push(s));
+  setup(w.c(), true, (s) => out.push(s));
+  assert.deepEqual(w.writes, []);
+  assert.doesNotMatch(out.join("\n"), /s3cret|unknown client/);
+  delete c.ClientSecret;
+  assert.throws(() => invites(w.c(), true, quiet), /ClientSecret/);
 });
 
 test("a client that cannot be recorded is removed", () => {
