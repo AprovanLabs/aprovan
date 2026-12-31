@@ -6,19 +6,23 @@ const ZOLVERY = "us-east-2_xu3V9tzku";
 
 /**
  * title    shown beside the logo
- * logo     an SVG in logos/
- * icon     optional SVG for the browser tab, when it differs from the logo
+ * logo     an SVG in logos/, also used for the browser tab
  * pool     the Cognito user pool
  * clients  client ids, or SSM parameters that hold one. A parameter that
  *          doesn't exist is skipped
  */
 export const APPS = {
-  workspace: {
-    title: "Aprovan Workspace",
+  // One sign-in for every Aprovan product.
+  aprovan: {
+    title: "Aprovan",
     logo: "aprovan.svg",
-    icon: "aprovan-icon.svg",
     pool: APROVAN,
-    clients: ["51vehsmf7pvm26nusnjkaei1hk"],
+    clients: [
+      "49ooe721dansgl0vjej2925al5", // homepage and Lab
+      "51vehsmf7pvm26nusnjkaei1hk", // Workspace
+      "7mmq63r7f4dvcnqh5f58ekf958", // Workspace's earlier address
+      "2136pppqfqbebhmhp1njnem648", // Registry
+    ],
   },
   laurelin: {
     title: "Laurelin",

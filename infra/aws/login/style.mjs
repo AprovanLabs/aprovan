@@ -141,8 +141,8 @@ const asset = (Category, text) => ({
 /** The image slots this style fills. */
 export const CATEGORIES = ["FORM_LOGO", "FAVICON_SVG", ...Object.keys(ICONS)];
 
-/** Everything one app's sign-in page needs. `logo` and `icon` are SVG text. */
-export function branding({ title, logo, icon = logo }, t = THEME) {
-  const images = { FORM_LOGO: lockup(title, logo, t), FAVICON_SVG: favicon(icon), ...graphics(t) };
+/** Everything one app's sign-in page needs. `logo` is SVG text. */
+export function branding({ title, logo }, t = THEME) {
+  const images = { FORM_LOGO: lockup(title, logo, t), FAVICON_SVG: favicon(logo), ...graphics(t) };
   return { Settings: settings(t), Assets: Object.entries(images).map(([k, v]) => asset(k, v)) };
 }

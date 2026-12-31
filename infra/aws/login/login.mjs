@@ -39,8 +39,7 @@ const unless = (pattern, run) => {
 const shipped = (name) => readFileSync(new URL(`./logos/${name}`, import.meta.url), "utf8");
 
 function brand(app, { title, logo } = {}) {
-  if (logo) return { title: title ?? app.title, logo: readFileSync(logo, "utf8") };
-  return { title: title ?? app.title, logo: shipped(app.logo), icon: app.icon && shipped(app.icon) };
+  return { title: title ?? app.title, logo: logo ? readFileSync(logo, "utf8") : shipped(app.logo) };
 }
 
 const key = (a) => `${a.Category}/${a.ColorMode}/${a.ResourceId ?? ""}`;

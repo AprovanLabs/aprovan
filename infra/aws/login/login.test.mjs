@@ -16,7 +16,7 @@ const shipped = (name) => readFileSync(new URL(`./logos/${name}`, import.meta.ur
 const image = (b, category) => Buffer.from(b.Assets.find((a) => a.Category === category).Bytes, "base64").toString();
 
 const apps = {
-  one: { title: "One", logo: "aprovan.svg", icon: "aprovan-icon.svg", pool: "us-east-2_a", clients: ["a"] },
+  one: { title: "One", logo: "aprovan.svg", pool: "us-east-2_a", clients: ["a"] },
   two: { title: "Two", logo: "laurelin.svg", pool: "us-east-2_a", clients: ["/two", "/later"] },
   three: { title: "Three", logo: "zolvery.svg", pool: "eu-west-1_b", clients: ["c"] },
 };
@@ -69,7 +69,7 @@ test("every app builds, and apps differ only in logo and icon", () => {
   const built = Object.values(APPS).map((app) => {
     assert.match(app.pool, /^[a-z0-9-]+_[0-9a-zA-Z]+$/);
     assert.ok(app.clients.length);
-    return branding({ title: app.title, logo: shipped(app.logo), icon: app.icon && shipped(app.icon) });
+    return branding({ title: app.title, logo: shipped(app.logo) });
   });
   const shared = (b) => b.Assets.filter((a) => !["FORM_LOGO", "FAVICON_SVG"].includes(a.Category));
   for (const b of built) {

@@ -76,8 +76,7 @@ export function lockup(title, logo, theme) {
   const { width, placed } = shape(title);
 
   const ratio = box[2] / box[3];
-  // Wide marks look heavier than square tiles, so they are drawn shorter.
-  const logoH = ratio > 1 ? Math.min(LOGO * 0.9, (LOGO * 1.5) / ratio) : LOGO;
+  const logoH = Math.min(LOGO, (LOGO * 1.5) / ratio);
   const logoW = logoH * ratio;
   const natural = logoW + GAP + (width * SIZE) / font.em;
   const fit = Math.min(1, WIDTH / natural);

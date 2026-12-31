@@ -3,11 +3,14 @@
 `login.mjs` gives Cognito's managed sign-in pages the Aprovan look. Every app
 shares one style and supplies only its own title and logo.
 
-| App | Title | Pool |
-| --- | --- | --- |
-| `workspace` | Aprovan Workspace | shared Aprovan pool |
-| `laurelin` | Laurelin | shared Aprovan pool |
-| `zolvery` | Zolvery | `zolvery-players` |
+| App | Title | Used by | Pool |
+| --- | --- | --- | --- |
+| `aprovan` | Aprovan | homepage, Lab, Workspace, Registry | shared Aprovan pool |
+| `laurelin` | Laurelin | Laurelin | shared Aprovan pool |
+| `zolvery` | Zolvery | Zolvery | `zolvery-players` |
+
+Aprovan products share one sign-in identity. Add a new product's client to
+`aprovan`.
 
 The script changes only the appearance of sign-in pages. It never touches
 pools, clients, sign-in providers, or MFA, so authenticator codes and Google
@@ -37,10 +40,9 @@ Edit the app's entry in `apps.mjs` and run `apply --yes` again.
 
 - `title` is drawn beside the logo. It can use Latin letters, digits, and
   common punctuation. Long titles shrink to fit, up to about 25 characters.
-- `logo` is an SVG file in `logos/` with a `viewBox`. A square mark works
-  best. Cognito refuses some SVG features, such as `<use>`, and names them
+- `logo` is an SVG file in `logos/` with a `viewBox`. It is also the browser
+  tab icon. A square mark works best. Cognito refuses some SVG features, such as `<use>`, and names them
   when `apply` runs.
-- `icon` is optional and replaces the logo in the browser tab.
 
 To check the result first, without AWS:
 
@@ -73,7 +75,7 @@ aws cognito-idp create-managed-login-branding --region us-east-2 \
 pool. Together they let you try a change in a throwaway pool:
 
 ```bash
-node infra/aws/login/login.mjs apply workspace --pool POOL --client ID --yes
+node infra/aws/login/login.mjs apply aprovan --pool POOL --client ID --yes
 ```
 
 ## Limits
@@ -81,8 +83,8 @@ node infra/aws/login/login.mjs apply workspace --pool POOL --client ID --yes
 - Cognito fixes the wording, the font, and the tab title "Sign-in". The app's
   name appears only in the image above the form, which screen readers announce
   as "Form logo".
-- The shared client for the homepage and the Lab, and Registry's client, keep
-  the default style.
+- A client created later keeps the default style until it is added to
+  `apps.mjs` and `apply` runs again.
 
 ## Test
 
