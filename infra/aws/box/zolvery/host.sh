@@ -12,6 +12,9 @@ KEEP=3
 # stays well under the 30 days Zolvery promises.
 KEEP_DAYS=7
 TOOL=zolvery-backup-run
+# Days a copy left in remote storage after a rollback is kept.
+LEFT_DAYS=3
+VIA="" uncleared=0
 die() { echo "zolvery: $*" >&2; exit 1; }
 cd "$HOME_DIR"
 
@@ -21,15 +24,74 @@ setting() { [ ! -f "$1" ] || sed -n "s/^$2=//p" "$1" | tail -n 1; }
 image() { setting .env ZOLVERY_IMAGE; }
 lock() { exec 8>.lock; flock -w 600 8 || die "another Zolvery operation is running"; }
 
-# The backup command in a container of its own, with no network.
+# The backup command in a container of its own. It has no network unless VIA
+# names a file of remote storage settings, which are all the settings it gets.
+# Verifying a backup never needs them.
 tool() {
-  local img=$1; shift
+  local img=$1 net=(--network none); shift
+  if [ -n "$VIA" ] && ! { [ "$1" = restore ] && [ "${2:-}" != --yes ]; }; then
+    net=(--network zolvery --env-file "$VIA")
+  fi
   docker rm -f "$TOOL" >/dev/null 2>&1 || true
-  docker run --rm -i --name "$TOOL" --pull never --network none --init --read-only \
+  docker run --rm -i --name "$TOOL" --pull never "${net[@]}" --init --read-only \
     --tmpfs /tmp:size=16m,noexec,nosuid,nodev --cap-drop ALL \
     --security-opt no-new-privileges:true --pids-limit 128 \
     --memory 200m --memory-swap 200m --cpus 0.5 --cpu-shares 512 \
     --oom-score-adj 500 -v zolvery_data:/data "$img" zolvery-backup "$@"
+}
+
+# Storage. See STORAGE.md. `storage.env` exists while Zolvery keeps its data in
+# Aurora DSQL and S3, and holds the settings that select them. `storage.conf`
+# names the same resources for this script.
+remote() { [ -s storage.env ]; }
+mode() { if remote; then echo cloud; else echo local; fi; }
+# The settings for the storage in use. Empty means local.
+live() { ! remote || echo storage.env; }
+
+# Sets the storage settings in an env file, replacing any it had.
+set_storage() {
+  local f=$1 names
+  [ -f storage.names ] || return 0
+  names="$(paste -sd'|' storage.names)"
+  [ -n "$names" ] || return 0
+  { awk -v re="^[[:space:]]*(export[[:space:]]+)?($names)[[:space:]]*[=:]" '$0 !~ re' "$f"
+    [ -z "${2:-}" ] || cat "$2"; } >"$f.new"
+  mv "$f.new" "$f"
+}
+
+# Releases from before remote storage answer `migrate` with their usage and 2.
+capable() {
+  local rc=0 was=$VIA
+  VIA=$2
+  tool "$1" migrate </dev/null >/dev/null 2>&1 || rc=$?
+  VIA=$was
+  [ "$rc" != 2 ] && [ "$rc" -lt 125 ]
+}
+
+# Runs dsql.mjs as the server, inside a Zolvery image.
+helper() {
+  local conf=$1 img; shift
+  img="$(image)"
+  [ -n "$img" ] || return 1
+  AWS_ACCESS_KEY_ID="$(setting "$conf" KEY_ID)" AWS_SECRET_ACCESS_KEY="$(setting "$conf" KEY_SECRET)" \
+    docker run --rm -i --pull never --network zolvery --read-only --cap-drop ALL \
+    --security-opt no-new-privileges:true --pids-limit 64 --memory 128m --cpus 0.5 \
+    -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY "$img" \
+    node --input-type=module - "$@" <dsql.mjs
+}
+
+# Notes that remote storage holds a copy nobody uses. `prune` removes it.
+abandon() {
+  cp storage.conf leftover.conf
+  date +%s >leftover.at
+}
+forget_leftover() { rm -f leftover.conf leftover.at; }
+
+clear_leftover() {
+  local c=leftover.conf
+  helper "$c" clear "$(setting "$c" ENDPOINT)" "$(setting "$c" USER)" "$(setting "$c" SCHEMA)" >/dev/null &&
+    helper "$c" empty "$(setting "$c" REGION)" "$(setting "$c" BUCKET)" >/dev/null || return 1
+  forget_leftover
 }
 
 # Saves and verifies a backup. Prints its path.
@@ -67,6 +129,11 @@ prune() {
   fi
   # Uploads abandoned by an interrupted deploy or restore.
   [ ! -d incoming ] || find incoming -mindepth 1 -maxdepth 1 -mmin +1440 -exec rm -rf -- {} +
+
+  if [ -f leftover.at ] && ! remote && [ ! -f moving ] &&
+    [ "$(cat leftover.at)" -lt $(($(date +%s) - LEFT_DAYS * 86400)) ]; then
+    clear_leftover || { echo "zolvery: could not clear the copy left in remote storage" >&2; uncleared=1; }
+  fi
 
   # Staging that a killed backup or restore left inside the volume.
   docker rm -f "$TOOL" >/dev/null 2>&1 || true
@@ -232,38 +299,110 @@ case "${1:-}" in
     docker image inspect "$new" >/dev/null || die "$new is not loaded"
     old="$(image)"
     [ ! -f "$in/restore.tar.gz" ] || tool "$new" restore <"$in/restore.tar.gz" || die "that backup cannot be restored"
-    rm -rf previous && install -d -m 700 previous
-    for f in compose.yml zolvery.env .env; do [ ! -f "$f" ] || cp -p "$f" previous/; done
-    undo() { for f in compose.yml zolvery.env .env; do if [ -f "previous/$f" ]; then cp -p "previous/$f" "$f"; else rm -f "$f"; fi; done; }
 
-    saved=""
-    if [ -n "$old" ]; then
-      saved="$(save "$old")" || die "could not back up the current data, so nothing changed"
-      # Kept off the host so that a later deploy can return to this point.
-      upload "$saved" || die "could not upload the backup, so nothing changed"
+    was="$(mode)" want="$(mode)"
+    [ ! -f "$in/storage" ] || want="$(cat "$in/storage")"
+    [[ "$want" =~ ^(local|cloud)$ ]] || die "unknown storage $want"
+    [ ! -f moving ] || [ -f "$in/restore.tar.gz" ] ||
+      die "a move between storages was interrupted. Deploy with --storage local|cloud and --restore $(cat moving)"
+    if [ -f moving ] && [ ! -f "$in/storage" ]; then die "say where to go with --storage local or --storage cloud"; fi
+    if [ "$want" = cloud ]; then
+      next=storage.env
+      if [ -f "$in/storage.env" ]; then
+        next="$in/storage.env"
+        if [ "$was" = cloud ]; then
+          for k in ENDPOINT SCHEMA BUCKET; do
+            [ "$(setting storage.conf "$k")" = "$(setting "$in/storage.conf" "$k")" ] ||
+              die "remote storage moved ($k). Go back to local storage first"
+          done
+        fi
+      fi
+      [ -s "$next" ] || die "no remote storage settings"
+      capable "$new" "$next" || die "$new cannot use remote storage. To run it, add --storage local --restore NAME"
+      if [ "$was" = local ] && [ -n "$old" ] && [ ! -f moving ]; then
+        capable "$old" "$next" || die "deploy $new without --storage first, so that a failed move can return to it"
+      fi
+    fi
+    move=0 again=0
+    [ ! -f moving ] || again=1
+    [ "$was" = "$want" ] && [ "$again" = 0 ] || move=1
+
+    rm -rf previous && install -d -m 700 previous
+    kept="compose.yml zolvery.env .env storage.env storage.conf"
+    for f in $kept; do [ ! -f "$f" ] || cp -p "$f" previous/; done
+    undo() { for f in $kept; do if [ -f "previous/$f" ]; then cp -p "previous/$f" "$f"; else rm -f "$f"; fi; done; }
+
+    saved="" escape=0
+    VIA="$(live)"
+    if [ -f moving ]; then
+      # Only an explicit restore gets here. What is there now is incomplete.
+      app stop
+      saved="$in/restore.tar.gz"
+    elif [ -n "$old" ]; then
+      # Nothing may change between the last backup and the move.
+      [ "$move" = 0 ] || app stop
+      resume() { [ "$move" = 0 ] || app up -d --wait --wait-timeout 120 || true; die "$1"; }
+      if [ "$was" = cloud ] && [ "$want" = local ] && [ -f "$in/restore.tar.gz" ] && ! saved="$(save "$old")"; then
+        # Leaving broken remote storage for a chosen backup must stay possible.
+        echo "zolvery: could not back up remote storage. Continuing with the chosen backup" >&2
+        saved="" escape=1
+      else
+        [ -n "$saved" ] || saved="$(save "$old")" || resume "could not back up the current data, so nothing changed"
+        # Kept off the host so that a later deploy can return to this point.
+        upload "$saved" || resume "could not upload the backup, so nothing changed"
+      fi
+    fi
+    # From here until the new storage serves, only a restore can finish the move.
+    if [ "$move" = 1 ] && [ "$again" = 0 ]; then
+      if [ -n "$saved" ]; then basename "$saved" >moving; else cat "$in/restore.name" >moving 2>/dev/null || echo NAME >moving; fi
+    fi
+    back() { undo; [ "$again" = 1 ] || rm -f moving; [ "$was" = local ] || forget_leftover; [ "$move" = 0 ] || [ "$again" = 1 ] || [ -z "$old" ] || app up -d || true; }
+    if [ -f "$in/storage.env" ]; then
+      cat "$in/storage.env" storage.env 2>/dev/null | cut -d= -f1 | sort -u >storage.names || true
+      install -m 600 "$in/dsql.mjs" dsql.mjs
+      install -m 600 "$in/storage.env" storage.env
+      install -m 600 "$in/storage.conf" storage.conf
     fi
     [ ! -f "$in/zolvery.env" ] || install -m 600 "$in/zolvery.env" zolvery.env
-    [ -f zolvery.env ] || die "the first deploy needs --env FILE"
+    [ -f zolvery.env ] || { back; die "the first deploy needs --env FILE"; }
     # The AI key changes only when asked, even if --env replaces the other settings.
     if [ -f "$in/ai" ]; then
       ai="$(cat "$in/ai")"
-      [[ "$ai" =~ ^[A-Za-z0-9_-]{0,200}$ ]] || { undo; die "bad AI key"; }
+      [[ "$ai" =~ ^[A-Za-z0-9_-]{0,200}$ ]] || { back; die "bad AI key"; }
       set_ai zolvery.env "$ai"
     elif [ -f "$in/zolvery.env" ]; then
       ai="$(setting previous/zolvery.env OPENROUTER_API_KEY)"
       [ -z "$ai" ] || set_ai zolvery.env "$ai"
     fi
+    if [ "$want" = cloud ]; then
+      set_storage zolvery.env storage.env
+    elif [ "$was" = cloud ]; then
+      set_storage zolvery.env ""
+      abandon
+      rm -f storage.env storage.conf
+    fi
     install -m 644 "$in/compose.yml" compose.yml
     echo "ZOLVERY_IMAGE=$new" >.env
-    (vet compose.yml) || { undo; exit 1; }
+    (vet compose.yml) || { back; exit 1; }
 
+    VIA="$(live)"
     start() {
-      if [ -f "$in/restore.tar.gz" ]; then
-        app stop && tool "$new" restore --yes <"$in/restore.tar.gz" || return 1
+      local from=""
+      [ "$move" = 0 ] || from=$saved
+      [ ! -f "$in/restore.tar.gz" ] || from="$in/restore.tar.gz"
+      # A copy left by an earlier rollback goes before the new one arrives.
+      if [ "$move" = 1 ] && [ "$want" = cloud ] && [ -f leftover.at ]; then clear_leftover || return 1; fi
+      if [ -n "$from" ]; then
+        app stop && tool "$new" restore --yes <"$from" || return 1
       fi
+      # Schema changes can outlast the wait for health below.
+      [ "$want" = local ] || { app stop && tool "$new" migrate --yes </dev/null; } || return 1
       app up -d --wait --wait-timeout 120 && healthy
     }
     if start; then
+      rm -f moving previous/storage.env previous/storage.conf
+      [ ! -f previous/zolvery.env ] || set_storage previous/zolvery.env ""
+      [ "$want" = cloud ] || [ ! -f leftover.at ] || [ "$move" = 0 ] || echo "Back on local storage. The copy in remote storage is removed in $LEFT_DAYS days"
       [ ! -f "$in/host.sh" ] || { install -m 700 "$in/host.sh" host.sh.new && mv host.sh.new host.sh; }
       if [ -f "$in/ai" ]; then
         # No earlier key stays behind on the box.
@@ -278,10 +417,15 @@ case "${1:-}" in
     fi
     app logs --no-color --tail 30 >&2 || true
     app stop || true
+    [ "$again" = 0 ] && [ "$escape" = 0 ] || die "$new failed. The move is still unfinished. Deploy with --storage and --restore $(cat moving)"
+    if [ "$move" = 1 ] && [ "$want" = cloud ]; then abandon; fi
     undo
+    VIA="$(live)"
     if [ -n "$old" ]; then
       # Migrations only go forward, so the old release needs the old data.
       tool "$old" restore --yes <"$saved" || die "$new failed and its data could not be restored from $saved"
+      rm -f moving
+      [ "$was" = local ] || forget_leftover
       app up -d --wait --wait-timeout 120 || die "$new failed and $old did not start again"
       die "$new failed. $old is running again with the data from before"
     fi
@@ -296,11 +440,13 @@ case "${1:-}" in
     edge up -d --force-recreate
     ;;
 
-  prune) lock; prune ;;
+  prune) lock; prune; [ "$uncleared" = 0 ] ;;
 
   backup)
     lock
     prune
+    [ ! -f moving ] || die "a move between storages was interrupted"
+    VIA="$(live)"
     img="$(image)"
     [ -n "$img" ] || { echo "Nothing to back up yet"; exit 0; }
     f="$(save "$img")" || die "the backup failed"
@@ -319,6 +465,8 @@ case "${1:-}" in
     [ -n "$img" ] || die "deploy Zolvery first"
     tool "$img" restore <"$f" || die "that backup cannot be restored"
     [ "${3:-}" = --yes ] || exit 0
+    [ ! -f moving ] || die "a move between storages was interrupted. Use deploy --storage --restore"
+    VIA="$(live)"
     app stop
     if docker volume inspect zolvery_data >/dev/null 2>&1 && ! save "$img" >/dev/null; then
       echo "zolvery: the current data could not be saved" >&2
@@ -328,8 +476,14 @@ case "${1:-}" in
     prune
     ;;
 
+  storage) if [ -f moving ]; then echo moving; else mode; fi ;;
+  cleared) lock; ! remote || die "remote storage is in use"; forget_leftover ;;
+
   status)
     echo "Image: $(image)"
+    echo "Storage: $(mode)"
+    [ ! -f moving ] || echo "A move between storages was INTERRUPTED. Deploy with --storage and --restore $(cat moving)"
+    [ ! -f leftover.at ] || echo "A copy remains in remote storage until $(date -u -d "@$(($(cat leftover.at) + LEFT_DAYS * 86400))" '+%F %R UTC')"
     if [ -n "$(setting zolvery.env OPENROUTER_API_KEY)" ]; then echo "AI game building: on"; else echo "AI game building: off"; fi
     docker ps -a --filter name=^zolvery --format '{{.Names}} {{.Status}}'
     if [ -s backup.ok ]; then echo "Last upload: $(cat backup.ok) at $(date -u -r backup.ok '+%F %R UTC')"; else echo "Last upload: never"; fi

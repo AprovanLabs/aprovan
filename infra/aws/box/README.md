@@ -144,7 +144,9 @@ The public game site https://zolvery.com runs in the `zolvery` tenant. Its
 server and proxy are capped at 264 MB together, and a daily backup briefly
 uses up to 200 MB more. One access key in a root-owned file under
 `/srv/zolvery` can only add backups to Zolvery's bucket from the box's static
-IP. Copies of its data may last at most 30 days, which limits how long manual
+IP. Once its data moves to Aurora DSQL and S3, its container holds a second
+key, also limited to that address, which can use only Zolvery's own cluster
+and bucket. Copies of its data may last at most 30 days, which limits how long manual
 snapshots and retired instances can be kept.
 [zolvery/README.md](zolvery/README.md) covers setup, deploys, and backups.
 
@@ -178,7 +180,7 @@ is slow.
 - The instance has no IAM role or credentials from this account. Lightsail
   exposes its own AWS-managed `AmazonLightsailInstanceRole` to the host, and
   containers cannot reach it. Add no AWS credentials except the two Laurelin
-  keys and the Zolvery backup key described above. Leave Lightsail VPC peering off.
+  keys and the Zolvery backup and storage keys described above. Leave Lightsail VPC peering off.
 - Containers cannot open connections to the host, to other tenants' networks,
   to instance metadata, or to private address ranges. Tenants talk only over
   public endpoints with scoped credentials.

@@ -1,0 +1,117 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Aurora DSQL and S3 storage for Zolvery on the shared box. See STORAGE.md.
+
+Parameters:
+  SourceCidr:
+    Type: String
+    AllowedPattern: '^(\d{1,3}\.){3}\d{1,3}/32$'
+    Description: The box's static address.
+  AlertTopic:
+    Type: String
+    Default: ''
+    Description: SNS topic told when DSQL use is unusually high.
+  DailyDpu:
+    Type: Number
+    Default: 40000
+    MinValue: 1000
+    Description: DSQL work in 24 hours that raises the alarm. 125,000 is about $1.
+
+Conditions:
+  Alert: !Not [!Equals [!Ref AlertTopic, '']]
+
+Resources:
+  Database:
+    Type: AWS::DSQL::Cluster
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      DeletionProtectionEnabled: true
+      # Backups are the archives in the backup bucket, which expire on
+      # schedule. Recovery history here would be a second copy of deleted data.
+      RecoveryPeriodInDays: 0
+      Tags:
+        - { Key: Name, Value: prd-use2-zolvery }
+        - { Key: app, Value: zolvery }
+
+  # Unversioned, so a deleted file is gone at once. Backups hold their own copy.
+  Files:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules: [{ ObjectOwnership: BucketOwnerEnforced }]
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      LifecycleConfiguration:
+        Rules:
+          - Id: abandoned-uploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 }
+
+  FilesPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Files
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource: [!GetAtt Files.Arn, !Sub '${Files.Arn}/*']
+            Condition: { Bool: { 'aws:SecureTransport': 'false' } }
+
+  # The server's key. It connects to this cluster as the `zolvery` database
+  # role and uses objects in this bucket, from the box alone.
+  Server:
+    Type: AWS::IAM::User
+    Properties:
+      Policies:
+        - PolicyName: zolvery-storage
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: dsql:DbConnect
+                Resource: !GetAtt Database.ResourceArn
+                Condition: { IpAddress: { 'aws:SourceIp': !Ref SourceCidr } }
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject, s3:DeleteObject]
+                Resource: !Sub '${Files.Arn}/*'
+                Condition: { IpAddress: { 'aws:SourceIp': !Ref SourceCidr } }
+              # Without a prefix condition, so that a missing file reads as 404.
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt Files.Arn
+                Condition: { IpAddress: { 'aws:SourceIp': !Ref SourceCidr } }
+
+  # DSQL has no spending cap. This only warns; it never cuts off the live site.
+  Usage:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: zolvery-storage-usage
+      AlarmDescription: Zolvery used more Aurora DSQL in 24 hours than expected.
+      Namespace: AWS/AuroraDSQL
+      MetricName: TotalDPU
+      Dimensions: [{ Name: ClusterId, Value: !Ref Database }]
+      Statistic: Sum
+      Period: 86400
+      EvaluationPeriods: 1
+      Threshold: !Ref DailyDpu
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: !If [Alert, [!Ref AlertTopic], !Ref 'AWS::NoValue']
+
+Outputs:
+  Cluster: { Value: !Ref Database }
+  Endpoint: { Value: !GetAtt Database.Endpoint }
+  Bucket: { Value: !Ref Files }
+  Server: { Value: !Ref Server }
+  ServerArn: { Value: !GetAtt Server.Arn }
