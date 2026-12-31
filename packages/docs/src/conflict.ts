@@ -3,7 +3,10 @@ import type { Span } from './types.js';
 export interface Conflict extends Span {
   /** What the conflict covers. */
   kind: 'meta' | 'block' | 'lines' | 'element' | 'file';
-  /** The frontmatter key for `meta`, or the element id for `element`. */
+  /**
+   * The frontmatter key for `meta` (`state.<name>` for one variable), or
+   * the element id for `element`.
+   */
   key?: string;
   /**
    * Each version. For `element` these are the element as JSON, or '' when

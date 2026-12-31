@@ -71,9 +71,22 @@ export {
   misfit,
   resolveValue,
   type Scalar,
+  type Value,
   type Variable,
   type VariableType,
 } from './values.js';
+export {
+  answers,
+  matches,
+  MAX_TEXT,
+  setValue,
+  setValues,
+  showValue,
+  valuesOf,
+  type Answer,
+  type AnswerOptions,
+  type Condition,
+} from './answers.js';
 export {
   CORE_BLOCKS,
   eachItems,

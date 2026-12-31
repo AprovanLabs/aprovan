@@ -20,6 +20,7 @@ import {
   toList,
   toNumber,
   toText,
+  type VariableType,
 } from './values.js';
 
 export type SchemaType =
@@ -145,16 +146,28 @@ export const CORE_BLOCKS: Readonly<BlockDefs> = {
     forms: ['container'],
     props: object({ items: list }, ['items']),
   },
-  Choice: control('Picks one of several values.', {
+  Choice: control('Picks one of several values, or several for a list.', {
     options: { type: 'array', items: text },
   }),
+  Option: {
+    description: 'Picks one value of a variable.',
+    body: 'none',
+    forms: ['leaf'],
+    props: object({ bind: variable, value: scalar, label: text }, [
+      'bind',
+      'value',
+    ]),
+  },
   Toggle: control('Turns a boolean on or off.'),
   Slider: control('Picks a number in a range.', {
     min: number,
     max: number,
     step: number,
   }),
-  Input: control('Takes typed text or a number.', { placeholder: text }),
+  Input: control('Takes typed text or a number.', {
+    placeholder: text,
+    multiline: { type: 'boolean' },
+  }),
   var: {
     description: 'Shows the value of a variable.',
     body: 'none',
@@ -167,6 +180,15 @@ export const CORE_BLOCKS: Readonly<BlockDefs> = {
     forms: ['container'],
     props: object({}),
   },
+};
+
+/** The controls that change a variable, and the types each accepts. */
+export const CONTROLS: Record<string, VariableType[]> = {
+  Choice: ['enum', 'list'],
+  Option: ['enum', 'list', 'string', 'number', 'boolean'],
+  Toggle: ['boolean'],
+  Slider: ['number'],
+  Input: ['string', 'number'],
 };
 
 export const isCore = (name: string): boolean =>
@@ -320,8 +342,18 @@ export function isShown(b: Block, values: Props): boolean {
       ? lookup(values, namedBy(bind) ?? '')
       : resolveValue(own(b.props, 'value') ?? null, values);
   const is = own(b.props, 'is');
+  return holds(value, is === undefined ? undefined : resolveValue(is, values));
+}
+
+/** The rule of `When`: truthy without `is`, else equal or, in a list, held. */
+export function holds(value: Json | undefined, is: Json | undefined): boolean {
+  if (Array.isArray(value)) {
+    if (is === undefined) return value.length > 0;
+    const want = toText(is);
+    return value.some((x) => toText(x) === want);
+  }
   if (is === undefined) return Boolean(value) && value !== 'false';
-  const want = toText(resolveValue(is, values));
+  const want = toText(is);
   // An unset variable counts as off.
   return value === undefined || value === null
     ? want === 'false' || want === ''

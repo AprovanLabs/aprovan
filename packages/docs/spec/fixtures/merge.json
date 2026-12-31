@@ -227,5 +227,126 @@
     "expect": {
       "text": ["A", "b", "C"]
     }
+  },
+  {
+    "name": "state per variable",
+    "base": [
+      "---",
+      "title: Plan",
+      "state:",
+      "  a:",
+      "    saved: true",
+      "    values: [x, y, z]",
+      "  b: { saved: true }",
+      "---",
+      "",
+      "Body."
+    ],
+    "mine": [
+      "---",
+      "title: Plan",
+      "state:",
+      "  a:",
+      "    saved: true",
+      "    values: [x, y, z]",
+      "    value: x",
+      "  b: { saved: true }",
+      "---",
+      "",
+      "Body."
+    ],
+    "theirs": [
+      "---",
+      "title: Plan",
+      "state:",
+      "  a:",
+      "    saved: true",
+      "    values: [x, y, z]",
+      "  b: { saved: true, value: hi }",
+      "---",
+      "",
+      "Body."
+    ],
+    "expect": {
+      "text": [
+        "---",
+        "title: Plan",
+        "state:",
+        "  a:",
+        "    saved: true",
+        "    values: [x, y, z]",
+        "    value: x",
+        "  b: { saved: true, value: hi }",
+        "---",
+        "",
+        "Body."
+      ]
+    }
+  },
+  {
+    "name": "same variable conflicts",
+    "base": [
+      "---",
+      "title: Plan",
+      "state:",
+      "  a:",
+      "    saved: true",
+      "    values: [x, y, z]",
+      "    value: x",
+      "  b: { saved: true }",
+      "---",
+      "",
+      "Body."
+    ],
+    "mine": [
+      "---",
+      "title: Plan",
+      "state:",
+      "  a:",
+      "    saved: true",
+      "    values: [x, y, z]",
+      "    value: y",
+      "  b: { saved: true }",
+      "---",
+      "",
+      "Body."
+    ],
+    "theirs": [
+      "---",
+      "title: Plan",
+      "state:",
+      "  a:",
+      "    saved: true",
+      "    values: [x, y, z]",
+      "    value: z",
+      "  b: { saved: true, value: hi }",
+      "---",
+      "",
+      "Body."
+    ],
+    "expect": {
+      "text": [
+        "---",
+        "title: Plan",
+        "state:",
+        "  a:",
+        "    saved: true",
+        "    values: [x, y, z]",
+        "    value: y",
+        "  b: { saved: true, value: hi }",
+        "---",
+        "",
+        "Body."
+      ],
+      "conflicts": [
+        {
+          "kind": "meta",
+          "key": "state.a",
+          "base": "  a:\n    saved: true\n    values: [x, y, z]\n    value: x\n",
+          "mine": "  a:\n    saved: true\n    values: [x, y, z]\n    value: y\n",
+          "theirs": "  a:\n    saved: true\n    values: [x, y, z]\n    value: z\n"
+        }
+      ]
+    }
   }
 ]

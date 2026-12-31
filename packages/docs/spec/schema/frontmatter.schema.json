@@ -72,6 +72,7 @@
             "When",
             "Each",
             "Choice",
+            "Option",
             "Toggle",
             "Slider",
             "Input",
@@ -87,14 +88,51 @@
     }
   },
   "$defs": {
+    "value": {
+      "anyOf": [
+        {
+          "type": "string",
+          "maxLength": 4000
+        },
+        {
+          "type": ["number", "boolean"]
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": ["string", "number", "boolean"]
+          }
+        }
+      ]
+    },
     "variable": {
       "type": "object",
       "properties": {
         "type": {
-          "enum": ["string", "number", "boolean", "enum"]
+          "enum": ["string", "number", "boolean", "enum", "list"]
         },
         "default": {
-          "type": ["string", "number", "boolean"]
+          "description": "The starting value. For a saved variable, the author's recommendation.",
+          "$ref": "#/$defs/value"
+        },
+        "saved": {
+          "description": "Keeps the value in the file.",
+          "type": "boolean"
+        },
+        "label": {
+          "description": "The question a saved variable asks.",
+          "type": "string"
+        },
+        "value": {
+          "description": "The saved answer. Absent while unanswered.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/value"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "values": {
           "type": "array",
@@ -123,7 +161,7 @@
       "if": {
         "properties": {
           "type": {
-            "const": "enum"
+            "enum": ["enum", "list"]
           }
         },
         "required": ["type"]

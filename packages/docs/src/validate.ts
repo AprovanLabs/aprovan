@@ -1,5 +1,7 @@
+import { optionOf } from './answers.js';
 import {
   check,
+  CONTROLS,
   defOf,
   formatOf,
   isCore,
@@ -24,13 +26,13 @@ import type { Tree } from './tree.js';
 import {
   bindingOf,
   defaults,
+  fit,
   isKnown,
   isVariableName,
   namedBy,
   placeholders,
   rootOf,
   toList,
-  type VariableType,
 } from './values.js';
 
 export interface ValidateOptions {
@@ -43,13 +45,6 @@ export interface ValidateOptions {
   /** When given, references to files that aren't in it are reported. */
   tree?: Tree;
 }
-
-const CONTROLS: Record<string, VariableType[]> = {
-  Choice: ['enum'],
-  Toggle: ['boolean'],
-  Slider: ['number'],
-  Input: ['string', 'number'],
-};
 
 const isText = (v: Json): boolean =>
   typeof v === 'string' || typeof v === 'number';
@@ -101,6 +96,39 @@ export function validate(
         }
     }
   }
+
+  const state = own(doc.meta, 'state');
+  if (doc.head && isProps(state))
+    for (const [name, v] of Object.entries(doc.state)) {
+      const raw = own(state, name);
+      if (!isProps(raw)) continue;
+      const saved = own(raw, 'saved');
+      const value = own(raw, 'value');
+      if (saved !== undefined && saved !== null && typeof saved !== 'boolean')
+        add(
+          'frontmatter',
+          `state.${name}.saved must be true or false`,
+          doc.head,
+        );
+      else if (value === undefined || value === null) continue;
+      else if (!v.saved)
+        add(
+          'variable',
+          `state.${name}.value is ignored without saved: true`,
+          doc.head,
+          'warning',
+        );
+      else {
+        const f = fit(v, value);
+        if ('why' in f)
+          add(
+            'variable',
+            `state.${name}.value ${f.why}, so it reads as unanswered`,
+            doc.head,
+            'warning',
+          );
+      }
+    }
 
   const base: Props = { ...options.values, ...defaults(doc.state) };
   // A control may bind a variable the document doesn't declare.
@@ -198,6 +226,16 @@ export function validate(
       !readsVariable(own(b.props, 'options') ?? null)
     )
       add('prop', 'Choice needs options or an enum variable', b);
+    if (
+      b.name === 'Option' &&
+      v &&
+      Object.hasOwn(b.props, 'value') &&
+      !readsVariable(own(b.props, 'value')!)
+    ) {
+      const o = optionOf(b);
+      const f = fit(v, v.type === 'list' ? [o] : o);
+      if ('why' in f) add('prop', `Option: value ${f.why}`, b);
+    }
     if (
       b.name === 'When' &&
       !Object.hasOwn(b.props, 'value') &&
