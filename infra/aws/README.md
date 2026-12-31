@@ -36,3 +36,7 @@ stack and asks before applying. Both refuse when the stack doesn't exist.
   `api/*`. The Lab origin comes from `/aprovan/prd/lab/function-url` in
   `us-east-1`.
 - After a deploy, check the homepage, `/lab/`, and `/api/lab/`.
+
+## Sign-in pages
+
+[login/README.md](login/README.md) covers the look of the sign-in pages.
