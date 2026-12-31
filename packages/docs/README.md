@@ -189,6 +189,8 @@ affects(deps, 'shared/contracts.yaml'); // whether to load again
 await loadFrom(host.files, source, 'docs/api.md');
 ```
 
+The views load `data` on their own. Give the host a `data(path, source, values)` function to evaluate it elsewhere, such as on a server.
+
 ### Extensions
 
 `@aprovan/docs/extensions` reads optional `.extension.json` bundles and enforces what their views may reach. [`@aprovan/docs-books`](../docs-books) is an example.

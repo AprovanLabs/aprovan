@@ -131,6 +131,7 @@ export {
   callService,
   type FileEntry,
   type Host,
+  type HostData,
   type HostFiles,
   type RefUse,
   type Service,

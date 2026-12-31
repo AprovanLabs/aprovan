@@ -1361,3 +1361,7 @@ a.k-row {
 .k-slide :is(.answer-rec, .answer-state, .answer-clear, .answer-hint) {
   font-size: 0.85em;
 }
+
+.doc-data-problems {
+  margin-bottom: 12px;
+}

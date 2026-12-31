@@ -9,7 +9,8 @@ import { idOf, kindIn, titleOf, useDocs } from '../view/context.js';
 import { goTo } from '../view/parts.js';
 import { usePicker } from '../view/picker.js';
 import { Opening, SaveNotice, SaveStatus, useSaver } from '../view/saving.js';
-import { DocScope } from '../view/scope.js';
+import { DataProblems } from '../view/data.js';
+import { DocScope, ScopeContext } from '../view/scope.js';
 import { Rich, type Embedding, type RichHandle } from './rich.js';
 import { check } from './schema.js';
 import { load, rehead, retitle, write, type Loaded } from './source.js';
@@ -186,6 +187,9 @@ function Open(
         onValue={props.onValue}
         writer={props.writer ?? (writable ? writer : false)}
       >
+        <ScopeContext.Consumer>
+          {(s) => <DataProblems data={s?.data} />}
+        </ScopeContext.Consumer>
           <Rich
             ref={rich}
             embed={embed}

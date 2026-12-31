@@ -75,7 +75,7 @@ const needs = (file, seen = new Set()) => {
     i.external ? [i.path] : needs(i.path, seen),
   );
 };
-for (const core of ['dist/index.js', 'dist/board-model.js', 'dist/data.js'])
+for (const core of ['dist/index.js', 'dist/board-model.js', 'dist/data.js', 'dist/extensions.js'])
   if (needs(core).length) throw new Error(`${core} imports ${needs(core)}`);
 
 // Build tools run in Node.
