@@ -17,6 +17,7 @@ try {
     'README.md',
     'LICENSE',
     'dist/index.js',
+    'dist/board-model.js',
     'dist/THIRD-PARTY-NOTICES.md',
     'dist/types/index.d.ts',
     'spec/README.md',
@@ -35,6 +36,10 @@ try {
   const entry = join(home, 'dist/index.js');
   const docs = await import(pathToFileURL(entry).href);
   assert.equal(docs.kindOf('a.slides.md'), 'deck');
+  const boards = await import(
+    pathToFileURL(join(home, 'dist/board-model.js')).href
+  );
+  assert.throws(() => boards.parseBoard('x'), docs.DocError);
   assert.ok(
     createRequire(join(app, 'x.js')).resolve(`${pkg.name}/spec/README.md`),
   );
@@ -79,6 +84,8 @@ try {
   writeFileSync(
     join(app, 'use.mts'),
     `import { parse, merge, type Block } from '${pkg.name}';
+import { expandBoard } from '${pkg.name}/board-model';
+export const board: string = expandBoard({ elements: [] });
 const b: Block = { name: 'Embed', props: { of: 'a.md' } };
 export const n: number = parse(merge('', 'a', '').text).children.length + b.name.length;
 `,

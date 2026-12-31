@@ -1,12 +1,12 @@
 # Aprovan Docs specification 0.1
 
-Aprovan Docs is a format for documents that mix Markdown with named blocks, shared variables, and embedded files such as live widgets. Documents stay ordinary files. Code written inside Markdown is never run.
+Aprovan Docs is a format for documents and whiteboards that mix Markdown with named blocks, shared variables, and embedded files such as live widgets. Documents stay ordinary files. Code written inside Markdown is never run.
 
 This is a draft. While the specification is at 0.x it may change. Documents written for it carry `doc: 1`, the major version of the format.
 
 "Must", "should", and "may" are used as in RFC 2119.
 
-- [Schemas](schema/) describe blocks, frontmatter, and block definitions.
+- [Schemas](schema/) describe blocks, frontmatter, block definitions, and whiteboards.
 - [core-blocks.json](core-blocks.json) lists the core blocks and their props.
 - [Fixtures](fixtures/) pair input with expected output.
 
@@ -35,14 +35,14 @@ This convention is advisory. `plan.md` owns the folder `plan/` and everything in
 
 ## 2. References
 
-The same rules apply to Markdown links and images, to reference props such as `Embed`'s `of`, and to `links` and `import` in frontmatter.
+The same rules apply to Markdown links and images, to reference props such as `Embed`'s `of`, to `links` and `import` in frontmatter, and to embeds on whiteboards.
 
 - A relative path starts at the folder of the file that holds it.
 - A path with a leading `/` starts at the tree's root.
 - `.` and `..` are resolved. A path that climbs above the root is invalid.
-- Paths are percent-decoded.
+- Paths are percent-decoded. In props, frontmatter, and whiteboards only `%`, `#`, `?`, and characters that would otherwise change the meaning need encoding.
 - `?query` is ignored when finding a file and kept when a reference is rewritten.
-- `#fragment` names a place inside the target. Alone, it names a place in the same file. In a document it is a section id (section 7) or else a block id. In a whiteboard it is an element or frame id.
+- `#fragment` names a place inside the target. Alone, it names a place in the same file. In a document it is a section id (section 7) or else a block id. In a whiteboard it is an element or frame id, or a frame's name.
 - A reference with a scheme, such as `https:`, is external. `javascript:`, `vbscript:`, `data:`, `file:`, and `blob:` are invalid, as are references starting with `//` or `\`.
 - An empty reference is invalid.
 
@@ -239,7 +239,53 @@ Nothing in this format requires a network. Readers should not load remote images
 
 ## 11. Whiteboards
 
-Whiteboards are Excalidraw files. How blocks are placed on them, and how they merge, will be specified in a later revision.
+A whiteboard is an Excalidraw version 2 file: JSON with `"type": "excalidraw"`, `"version": 2`, and an `elements` list.
+
+### Placed blocks
+
+A block on a whiteboard is an `embeddable` element that carries the block in `customData.block`:
+
+```json
+{
+  "id": "reader", "type": "embeddable",
+  "x": 0, "y": 0, "width": 480, "height": 640,
+  "link": "../demos/reader.tsx",
+  "customData": { "block": { "name": "Embed", "props": { "of": "../demos/reader.tsx" } } }
+}
+```
+
+- `customData.block` is authoritative. `link` repeats `of` because Excalidraw requires one.
+- `of` must name a file in the tree, in at most 1000 characters. `page.md#section` shows one section. Other props are limited to 8000 characters of JSON, and a whiteboard holds at most 200 blocks.
+- An `embeddable` without `customData.block` is an ordinary web embed and must not be loaded. `iframe` elements are refused.
+- Blocks of other names are preserved.
+- Images placed this way stay references to files. Pasted images stay inline in `files` as `data:image/` URLs.
+
+### Short form
+
+Tools and agents may write a shorter form, which is expanded to native elements before it is stored. A bare list of elements is accepted.
+
+| Element | Fields |
+| --- | --- |
+| `rectangle`, `ellipse`, `diamond` | `x`, `y`, `width`, `height`, `label` |
+| `text` | `x`, `y`, `text`, `fontSize` |
+| `arrow`, `line` | `start` and `end` ids, or `x`, `y`, and `points`; `label` on arrows |
+| `frame` | `name`, `x`, `y`, `width`, `height` |
+| `embed` | `of`, `props`, `x`, `y`, `width`, `height` |
+
+Every element may have an `id` and `frame`, the id of the frame that holds it. Other fields pass through. An element whose `id` already exists keeps the details the short form leaves out. An embed without a size gets one that suits its target, and one without a position goes in free space.
+
+A patch `{ "set": [...], "remove": ["id"] }` changes single elements. Each entry in `set` adds an element or updates the one with that `id`, naming only the fields that change. `remove` also removes arrows attached to what it removes.
+
+### Merging whiteboards
+
+Whiteboards merge per element id.
+
+- Changes to different elements merge.
+- On one element, geometry, content (text, name, link, block, and typography), and each style field merge separately.
+- When both sides change the same geometry or style, `mine` wins.
+- When both sides change the text, name, link, block, or image of one element differently, that is a conflict.
+- A deletion wins over a concurrent move or restyle and conflicts with a concurrent change to content.
+- Bound arrows and labels follow the shape they belong to.
 
 ## 12. Conformance and change
 
@@ -249,7 +295,7 @@ Whiteboards are Excalidraw files. How blocks are placed on them, and how they me
 | Reader | Also shows core blocks and fallbacks. |
 | Full | Also runs widgets as section 10 requires. |
 
-Merging and plain output are optional. Implementations that offer them follow sections 8 and 9.
+Merging, plain output, and whiteboards are optional. Implementations that offer them follow sections 8, 9, and 11.
 
 Additions within a major version are backward compatible. A document whose `doc` is greater than the implementation supports opens read-only.
 
@@ -268,3 +314,4 @@ Each file in `fixtures/` is a list of cases with a `name`, inputs, and `expect`.
 | `validate.json` | Problem codes. |
 | `plain.json` | Plain Markdown. |
 | `merge.json` | Merged text and conflicts. |
+| `boards.json` | Whiteboard references, short form, authoring, and merging. |

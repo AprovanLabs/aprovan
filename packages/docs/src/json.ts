@@ -1,30 +1,8 @@
 import { parse as parseYaml } from 'yaml';
 
-export type Json =
-  | null
-  | boolean
-  | number
-  | string
-  | Json[]
-  | { [key: string]: Json };
+import type { Json, Props } from './types.js';
 
-/** Named values: props, frontmatter, or variables. */
-export type Props = { [key: string]: Json };
-
-export type DocErrorCode =
-  | 'read-only'
-  | 'invalid'
-  | 'not-found'
-  | 'unavailable';
-
-export class DocError extends Error {
-  readonly code: DocErrorCode;
-  constructor(code: DocErrorCode, message: string) {
-    super(message);
-    this.name = 'DocError';
-    this.code = code;
-  }
-}
+export * from './types.js';
 
 export const isProps = (v: unknown): v is Props =>
   typeof v === 'object' && v !== null && !Array.isArray(v);

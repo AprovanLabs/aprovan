@@ -48,13 +48,6 @@ describe('merge', () => {
     expect(settle(m, 'theirs')).toBe('---\n{a: 3}\n---\n');
   });
 
-  it('treats whiteboards as whole files for now', () => {
-    expect(
-      merge('a\nb\nc\n', 'A\nb\nc\n', 'a\nb\nC\n', { path: 'x.excalidraw' })
-        .conflicts[0]!.kind,
-    ).toBe('file');
-  });
-
   it('handles large rewrites', () => {
     const big = (p: string) =>
       Array.from({ length: 3000 }, (_, i) => `${p}${i}\n`).join('');

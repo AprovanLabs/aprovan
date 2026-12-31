@@ -45,10 +45,11 @@ export {
   refsOf,
   relink,
   type MoveOptions,
-  type Moves,
   type Ref,
   type RefOptions,
 } from './links.js';
+
+export type { Moves } from './moves.js';
 
 export {
   anchor,
@@ -94,13 +95,8 @@ export {
   type BlockChange,
   type Edit,
 } from './edit.js';
-export {
-  merge,
-  settle,
-  type Conflict,
-  type Merged,
-  type MergeOptions,
-} from './merge.js';
+export { merge, settle, type MergeOptions } from './merge.js';
+export type { Conflict, Merged } from './conflict.js';
 export { toPlain, type PlainOptions } from './plain.js';
 export { validate, type ValidateOptions } from './validate.js';
 export { revOf } from './rev.js';

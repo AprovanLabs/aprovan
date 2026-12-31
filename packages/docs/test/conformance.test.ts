@@ -3,6 +3,13 @@
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
+  boardRefs,
+  expandBoard,
+  followBoardMoves,
+  shortenBoard,
+  type BoardElement,
+} from '../src/board/index.js';
+import {
   describe as about,
   fileTree,
   followMoves,
@@ -123,6 +130,69 @@ const suites: Record<string, (c: Case) => Json | unknown> = {
     }).map((p) => p.code),
   plain: (c) =>
     lines(toPlain(text(c['source']), { values: (c['values'] ?? {}) as Props })),
+  boards: (c) => {
+    const j = (v: unknown): string => JSON.stringify(v);
+    if (c['author'])
+      return (
+        JSON.parse(expandBoard(c['author'])).elements as BoardElement[]
+      ).map(
+        ({
+          id,
+          type,
+          x,
+          y,
+          width,
+          height,
+          frameId,
+          link,
+          customData,
+          name,
+        }) => ({
+          id,
+          type,
+          x,
+          y,
+          width,
+          height,
+          ...(name ? { name } : {}),
+          ...(frameId ? { frameId } : {}),
+          ...(link ? { link, customData } : {}),
+        }),
+      );
+    if (c['base']) {
+      const m = merge(j(c['base']), j(c['mine']), j(c['theirs']), {
+        path: 'b.excalidraw',
+      });
+      const els = (t: string) =>
+        (JSON.parse(t).elements as BoardElement[]).map(
+          ({ version: _v, versionNonce: _n, updated: _u, ...e }) => e,
+        );
+      return {
+        elements: els(m.text),
+        ...(m.conflicts.length
+          ? {
+              conflicts: m.conflicts.map((k) => k.key),
+              settledTheirs: els(settle(m, 'theirs')),
+            }
+          : {}),
+      };
+    }
+    const src = j(c['board']);
+    if (c['part'])
+      return {
+        short: shortenBoard(src),
+        part: shortenBoard(src, c['part']).map((e) => e.id),
+      };
+    return {
+      refs: boardRefs(src).map((r) => ({
+        ...r,
+        target: resolveRef(c['path'], r.ref),
+      })),
+      moved: boardRefs(followBoardMoves(src, c['path'], c['moves'])).map(
+        (r) => r.ref,
+      ),
+    };
+  },
   merge: (c) => {
     const m = merge(
       text(c['base']),

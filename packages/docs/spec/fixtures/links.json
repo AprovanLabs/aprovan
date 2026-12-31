@@ -278,7 +278,7 @@
     }
   },
   {
-    "name": "spaces are encoded",
+    "name": "spaces are encoded only in links",
     "source": ["[A](a.md)", "", "::Embed{of=\"a.md\"}"],
     "path": "index.md",
     "moves": {
@@ -303,7 +303,7 @@
           }
         }
       ],
-      "moved": ["[A](my%20notes.md)", "", "::Embed{of=\"my%20notes.md\"}"]
+      "moved": ["[A](my%20notes.md)", "", "::Embed{of=\"my notes.md\"}"]
     }
   },
   {

@@ -91,21 +91,38 @@ export function encodePath(path: string): string {
     );
 }
 
+const hex = (c: string): string =>
+  `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`;
+
+/**
+ * A path for a reference held in a prop or on a whiteboard. Only characters
+ * that would change its meaning are encoded.
+ */
+export function plainPath(path: string): string {
+  const out = path
+    .replace(/[%#?\\\u0000-\u001f\u007f]/gu, hex)
+    .replace(/^\s+|\s+$/gu, (w) => encodeURIComponent(w));
+  return SCHEME.test(out.replace(/[\u0000- \u007f]/gu, ''))
+    ? out.replace(':', '%3A')
+    : out;
+}
+
 export interface RefStyle {
   hash?: string;
   /** Start at the tree's root with `/`. */
   rooted?: boolean;
+  /** For a prop or a whiteboard, where spaces need no encoding. */
+  plain?: boolean;
 }
 
 /** A reference from the file `from` to `to`. */
 export function formatRef(
   from: string,
   to: string,
-  { hash, rooted }: RefStyle = {},
+  { hash, rooted, plain }: RefStyle = {},
 ): string {
-  const tail = hash ? `#${encodePath(hash).replace(/%2F/gu, '/')}` : '';
+  const write = plain ? plainPath : encodePath;
+  const tail = hash ? `#${write(hash)}` : '';
   if (to === from && hash && !rooted) return tail;
-  return (
-    (rooted ? `/${encodePath(to)}` : encodePath(relativePath(from, to))) + tail
-  );
+  return (rooted ? `/${write(to)}` : write(relativePath(from, to))) + tail;
 }

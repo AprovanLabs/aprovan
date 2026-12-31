@@ -1,6 +1,6 @@
 # @aprovan/docs
 
-The core library for [Aprovan Docs](spec/README.md), a format for Markdown documents with blocks, variables, and embedded files. It parses, edits, links, merges, and checks documents. It has no runtime dependencies, makes no network requests, and runs the same in Node, browsers, workers, and webviews.
+The core library for [Aprovan Docs](spec/README.md), a format for Markdown documents and whiteboards with blocks, variables, and embedded files. It parses, edits, links, merges, and checks them. It has no runtime dependencies, makes no network requests, and runs the same in Node, browsers, workers, and webviews.
 
 ````markdown
 ---
@@ -66,7 +66,7 @@ if (result.conflicts.length) {
 }
 ```
 
-Pass `{ path }` to merge other text files by line.
+Pass `{ path }` to merge a whiteboard per element or another text file by line.
 
 ### Variables and output
 
@@ -93,6 +93,22 @@ const blocks: BlockDefs = {
 };
 ```
 
+### Whiteboards
+
+```ts
+import { expandBoard, patchBoard, shortenBoard, boardRefs, followBoardMoves } from '@aprovan/docs/board-model';
+
+let board = expandBoard({
+  elements: [
+    { id: 'ideas', type: 'frame', name: 'Ideas', x: 0, y: 0, width: 1200, height: 700 },
+    { id: 'poll', type: 'embed', of: 'concepts/poll.tsx', frame: 'ideas' },
+  ],
+});
+board = patchBoard({ set: [{ id: 'poll', x: 100 }] }, { prior: board });
+const outline = shortenBoard(board, 'ideas');
+board = followBoardMoves(board, 'concepts.excalidraw', { 'concepts/poll.tsx': 'poll.tsx' });
+```
+
 ## API
 
 | Area | Functions |
@@ -107,6 +123,7 @@ const blocks: BlockDefs = {
 | Merging | `merge`, `settle` |
 | Output and checks | `toPlain`, `validate` |
 | Hosting | `Host`, `callService` |
+| `/board-model` | `parseBoard`, `writeBoard`, `expandBoard`, `shortenBoard`, `patchBoard`, `mergeBoards`, `blockIn`, `embedIn`, `embedFields`, `boardRefs`, `relinkBoard`, `followBoardMoves`, `describeBoard`, `framesOf`, `cardSize`, `boxOf`, `freeSpot` |
 
 ## Develop
 
@@ -116,4 +133,4 @@ UPDATE_FIXTURES=1 pnpm --filter @aprovan/docs test   # refresh fixture expectati
 pnpm --filter @aprovan/docs release                  # dry run; add --yes to publish
 ```
 
-The build bundles the Markdown and YAML parsers into `dist/index.js`, so that file works on its own. Their licenses are in `dist/THIRD-PARTY-NOTICES.md`.
+The build bundles the Markdown and YAML parsers into `dist/`, so that folder works on its own. Their licenses are in `dist/THIRD-PARTY-NOTICES.md`.

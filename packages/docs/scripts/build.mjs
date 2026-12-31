@@ -8,8 +8,10 @@ import { build } from 'esbuild';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const { metafile } = await build({
   absWorkingDir: root,
-  entryPoints: ['src/index.ts'],
-  outfile: 'dist/index.js',
+  entryPoints: { index: 'src/index.ts', 'board-model': 'src/board/index.ts' },
+  outdir: 'dist',
+  // One shared chunk keeps a single DocError class across entries.
+  splitting: true,
   bundle: true,
   format: 'esm',
   // The worker condition avoids both Node built-ins and the DOM.
@@ -23,7 +25,9 @@ const { metafile } = await build({
   logLevel: 'warning',
 });
 
-const outside = Object.values(metafile.outputs).flatMap((o) => o.imports);
+const outside = Object.values(metafile.outputs).flatMap((o) =>
+  o.imports.filter((i) => i.external),
+);
 if (outside.length)
   throw new Error(
     `The bundle imports ${outside.map((i) => i.path).join(', ')}`,

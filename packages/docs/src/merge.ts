@@ -1,27 +1,13 @@
 // Three-way merge. Pure and deterministic, so a server and an offline
 // client reach the same result.
+import { mergeBoards, settleBoard } from './board/model.js';
+import { wholeFile as whole, type Conflict, type Merged } from './conflict.js';
 import { headOf } from './edit.js';
 import { isMarkdown, kindOf } from './files.js';
 import { equal } from './json.js';
-import { eolOf, nextLine, type Span } from './markdown.js';
+import { eolOf, nextLine } from './markdown.js';
 import { parse, type Doc } from './parse.js';
 import { splitEntries, type Entries, type Entry } from './yaml.js';
-
-export interface Conflict extends Span {
-  /** What the conflict covers. */
-  kind: 'meta' | 'block' | 'lines' | 'file';
-  /** The frontmatter key, for `meta`. */
-  key?: string;
-  base: string;
-  mine: string;
-  theirs: string;
-}
-
-export interface Merged {
-  /** The merged text. Each conflict holds `mine`, between `start` and `end`. */
-  text: string;
-  conflicts: Conflict[];
-}
 
 export interface MergeOptions {
   /**
@@ -411,11 +397,6 @@ function mergeMeta(
   }
 }
 
-const whole = (base: string, mine: string, theirs: string): Merged => ({
-  text: mine,
-  conflicts: [{ kind: 'file', start: 0, end: mine.length, base, mine, theirs }],
-});
-
 const done = (o: Output): Merged => ({ text: o.text, conflicts: o.conflicts });
 
 function mergeDoc(base: string, mine: string, theirs: string): Merged {
@@ -471,6 +452,7 @@ function mergeDoc(base: string, mine: string, theirs: string): Merged {
 /**
  * Merges two edited versions of `base`. Documents merge per frontmatter key
  * and per top-level block, then per line inside a block both sides changed.
+ * Whiteboards merge per element.
  */
 export function merge(
   base: string,
@@ -482,8 +464,8 @@ export function merge(
   if (mine === base) return { text: theirs, conflicts: [] };
   const kind = options.path === undefined ? 'document' : kindOf(options.path);
   if (isMarkdown(kind)) return mergeDoc(base, mine, theirs);
-  if (kind === 'whiteboard' || kind === 'image' || kind === 'video')
-    return whole(base, mine, theirs);
+  if (kind === 'whiteboard') return mergeBoards(base, mine, theirs);
+  if (kind === 'image' || kind === 'video') return whole(base, mine, theirs);
   const out = new Output();
   mergeLines(out, base, mine, theirs, 'lines');
   return done(out);
@@ -494,10 +476,20 @@ export function settle(
   merged: Merged,
   choose: 'mine' | 'theirs' | 'base' | ((c: Conflict, index: number) => string),
 ): string {
+  const pick = (c: Conflict, i: number): string =>
+    typeof choose === 'function' ? choose(c, i) : c[choose];
+  if (merged.conflicts[0]?.kind === 'element') {
+    const chosen = new Map<string, string>();
+    merged.conflicts.forEach((c, i) => {
+      const text = pick(c, i);
+      if (text !== c.mine) chosen.set(c.key!, text);
+    });
+    return settleBoard(merged.text, chosen);
+  }
   let out = '';
   let at = 0;
   merged.conflicts.forEach((c, i) => {
-    const text = typeof choose === 'function' ? choose(c, i) : c[choose];
+    const text = pick(c, i);
     out += merged.text.slice(at, c.start);
     at = c.end;
     if (c.kind === 'block' && !text) {

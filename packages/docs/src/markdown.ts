@@ -6,11 +6,9 @@ import { directive } from 'micromark-extension-directive';
 import { frontmatter } from 'micromark-extension-frontmatter';
 import { gfm } from 'micromark-extension-gfm';
 
-/** Offsets into the source, in UTF-16 code units. `end` is exclusive. */
-export interface Span {
-  start: number;
-  end: number;
-}
+import type { Span } from './types.js';
+
+export type { Span };
 
 /** The parser's own tree, before it becomes document nodes. */
 export interface Raw {

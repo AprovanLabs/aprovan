@@ -1,8 +1,8 @@
 {
   "name": "@aprovan/docs",
   "version": "0.1.0",
-  "description": "Parse, edit, link, merge, and check Aprovan Docs documents",
-  "keywords": ["aprovan", "markdown", "documents", "directives", "merge"],
+  "description": "Parse, edit, link, merge, and check Aprovan Docs documents and whiteboards",
+  "keywords": ["aprovan", "markdown", "documents", "directives", "merge", "whiteboard", "excalidraw"],
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -19,6 +19,11 @@
       "types": "./dist/types/index.d.ts",
       "import": "./dist/index.js",
       "default": "./dist/index.js"
+    },
+    "./board-model": {
+      "types": "./dist/types/board/index.d.ts",
+      "import": "./dist/board-model.js",
+      "default": "./dist/board-model.js"
     },
     "./spec/*": "./spec/*",
     "./package.json": "./package.json"

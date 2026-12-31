@@ -9,7 +9,6 @@ import {
   updateBlock,
   type Edit,
 } from './edit.js';
-import { relativePath } from './files.js';
 import { own, readProps, type Json } from './json.js';
 import { openerAt, quoteValue, type Span } from './markdown.js';
 import { strings } from './outline.js';
@@ -23,8 +22,8 @@ import {
   type BlockNode,
   type Doc,
 } from './parse.js';
-import { encodePath, resolveRef, splitRef } from './refs.js';
-import { fileTree, type Tree } from './tree.js';
+import { follower, type Moves } from './moves.js';
+import type { Tree } from './tree.js';
 
 export interface Ref extends Span {
   /** The reference as written. */
@@ -265,20 +264,6 @@ function written(src: string, r: Held, v: string): string | undefined {
     : undefined;
 }
 
-export type Moves =
-  | Record<string, string>
-  | ((path: string) => string | undefined);
-
-/** Where a path ends up after moves of files or folders. */
-function movedTo(moves: Moves): (path: string) => string {
-  if (typeof moves === 'function') return (p) => moves(p) ?? p;
-  const keys = Object.keys(moves).sort((a, b) => b.length - a.length);
-  return (p) => {
-    const k = keys.find((m) => p === m || p.startsWith(`${m}/`));
-    return k === undefined ? p : moves[k]! + p.slice(k.length);
-  };
-}
-
 export interface MoveOptions extends RefOptions {
   /** The tree before the move, so folder links and host ids are followed. */
   tree?: Tree;
@@ -294,47 +279,14 @@ export function followMoves(
   moves: Moves,
   options: MoveOptions = {},
 ): string {
-  const now = movedTo(moves);
-  const here = now(from);
+  const follow = follower(from, moves, options.tree);
   return relink(
     d,
-    ({ ref, kind }) => {
-      const t = resolveRef(from, ref);
-      const parts = splitRef(ref);
-      // Host ids and outside addresses don't depend on where files are.
-      if (t.type !== 'local' || !parts.path) return undefined;
-      let dest = now(t.path);
-      let folder = parts.path.endsWith('/');
-      if (options.tree) {
-        const hit = options.tree.locate(from, ref);
-        if (!hit) return undefined;
-        if (hit.path !== t.path) {
-          if (options.tree.owner(t.path) !== hit.path) return undefined;
-          const there = now(hit.path);
-          const home = fileTree([there]).home(there);
-          if (there === hit.path) dest = t.path;
-          else if (home) dest = home;
-          else {
-            dest = there;
-            folder = false;
-          }
-        }
-      }
-      const again = resolveRef(here, ref);
-      if (again.type === 'local' && again.path === dest) return undefined;
-      const rooted = parts.path.startsWith('/');
-      let path = rooted
-        ? `/${encodePath(dest)}`
-        : encodePath(relativePath(here, dest));
-      if (
-        !rooted &&
-        !/^\.\.?(?:\/|$)/u.test(path) &&
-        (parts.path.startsWith('./') || kind === 'import')
-      )
-        path = `./${path}`;
-      if (folder && !path.endsWith('/')) path += '/';
-      return path + parts.suffix;
-    },
+    ({ ref, kind }) =>
+      follow(ref, {
+        plain: kind !== 'link' && kind !== 'image',
+        dotted: kind === 'import',
+      }),
     options,
   );
 }

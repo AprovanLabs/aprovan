@@ -16,7 +16,13 @@ export const scratch = () => mkdtempSync(join(tmpdir(), 'docs-'));
 export function pack() {
   const dir = scratch();
   // The file is found by listing, since npm's JSON output varies by version.
-  sh('npm', ['pack', '--ignore-scripts', '--loglevel=error', '--pack-destination', dir]);
+  sh('npm', [
+    'pack',
+    '--ignore-scripts',
+    '--loglevel=error',
+    '--pack-destination',
+    dir,
+  ]);
   const files = readdirSync(dir).filter((f) => f.endsWith('.tgz'));
   if (files.length !== 1)
     throw new Error(`npm pack made ${files.length} tarballs`);
