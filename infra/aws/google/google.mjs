@@ -111,6 +111,12 @@ export function setup(c, apply, log = console.log, { google, extra = [], clients
     if (apply) fail(why);
     log(`First: ${why}`);
   }
+  // Cognito can take 70 seconds to start calling a new trigger.
+  if (guarded(c) && Date.now() - Date.parse(c.info.LastModifiedDate) < 75_000) {
+    const why = "the pool changed moments ago; wait a minute so the trigger is in effect";
+    if (apply) fail(why);
+    log(`First: ${why}`);
+  }
   if (c.domain.ManagedLoginVersion !== 2) fail("run infra/aws/mfa/mfa.mjs setup --yes first");
   if (google && !google.redirects.includes(uri)) fail(`the Google client does not list the redirect URI ${uri}`);
 

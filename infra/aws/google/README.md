@@ -33,7 +33,8 @@ do until given `--yes`.
    `https://aprovan.auth.us-east-2.amazoncognito.com/oauth2/idpresponse` and
    only the `openid` and `email` scopes. Download its JSON file.
 
-3. Add Google and allow an account.
+3. Wait a minute for the trigger to take effect, then add Google and allow an
+   account.
 
    ```bash
    node infra/aws/google/google.mjs setup --google client.json --yes

@@ -120,6 +120,7 @@ test("setup refuses unsafe or unexpected settings", () => {
   const cases = [
     [(w) => (w.pool.LambdaConfig = {}), {}],
     [(w) => (w.pool.LambdaConfig.PreSignUp = "arn:function:other"), {}],
+    [(w) => (w.pool.LastModifiedDate = new Date().toISOString()), {}],
     [() => {}, { google: undefined }],
     [() => {}, { google: credentials(file({ redirect_uris: [] })) }],
     [(w) => (w.clients.w.SomethingNew = 1), {}],
@@ -163,6 +164,9 @@ test("the trigger links only allowed accounts, once", async () => {
   await assert.rejects(w.gate(event()));
   w.users[0].Enabled = true;
   await w.gate(event({ email: "A@example.com" }));
+  w.writes = [];
+  await w.gate(event());
+  assert.deepEqual(w.writes, []);
   await assert.rejects(w.gate(event({}, "Google_456")));
   const admin = { triggerSource: "PreSignUp_AdminCreateUser" };
   assert.equal(await w.gate(admin), admin);

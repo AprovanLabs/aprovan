@@ -39,7 +39,10 @@ export function gate(idp, log = console.log) {
     const [user] = found;
     if (!user.Enabled || user.UserStatus !== "CONFIRMED") refuse("account is not active");
     if (!verified(attr(user, "email_verified"))) refuse("account email is not verified");
-    if (JSON.parse(attr(user, "identities") ?? "[]").length) refuse("account is already linked");
+    const linked = JSON.parse(attr(user, "identities") ?? "[]");
+    // Cognito may call again after a slow answer.
+    if (linked.length === 1 && linked[0].providerName === "Google" && linked[0].userId === subject) return event;
+    if (linked.length) refuse("account is already linked");
 
     await idp.link({
       UserPoolId,
