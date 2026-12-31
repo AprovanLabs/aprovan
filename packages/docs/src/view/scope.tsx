@@ -18,6 +18,7 @@ import type { Json, Props } from '../types.js';
 import { defaults } from '../values.js';
 import type { WriteOptions, Writer } from '../writer.js';
 import { idOf, messageOf, useDocs, type Index } from './context.js';
+import { useData, type Shown } from './data.js';
 
 /** One open document and the values of its variables. */
 export interface Scope {
@@ -26,6 +27,8 @@ export interface Scope {
   path: string;
   doc: Doc;
   values: Props;
+  /** What the document's `data` resolved to. */
+  data?: Shown;
   /** Changes a variable. Saved ones are written to the file. */
   set(name: string, value: Json, o?: WriteOptions): void;
   /**
@@ -178,19 +181,25 @@ export function DocScope({
     [],
   );
 
+  const controls = useMemo<Props>(
+    () => ({ ...defaults(doc.state), ...changed, ...held }),
+    [doc.state, changed, held],
+  );
+  const data = useData(docs, doc, path, controls);
   const chain = within.join('\n');
   const scope = useMemo<Scope>(
     () => ({
       docs,
       path,
       doc,
-      values: { ...defaults(doc.state), ...changed, ...held },
+      values: data ? { ...data.values, ...controls } : controls,
+      ...(data ? { data } : {}),
       set,
       ...(writer ? { writer } : {}),
       within: chain ? chain.split('\n') : TOP,
       editing,
     }),
-    [docs, path, doc, changed, held, set, writer, chain, editing],
+    [docs, path, doc, controls, data, set, writer, chain, editing],
   );
   return (
     <ScopeContext.Provider value={scope}>

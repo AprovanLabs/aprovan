@@ -5,5 +5,5 @@
     "noEmit": true,
     "rootDir": ".."
   },
-  "include": ["./**/*.ts", "../src/*.ts", "../src/board/**/*"]
+  "include": ["./**/*.ts", "../src/*.ts", "../src/board/**/*", "../src/data/**/*", "../src/extensions/**/*"]
 }

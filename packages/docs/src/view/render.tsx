@@ -49,7 +49,9 @@ import {
   type BlockView,
   type Update,
 } from './context.js';
+import { refBinding } from '../sources.js';
 import { CONTROL_VIEWS, readable } from './controls.js';
+import { boundPath, DataProblems, grantedPath, recordPath } from './data.js';
 import { Embed } from './embed.js';
 import { hiddenIn, isNote, isQuiet, outlineOf, partOf } from './outline.js';
 import {
@@ -94,6 +96,10 @@ function Link({
   scope: Scope;
   children: ReactNode;
 }): ReactNode {
+  if (refBinding(url)) {
+    const path = boundPath(scope.data, url, scope.values);
+    return path ? <FileLink path={path}>{children}</FileLink> : <span>{children}</span>;
+  }
   const to = url ? scope.docs.locate(scope.path, url, 'link') : undefined;
   if (to)
     return (
@@ -135,9 +141,11 @@ function Picture({
         alt={alt}
       />
     );
-  const file = url
-    ? scope.docs.locate(scope.path, url, 'link')?.file
-    : undefined;
+  const file = refBinding(url)
+    ? scope.docs.get(boundPath(scope.data, url, scope.values) ?? '')
+    : url
+      ? scope.docs.locate(scope.path, url, 'link')?.file
+      : undefined;
   return file && isMedia(kindIn(file)) ? (
     <Media
       file={file}
@@ -202,7 +210,7 @@ function one(n: Node, doc: Doc, s: Scope): ReactNode {
       return (
         <Picture
           url={target()}
-          alt={n.alt ?? ''}
+          alt={filled(n.alt ?? '', s)}
           scope={s}
         />
       );
@@ -361,9 +369,10 @@ const Overlaid = createContext<Overlays | null>(null);
 function Placed({ node, doc }: { node: BlockNode; doc: Doc }): ReactNode {
   const s = useScope();
   const extra = s.docs.views.blocks;
+  const refs = s.data?.refs;
   const props = useMemo(
-    () => propsOf(node, s.values, extra),
-    [node, s.values, extra],
+    () => propsOf(node, s.values, extra, refs),
+    [node, s.values, extra, refs],
   );
   const update = useUpdate(s, node, doc);
   const over = useContext(Overlaid);
@@ -541,8 +550,26 @@ const CORE: Record<string, (v: Inner) => ReactNode> = {
       {children ?? (block.label && <p>{block.label}</p>)}
     </aside>
   ),
-  Embed: ({ block, props, children, update }) => {
+  Embed: ({ block, props, children, update, scope }) => {
     const { of, ...inputs } = props;
+    const written = own(block.props, 'of');
+    if (scope.data && refBinding(written)) {
+      const at = grantedPath(scope.data, of);
+      if (at === undefined)
+        return scope.data.waiting ? null : (
+          children ?? (
+            <Problem>{`${str(written)} doesn't lead to a file here.`}</Problem>
+          )
+        );
+      return (
+        <Embed
+          of={str(of)}
+          at={at}
+          inputs={inputs}
+          fallback={children}
+        />
+      );
+    }
     return (
       <Embed
         update={update}
@@ -552,9 +579,16 @@ const CORE: Record<string, (v: Inner) => ReactNode> = {
       />
     );
   },
-  Table: ({ props }) => {
+  Table: ({ props, scope }) => {
     const { columns, rows } = tableOf(props);
-    if (!rows.length) return <Muted>No rows.</Muted>;
+    if (!rows.length)
+      return <Muted>{scope.data?.waiting ? 'Loading…' : 'No rows.'}</Muted>;
+    const data = own(props, 'data');
+    const paths =
+      scope.data && Array.isArray(data)
+        ? data.slice(0, rows.length).map((r) => recordPath(scope.data, r))
+        : [];
+    const named = paths.length ? columns.indexOf('title') : -1;
     return (
       <div className="doc-table">
         <table>
@@ -571,7 +605,13 @@ const CORE: Record<string, (v: Inner) => ReactNode> = {
             {rows.map((r, i) => (
               <tr key={i}>
                 {r.map((v, j) => (
-                  <td key={j}>{cell(v)}</td>
+                  <td key={j}>
+                    {j === named && paths[i] ? (
+                      <FileLink path={paths[i]!}>{cell(v)}</FileLink>
+                    ) : (
+                      cell(v)
+                    )}
+                  </td>
                 ))}
               </tr>
             ))}
@@ -702,6 +742,7 @@ function DocumentBody({
   ...rest
 }: DocumentProps & { doc: Doc }): ReactNode {
   const docs = useDocs();
+  const { data } = useScope();
   const { doc } = rest;
   const { hide, footer } = docs.views;
   const groups = useMemo(() => {
@@ -745,6 +786,7 @@ function DocumentBody({
     >
       <Overlaid.Provider value={overlays}>
         {before}
+        <DataProblems data={data} />
         {groups.map((g, i) => {
           const inner = marks?.length ? (
             <Passages

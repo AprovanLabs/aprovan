@@ -1,0 +1,40 @@
+{
+  "name": "@aprovan/docs-books",
+  "version": "0.1.0",
+  "private": true,
+  "description": "An optional Aprovan Docs extension for reading, arranging, and exporting books",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/types/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./books.extension.json": "./dist/books.extension.json",
+    "./package.json": "./package.json"
+  },
+  "files": ["dist", "LICENSE"],
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.json && node scripts/build.mjs",
+    "check-types": "tsc -p tsconfig.json --noEmit && tsc -p test/tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p test/tsconfig.json",
+    "test": "vitest run",
+    "check": "pnpm typecheck && pnpm test && pnpm build",
+    "clean": "rm -rf dist"
+  },
+  "devDependencies": {
+    "@aprovan/docs": "workspace:*",
+    "@types/node": "^25.5.0",
+    "@types/react": "^19.1.8",
+    "esbuild": "^0.27.3",
+    "fflate": "^0.8.2",
+    "typescript": "^5.7.3",
+    "vitest": "2.1.5"
+  },
+  "engines": {
+    "node": ">=20.19.0"
+  }
+}

@@ -1,5 +1,5 @@
 import type { FileKind } from './files.js';
-import { DocError, own, type Json } from './json.js';
+import { DocError, own, type Json, type Props } from './json.js';
 import type { Located } from './tree.js';
 
 export interface FileEntry {
@@ -59,10 +59,27 @@ export interface HostFiles {
 /** One service a host offers widgets, such as `store`. */
 export type Service = (operation: string, args: Json) => Promise<Json>;
 
+/** The values a document's `data` resolves to. */
+export interface HostData {
+  values: Props;
+  /** The path each reference in the results leads to. */
+  granted: Record<string, string>;
+  /** Files and folders whose changes may change the values. */
+  deps: { files: string[]; folders: string[] };
+  problems: { name: string; message: string }[];
+  /** Variables the queries read. */
+  uses: string[];
+}
+
 /** What an app supplies. Only listing and reading files are required. */
 export interface Host {
   files: HostFiles;
   services?: Record<string, Service>;
+  /**
+   * Evaluates the `data` of the document at `path`. Defaults to reading
+   * the needed files through `files`.
+   */
+  data?(path: string, source: string, values: Props): Promise<HostData>;
   /** The address of a file, for links. */
   href?(path: string, hash?: string): string;
   navigate?(path: string, hash?: string): void;

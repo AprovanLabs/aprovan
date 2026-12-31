@@ -115,3 +115,10 @@ export function revOf(content: string | Uint8Array): string {
     h[0]!.toString(16).padStart(8, '0') + h[1]!.toString(16).padStart(8, '0')
   ).slice(0, 12);
 }
+
+/** The full SHA-256 of some content, in hex. */
+export function sha256Of(content: string | Uint8Array): string {
+  return [...sha256(typeof content === 'string' ? utf8(content) : content)]
+    .map((x) => (x >>> 0).toString(16).padStart(8, '0'))
+    .join('');
+}

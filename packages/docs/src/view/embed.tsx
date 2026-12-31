@@ -213,18 +213,27 @@ function Body({
 /** Another file framed inside the surrounding document. */
 export function Embed({
   of,
+  at,
   inputs = NONE,
   update,
   fallback,
 }: {
   of: string;
+  /** The path of the file, when it is already known. */
+  at?: string;
   inputs?: Props;
   update?: Update;
   /** Shown when the file can't be. */
   fallback?: ReactNode;
 }): ReactNode {
   const s = useScope();
-  const hit = of ? s.docs.locate(s.path, of, 'embed') : undefined;
+  const known = at === undefined ? undefined : s.docs.get(at);
+  const hit: { file: FileEntry; hash?: string } | undefined =
+    at !== undefined
+      ? known && { file: known }
+      : of
+        ? s.docs.locate(s.path, of, 'embed')
+        : undefined;
   const within = useMemo(() => [...s.within, s.path], [s.within, s.path]);
   if (!hit) {
     if (fallback) return fallback;

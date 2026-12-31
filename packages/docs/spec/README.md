@@ -336,6 +336,22 @@ The `block` service's `update` operation takes `{ props }` and saves them in the
 
 Hosts should accept an update only after the person interacts with the widget.
 
+### Extensions
+
+An extension is one `.extension.json` file of at most 1 MB holding `{ manifest, code, css? }`. `code` is a CommonJS module whose default export is a React component. It may import `react`, `react-dom`, and `docs`, and runs in an isolated frame like a widget. Hosts read the manifest without running code and should run an extension only after a person turns on that exact bundle.
+
+| Manifest field | Meaning |
+| --- | --- |
+| `api`, `name`, `title`, `version`, `description` | `api` is 1. `name` is lowercase letters, digits, and dashes. |
+| `views` | `{ id, label, requires, reads? }`. The first view whose `requires` keys are all in a document's frontmatter shows that document. `reads` are queries inside the document's folder, used where its `data` has no entry of that name. |
+| `writes` | Frontmatter keys a view may change in the shown document. `doc`, `id`, `state`, `import`, and `links` are never writable. Queries written to `data` stay inside the folder. |
+| `images` | Frontmatter paths that name images, such as `book.cover`. |
+| `creates` | Whether a view may add Markdown documents inside folders it searched. |
+| `exports` | `{ id, label, type }` for files a view may produce. |
+| `templates` | `{ id, label, description?, open, files }` for starting a new folder. `{{title}}` is filled in. |
+
+The component receives `{ view, path, content, meta, values, problems, writable }`. It reaches only the files its queries returned and the images those files show or name. Calls go to the service `docs`: `read {refs}`, `media {ref}`, `open {ref, edit}`, `write {meta}`, `create {ref, text}`, `get {key}`, `set {key, value}`, `scroll {top}`, and `export {id, name, begin}` followed by `{id, data, last}` pieces in base64. Opening, writing, creating, and exporting require that the person just used the frame. The host delivers exported files itself.
+
 ## 11. Whiteboards
 
 A whiteboard is an Excalidraw version 2 file: JSON with `"type": "excalidraw"`, `"version": 2`, and an `elements` list.

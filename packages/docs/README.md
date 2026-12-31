@@ -189,6 +189,20 @@ affects(deps, 'shared/contracts.yaml'); // whether to load again
 await loadFrom(host.files, source, 'docs/api.md');
 ```
 
+The views load `data` on their own. Give the host a `data(path, source, values)` function to evaluate it elsewhere, such as on a server.
+
+### Extensions
+
+`@aprovan/docs/extensions` reads optional `.extension.json` bundles and enforces what their views may reach. [`@aprovan/docs-books`](../docs-books) is an example.
+
+```ts
+import { prepareView, readExtension, viewCalls, viewFor } from '@aprovan/docs/extensions';
+
+const { manifest } = readExtension(bundle);
+const view = viewFor(manifest, path, meta);
+const { input, grant } = prepareView(manifest, view!, path, files, true);
+```
+
 ### Host blocks
 
 Functions that interpret blocks accept `blocks`, a map of extra definitions in the same shape as `CORE_BLOCKS`.
@@ -309,6 +323,7 @@ Cards use the same `Views` as documents. Elements with a `choice` get a control,
 | `/edit` | `Editor`, `preloadEditor` |
 | `/board` | `Board`, `BoardPreview`, `boards`, `setBoardAssets` |
 | `/vite` | `boardAssets` |
+| `/extensions` | `readExtension`, `readManifest`, `viewFor`, `prepareView`, `writeMeta`, `createPath`, `fromTemplate`, `viewCalls`, `EXTENSION_RUNTIME` |
 | `/board-model` | `parseBoard`, `writeBoard`, `expandBoard`, `shortenBoard`, `patchBoard`, `mergeBoards`, `blockIn`, `embedIn`, `embedFields`, `boardRefs`, `relinkBoard`, `followBoardMoves`, `describeBoard`, `framesOf`, `cardSize`, `boxOf`, `freeSpot`, `choiceIn`, `boardAnswers`, `chooseOnBoard`, `showValue` |
 
 ## Develop

@@ -24,6 +24,7 @@ try {
     'dist/board.js',
     'dist/vite.js',
     'dist/styles.css',
+    'dist/extensions.js',
     'dist/THIRD-PARTY-NOTICES.md',
     'dist/types/index.d.ts',
     'spec/README.md',
