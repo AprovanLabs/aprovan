@@ -3,7 +3,10 @@
   "compilerOptions": {
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "jsx": "react-jsx",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "types": ["node"],
     "noImplicitReturns": false
   },
-  "include": ["src/view/**/*", "src/widgets/**/*"]
+  "include": ["src/view/**/*", "src/widgets/**/*", "src/canvas/**/*", "src/vite/**/*"]
 }

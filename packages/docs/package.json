@@ -50,6 +50,16 @@
       "import": "./dist/widgets.js",
       "default": "./dist/widgets.js"
     },
+    "./board": {
+      "types": "./dist/types/canvas/index.d.ts",
+      "import": "./dist/board.js",
+      "default": "./dist/board.js"
+    },
+    "./vite": {
+      "types": "./dist/types/vite/index.d.ts",
+      "import": "./dist/vite.js",
+      "default": "./dist/vite.js"
+    },
     "./styles.css": "./dist/styles.css",
     "./spec/*": "./spec/*",
     "./package.json": "./package.json"
@@ -74,6 +84,7 @@
     "access": "public"
   },
   "devDependencies": {
+    "@excalidraw/excalidraw": "0.18.1",
     "@types/node": "^25.5.0",
     "@types/react": "^19.2.2",
     "@types/react-dom": "19.2.4",
@@ -98,13 +109,17 @@
   },
   "peerDependencies": {
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "@excalidraw/excalidraw": "0.18.1"
   },
   "peerDependenciesMeta": {
     "react": {
       "optional": true
     },
     "react-dom": {
+      "optional": true
+    },
+    "@excalidraw/excalidraw": {
       "optional": true
     }
   }
