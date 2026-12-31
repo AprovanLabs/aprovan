@@ -1,6 +1,7 @@
 // Whiteboards are stored as native Excalidraw files. People and agents can
 // write a shorter form of the same JSON, which is expanded here.
 import { DocError } from '../types.js';
+import { checkChoice, choiceIn, settleChoices, withChoice } from './choice.js';
 import {
   blockIn,
   CARD,
@@ -59,7 +60,17 @@ const STYLE: Args = {
   opacity: 100,
   angle: 0,
 };
-const SHORT = ['label', 'start', 'end', 'from', 'to', 'of', 'props', 'frame'];
+const SHORT = [
+  'label',
+  'start',
+  'end',
+  'from',
+  'to',
+  'of',
+  'props',
+  'frame',
+  'choice',
+];
 const GAP = 6;
 const FRAMES = new Set(['frame', 'magicframe']);
 
@@ -120,8 +131,21 @@ function checkProps(props: unknown): Args {
   return rest;
 }
 
-/** Turns the short `embed` and `frame` forms into stored fields. */
+/** Turns the short `embed`, `frame`, and `choice` forms into stored fields. */
 function lift(e: Args, was: Args | undefined): Args {
+  if (!('choice' in e)) return liftEmbed(e, was);
+  const { choice, ...rest } = e;
+  const out = liftEmbed(rest, was);
+  return {
+    ...out,
+    customData: withChoice(
+      out.customData ?? was?.customData,
+      choice === null || choice === undefined ? undefined : checkChoice(choice),
+    ),
+  };
+}
+
+function liftEmbed(e: Args, was: Args | undefined): Args {
   let out = e;
   if ('frame' in out) {
     const { frame, ...rest } = out;
@@ -723,6 +747,7 @@ function expand(d: Drawing, prior: Drawing | undefined): Drawing {
         (x: Args) => x?.type !== 'arrow' || all.has(x.id),
       );
   }
+  settleChoices(out, before);
   for (const m of made) {
     if (!m.was) continue;
     const strip = (e: Args): Args => ({
@@ -932,6 +957,14 @@ export function patchBoard(
         e.of ??= before.of;
         e.props ??= before.props;
       }
+      const held = choiceIn(now.get(id));
+      if (
+        held &&
+        isObj(e.choice) &&
+        (e.choice.group === undefined ||
+          String(e.choice.group).trim() === held.group)
+      )
+        e.choice = { ...held, ...e.choice };
       if (e.type === had.type) {
         if ('label' in had && !('label' in e) && !('text' in e)) {
           e.label = had.label;
@@ -1017,6 +1050,7 @@ function shorten(d: Drawing): Args[] {
   const all = live(d);
   const held = labels(all);
   const folded = new Set([...held.values()].map((t) => t.id));
+  const choices = new Map(all.map((e) => [e.id, choiceIn(e)]));
   return all
     .filter((e) => !folded.has(e.id))
     .map((e) => {
@@ -1066,6 +1100,10 @@ function shorten(d: Drawing): Args[] {
           o[k] = num(e[k]) ? round(e[k]) : e[k];
       if (e.link) o.link = e.link;
       return o;
+    })
+    .map((o) => {
+      const choice = choices.get(o.id);
+      return choice ? { ...o, choice } : o;
     });
 }
 

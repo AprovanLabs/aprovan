@@ -116,6 +116,22 @@ const ready = matches({ bind: 'spikes', is: 'recall' }, valuesOf(next));
 
 `setValue` throws a `DocError` with code `not-found` for an unknown variable and `invalid` for a variable that isn't saved or a value that doesn't fit. Saved text is capped at `MAX_TEXT` (4000) characters. `merge` combines answers to different questions, and `toPlain` prints them.
 
+### Widget inputs
+
+A widget declares the inputs people may change. `updateProps` saves a change to the saved variable a prop is bound to, or else rewrites the prop on the block or card.
+
+```ts
+import { readEditable, updateProps } from '@aprovan/docs';
+
+const editable = readEditable({ layout: { enum: ['list', 'grid'] }, size: { type: 'number' } });
+if (editable) {
+  const next = updateProps(source, 'hero', { layout: 'grid' }, editable); // block id or BlockNode
+  const saved = updateProps(board, 'poll', { size: 3 }, editable, { path: 'plan.excalidraw' });
+}
+```
+
+`readEditable` returns `undefined` for a declaration it can't enforce. `updateProps` throws `invalid` for undeclared props, `of`, and values that don't fit.
+
 ### Host blocks
 
 Functions that interpret blocks accept `blocks`, a map of extra definitions in the same shape as `CORE_BLOCKS`.
@@ -147,6 +163,20 @@ const outline = shortenBoard(board, 'ideas');
 board = followBoardMoves(board, 'concepts.excalidraw', { 'concepts/poll.tsx': 'poll.tsx' });
 ```
 
+Give elements a `choice` to let people pick between them. The answer functions above work on whiteboards when given `{ path }`, with element ids as values.
+
+```ts
+import { boardAnswers, choiceIn, chooseOnBoard, expandBoard, patchBoard } from '@aprovan/docs/board-model';
+
+let picks = expandBoard([
+  { id: 'a', type: 'embed', of: 'a.md', choice: { group: 'first', title: 'Which first?', recommended: true } },
+  { id: 'b', type: 'embed', of: 'b.md', choice: { group: 'first', label: 'Plan B' } },
+]);
+picks = patchBoard({ set: [{ id: 'a', choice: { chosen: true } }] }, { prior: picks });
+picks = chooseOnBoard(picks, { first: 'b' });
+const [question] = boardAnswers(picks); // { name: 'first', value: 'b', ... }
+```
+
 ## API
 
 | Area | Functions |
@@ -157,12 +187,13 @@ board = followBoardMoves(board, 'concepts.excalidraw', { 'concepts/poll.tsx': 'p
 | Outline | `describe`, `sections`, `anchor`, `slides`, `slug` |
 | Variables | `defaults`, `lookup`, `fill`, `format`, `resolveValue`, `bindingOf`, `misfit` |
 | Answers | `answers`, `setValue`, `setValues`, `showValue`, `valuesOf`, `matches` |
+| Widget inputs | `readEditable`, `updateProps` |
 | Blocks | `CORE_BLOCKS`, `propsOf`, `isShown`, `eachItems`, `tableOf` |
 | Editing | `applyEdits`, `setMeta`, `replaceSection`, `writeBlock`, `updateBlock` |
 | Merging | `merge`, `settle` |
 | Output and checks | `toPlain`, `validate` |
 | Hosting | `Host`, `callService` |
-| `/board-model` | `parseBoard`, `writeBoard`, `expandBoard`, `shortenBoard`, `patchBoard`, `mergeBoards`, `blockIn`, `embedIn`, `embedFields`, `boardRefs`, `relinkBoard`, `followBoardMoves`, `describeBoard`, `framesOf`, `cardSize`, `boxOf`, `freeSpot` |
+| `/board-model` | `parseBoard`, `writeBoard`, `expandBoard`, `shortenBoard`, `patchBoard`, `mergeBoards`, `blockIn`, `embedIn`, `embedFields`, `boardRefs`, `relinkBoard`, `followBoardMoves`, `describeBoard`, `framesOf`, `cardSize`, `boxOf`, `freeSpot`, `choiceIn`, `boardAnswers`, `chooseOnBoard`, `showValue` |
 
 ## Develop
 

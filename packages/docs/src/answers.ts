@@ -1,12 +1,15 @@
-// Answers kept in a file: saved variables in a document.
+// Answers kept in a file: saved variables in a document and choices on a
+// whiteboard.
 import { type Answer, type AnswerOptions, type Value } from './answer.js';
 import { CONTROLS, holds, propsOf } from './blocks.js';
+import { boardAnswers, chooseOnBoard } from './board/choice.js';
 import { editable, headOf } from './edit.js';
 import { isMarkdown, kindOf, type FileKind } from './files.js';
 import {
   DocError,
   equal,
   own,
+  put,
   readProps,
   type Json,
   type Props,
@@ -127,13 +130,21 @@ export function docAnswers(doc: Doc): Answer[] {
 
 /** The questions a file asks and their saved answers. */
 export function answers(source: string | Doc, o?: AnswerOptions): Answer[] {
-  if (!isMarkdown(kindFor(o))) return [];
+  const kind = kindFor(o);
+  if (kind === 'whiteboard')
+    return boardAnswers(typeof source === 'string' ? source : source.source);
+  if (!isMarkdown(kind)) return [];
   return docAnswers(typeof source === 'string' ? parse(source) : source);
 }
 
 /** The current value of every variable in a file. */
 export function valuesOf(source: string, o?: AnswerOptions): Props {
-  return isMarkdown(kindFor(o)) ? defaults(parse(source).state) : {};
+  const kind = kindFor(o);
+  if (isMarkdown(kind)) return defaults(parse(source).state);
+  const out: Props = {};
+  if (kind === 'whiteboard')
+    for (const a of boardAnswers(source)) put(out, a.name, a.value);
+  return out;
 }
 
 /** Saves several answers. `null` clears one. Other text stays as written. */
@@ -142,7 +153,9 @@ export function setValues(
   values: Record<string, Value | null>,
   o?: AnswerOptions,
 ): string {
-  if (!isMarkdown(kindFor(o)))
+  const kind = kindFor(o);
+  if (kind === 'whiteboard') return chooseOnBoard(source, values);
+  if (!isMarkdown(kind))
     throw new DocError('invalid', `${o?.path} can't hold answers`);
   const doc = editable(source);
   const head = headOf(doc);

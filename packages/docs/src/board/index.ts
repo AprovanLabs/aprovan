@@ -31,5 +31,12 @@ export {
   type BoardOptions,
   type BoardPatch,
 } from './short.js';
+export {
+  boardAnswers,
+  choiceIn,
+  chooseOnBoard,
+  type BoardChoice,
+} from './choice.js';
+export { showValue, type Answer, type Value } from '../answer.js';
 export { DocError } from '../types.js';
 export type { Conflict, Merged } from '../conflict.js';

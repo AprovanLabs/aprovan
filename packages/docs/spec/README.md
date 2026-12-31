@@ -6,7 +6,7 @@ This is a draft. While the specification is at 0.x it may change. Documents writ
 
 "Must", "should", and "may" are used as in RFC 2119.
 
-- [Schemas](schema/) describe blocks, frontmatter, block definitions, and whiteboards.
+- [Schemas](schema/) describe blocks, frontmatter, block definitions, editable widget inputs, and whiteboards.
 - [core-blocks.json](core-blocks.json) lists the core blocks and their props.
 - [Fixtures](fixtures/) pair input with expected output.
 
@@ -268,6 +268,25 @@ Implementations that run widgets or HTML pages must isolate each in an opaque or
 
 Nothing in this format requires a network. Readers should not load remote images on their own.
 
+### Editable inputs
+
+A widget may declare which of its inputs a person can change, as literal data in an exported `editable` constant that a host reads without running the widget:
+
+```ts
+export const editable = { layout: { enum: ['list', 'grid'] }, size: { type: 'number' } };
+```
+
+Each of up to 32 inputs takes the schema subset of section 4, without `format`. `of`, `id`, and `class` can't be declared. A declaration with any other rule is ignored as a whole, apart from the notes `title`, `default`, `examples`, and `$comment`.
+
+The `block` service's `update` operation takes `{ props }` and saves them in the file that holds the embed:
+
+- In a document, a prop written as `$name` for a saved variable sets that variable.
+- Any other prop is rewritten on the `Embed` block or on the whiteboard element.
+- An undeclared prop, `of`, or a value that doesn't fit its schema refuses the whole update.
+- The props of one embed are limited to 8000 characters of JSON.
+
+Hosts should accept an update only after the person interacts with the widget.
+
 ## 11. Whiteboards
 
 A whiteboard is an Excalidraw version 2 file: JSON with `"type": "excalidraw"`, `"version": 2`, and an `elements` list.
@@ -291,6 +310,20 @@ A block on a whiteboard is an `embeddable` element that carries the block in `cu
 - Blocks of other names are preserved.
 - Images placed this way stay references to files. Pasted images stay inline in `files` as `data:image/` URLs.
 
+### Choices
+
+Any element may be one option of a question by carrying `customData.choice`:
+
+```json
+{ "group": "first-spike", "title": "Which spike first?", "label": "Recall", "chosen": true, "recommended": false, "many": false }
+```
+
+- Elements with the same `group` form one question. The value of an option is its element's id.
+- `title` names the question and `label` names this option. `title` and `many` need appear on only one element of the group.
+- `chosen` marks the answer and `recommended` the author's suggestion. Choosing in a group without `many` clears the others.
+- Without `title` the question is named by its `group`. Without `label` an option is named by the element's text, frame name, or file name, then its id.
+- A group reads like a saved `enum`, or a saved `list` with `many`. With nothing chosen it is unanswered. If several elements of a single-choice group are marked chosen, the first in the file counts.
+
 ### Short form
 
 Tools and agents may write a shorter form, which is expanded to native elements before it is stored. A bare list of elements is accepted.
@@ -303,9 +336,9 @@ Tools and agents may write a shorter form, which is expanded to native elements 
 | `frame` | `name`, `x`, `y`, `width`, `height` |
 | `embed` | `of`, `props`, `x`, `y`, `width`, `height` |
 
-Every element may have an `id` and `frame`, the id of the frame that holds it. Other fields pass through. An element whose `id` already exists keeps the details the short form leaves out. An embed without a size gets one that suits its target, and one without a position goes in free space.
+Every element may have an `id`, `frame`, the id of the frame that holds it, and `choice`. `choice: null` removes a choice. Newly choosing one element of a single-choice group clears the others. Other fields pass through. An element whose `id` already exists keeps the details the short form leaves out. An embed without a size gets one that suits its target, and one without a position goes in free space.
 
-A patch `{ "set": [...], "remove": ["id"] }` changes single elements. Each entry in `set` adds an element or updates the one with that `id`, naming only the fields that change. `remove` also removes arrows attached to what it removes.
+A patch `{ "set": [...], "remove": ["id"] }` changes single elements. Each entry in `set` adds an element or updates the one with that `id`, naming only the fields that change. Fields given in `choice` update the choice the element already has. `remove` also removes arrows attached to what it removes.
 
 ### Merging whiteboards
 
@@ -344,6 +377,7 @@ Each file in `fixtures/` is a list of cases with a `name`, inputs, and `expect`.
 | `links.json` | References in a document and the result of following `moves`. |
 | `validate.json` | Problem codes. |
 | `plain.json` | Plain Markdown. |
-| `answers.json` | Saved answers and current values, after applying `set` when given, and whether each condition in `when` holds. `error` is the code of a refused `set`. |
+| `answers.json` | Saved answers and current values, after applying `set` when given, and whether each condition in `when` holds. `error` is the code of a refused `set`. `board` gives a whiteboard in place of `source`. |
+| `editable.json` | Reading an `editable` declaration, and the props and values after updating `target`. |
 | `merge.json` | Merged text and conflicts. |
 | `boards.json` | Whiteboard references, short form, authoring, and merging. |
