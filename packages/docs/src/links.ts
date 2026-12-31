@@ -22,16 +22,18 @@ import {
   type BlockNode,
   type Doc,
 } from './parse.js';
-import { follower, type Moves } from './moves.js';
+import { destination, follower, type Moves } from './moves.js';
+import { dirOf, joinPath, normalizePath, relativePath } from './files.js';
+import { mapSources, refBinding, splitGlob } from './sources.js';
 import type { Tree } from './tree.js';
 
 export interface Ref extends Span {
   /** The reference as written. */
   ref: string;
-  kind: 'link' | 'image' | 'embed' | 'prop' | 'meta' | 'import';
+  kind: 'link' | 'image' | 'embed' | 'prop' | 'meta' | 'import' | 'data';
   /** The block that holds it. */
   block?: string;
-  /** The prop, or the `import` name. */
+  /** The prop, or the `import` or `data` name. */
   key?: string;
 }
 
@@ -81,6 +83,15 @@ function held(doc: Doc, { blocks }: RefOptions): Held[] {
           const at = find(ref, keyAt('import'));
           out.push({ ref, kind: 'import', key, ...(at ?? doc.head), at });
         }
+    let seen = keyAt('data');
+    const whole = doc.head;
+    mapSources(own(doc.meta, 'data'), (ref, key, glob) => {
+      if (glob) return undefined;
+      const at = find(ref, seen);
+      if (at) seen = at.end - base;
+      out.push({ ref, kind: 'data', key, ...(at ?? whole), at });
+      return undefined;
+    });
   }
   walk(doc.children, (n) => {
     if (isBlock(n)) {
@@ -90,6 +101,7 @@ function held(doc: Doc, { blocks }: RefOptions): Held[] {
       for (const [key, v] of Object.entries(n.props)) {
         if (formatOf(def, key) !== 'ref' || typeof v !== 'string' || !v.trim())
           continue;
+        if (refBinding(v)) continue;
         const r: Held = {
           ref: v,
           kind: n.name === 'Embed' ? 'embed' : 'prop',
@@ -130,7 +142,8 @@ function held(doc: Doc, { blocks }: RefOptions): Held[] {
     }
     if (
       (n.type === 'link' || n.type === 'image' || n.type === 'definition') &&
-      n.url
+      n.url &&
+      !refBinding(n.url)
     ) {
       const at = addresses.get(n);
       out.push({
@@ -211,6 +224,7 @@ export function relink(
     ...((own(doc.meta, 'import') ?? {}) as Record<string, Json>),
   };
   let l = 0;
+  const data: (string | undefined)[] = [];
   const perBlock = new Map<number, Record<string, Json>>();
   const direct: Edit[] = [];
   all.forEach((r, i) => {
@@ -219,7 +233,8 @@ export function relink(
       if (v !== undefined) meta['links'] = links;
       if (v !== undefined) links[l] = v;
       l++;
-    } else if (v === undefined) return;
+    } else if (r.kind === 'data') data.push(v);
+    else if (v === undefined) return;
     else if (r.kind === 'import') {
       imports[r.key!] = v;
       meta['import'] = imports;
@@ -234,6 +249,13 @@ export function relink(
     const now = parse(out);
     const b = blocksOf(now.children)[k];
     if (b && !b.broken) out = updateBlock(now, b, { props });
+  }
+  if (data.some((v) => v !== undefined)) {
+    let i = 0;
+    const next = mapSources(own(doc.meta, 'data'), (_r, _n, glob) =>
+      glob ? undefined : data[i++],
+    );
+    if (next.changed) meta['data'] = next.value!;
   }
   if (typeof own(doc.meta, 'links') === 'string' && meta['links'])
     meta['links'] = links[0]!;
@@ -280,8 +302,9 @@ export function followMoves(
   options: MoveOptions = {},
 ): string {
   const follow = follower(from, moves, options.tree);
-  return relink(
-    d,
+  const doc = asDoc(d);
+  const out = relink(
+    doc,
     ({ ref, kind }) =>
       follow(ref, {
         plain: kind !== 'link' && kind !== 'image',
@@ -289,4 +312,23 @@ export function followMoves(
       }),
     options,
   );
+  const raw = own(doc.meta, 'data');
+  if (raw === undefined) return out;
+  const now = destination(moves);
+  const here = now(from);
+  const next = parse(out);
+  const moved = mapSources(own(next.meta, 'data'), (glob, _n, pattern) => {
+    if (!pattern) return undefined;
+    const [fixed, rest] = splitGlob(glob);
+    const rooted = glob.startsWith('/');
+    const dir = normalizePath(rooted ? fixed : joinPath(dirOf(from), fixed));
+    if (dir === undefined) return undefined;
+    const dest = now(dir);
+    const again = normalizePath(rooted ? fixed : joinPath(dirOf(here), fixed));
+    if (again === dest) return undefined;
+    if (rooted) return `/${joinPath(dest, rest)}`;
+    const rel = relativePath(here, dest);
+    return rel === '.' ? rest : `${rel}/${rest}`;
+  });
+  return moved.changed ? setMeta(next, { data: moved.value }) : out;
 }

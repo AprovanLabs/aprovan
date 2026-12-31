@@ -1,0 +1,373 @@
+[
+  {
+    "name": "a data file and a part of it",
+    "path": "docs/api.md",
+    "files": {
+      "shared/contracts.yaml": [
+        "services:",
+        "  billing:",
+        "    owner: Ana",
+        "    paths:",
+        "      /invoices/{id}: GET"
+      ]
+    },
+    "source": [
+      "---",
+      "data:",
+      "  contracts: ../shared/contracts.yaml",
+      "  billing: ../shared/contracts.yaml#/services/billing",
+      "  method: ../shared/contracts.yaml#/services/billing/paths/~1invoices~1{id}",
+      "---",
+      "",
+      "Owned by {{billing.owner}}."
+    ],
+    "expect": {
+      "values": {
+        "contracts": {
+          "services": {
+            "billing": {
+              "owner": "Ana",
+              "paths": {
+                "/invoices/{id}": "GET"
+              }
+            }
+          }
+        },
+        "billing": {
+          "owner": "Ana",
+          "paths": {
+            "/invoices/{id}": "GET"
+          }
+        },
+        "method": "GET"
+      },
+      "refs": [],
+      "problems": [],
+      "plain": ["Owned by Ana."]
+    }
+  },
+  {
+    "name": "files in natural order",
+    "path": "book/index.md",
+    "files": {
+      "book/index.md": "",
+      "book/ch/10. End.md": "The end.",
+      "book/ch/2. Middle.md": "---\ntags: [draft]\n---\nOn we go.",
+      "book/ch/notes/a.md": "Hidden.",
+      "book/cover.png": ""
+    },
+    "source": [
+      "---",
+      "data:",
+      "  chapters: { files: ch/, exclude: [ch/notes/**] }",
+      "---",
+      "",
+      "::Table{data=\"$chapters\"}"
+    ],
+    "expect": {
+      "values": {
+        "chapters": [
+          {
+            "path": "book/ch/2. Middle.md",
+            "ref": "ch/2. Middle.md",
+            "name": "2. Middle",
+            "folder": "ch",
+            "kind": "document",
+            "title": "2. Middle",
+            "summary": "On we go.",
+            "tags": ["draft"],
+            "meta": {
+              "tags": ["draft"]
+            },
+            "words": 3
+          },
+          {
+            "path": "book/ch/10. End.md",
+            "ref": "ch/10. End.md",
+            "name": "10. End",
+            "folder": "ch",
+            "kind": "document",
+            "title": "10. End",
+            "summary": "The end.",
+            "tags": [],
+            "meta": {},
+            "words": 2
+          }
+        ]
+      },
+      "refs": ["ch/2. Middle.md", "ch/10. End.md"],
+      "problems": [],
+      "plain": [
+        "| title | summary | tags |",
+        "| --- | --- | --- |",
+        "| [2. Middle](ch/2.%20Middle.md) | On we go. | draft |",
+        "| [10. End](ch/10.%20End.md) | The end. |  |"
+      ]
+    }
+  },
+  {
+    "name": "regular expressions capture parts of a name",
+    "path": "book/index.md",
+    "files": {
+      "book/ch/03. Low Tide.md": "a b c",
+      "book/ch/1. Harbor.md": "a",
+      "book/ch/draft.md": "x"
+    },
+    "source": [
+      "---",
+      "data:",
+      "  chapters:",
+      "    match: '^ch/0*(?<n>\\d+)\\. (?<title>.+)\\.md$'",
+      "    sort: [-match.n]",
+      "---",
+      "",
+      ":::Each{items=\"$chapters\"}",
+      "- [{{item.match.title}}]({{item.ref}})",
+      ":::",
+      "",
+      "::Bars{items=\"$chapters\" label=\"match.title\" value=\"words\"}"
+    ],
+    "expect": {
+      "values": {
+        "chapters": [
+          {
+            "path": "book/ch/03. Low Tide.md",
+            "ref": "ch/03. Low Tide.md",
+            "name": "03. Low Tide",
+            "folder": "ch",
+            "kind": "document",
+            "title": "03. Low Tide",
+            "summary": "a b c",
+            "tags": [],
+            "meta": {},
+            "words": 3,
+            "match": {
+              "n": "3",
+              "title": "Low Tide"
+            }
+          },
+          {
+            "path": "book/ch/1. Harbor.md",
+            "ref": "ch/1. Harbor.md",
+            "name": "1. Harbor",
+            "folder": "ch",
+            "kind": "document",
+            "title": "1. Harbor",
+            "summary": "a",
+            "tags": [],
+            "meta": {},
+            "words": 1,
+            "match": {
+              "n": "1",
+              "title": "Harbor"
+            }
+          }
+        ]
+      },
+      "refs": ["ch/03. Low Tide.md", "ch/1. Harbor.md"],
+      "problems": [],
+      "plain": [
+        "- [Low Tide](ch/03.%20Low%20Tide.md)",
+        "- [Harbor](ch/1.%20Harbor.md)",
+        "",
+        "- Low Tide: **3**",
+        "- Harbor: **1**"
+      ]
+    }
+  },
+  {
+    "name": "hand-picked order comes first",
+    "path": "index.md",
+    "files": {
+      "a.md": "",
+      "b.md": "",
+      "c.md": ""
+    },
+    "source": [
+      "---",
+      "data:",
+      "  pages: { files: '*.md', order: [c.md, b.md] }",
+      "  fixed: { files: [b.md, a.md] }",
+      "---",
+      "",
+      "::Embed{of=\"$pages[0].ref\"}"
+    ],
+    "expect": {
+      "values": {
+        "pages": [
+          {
+            "path": "c.md",
+            "ref": "c.md",
+            "name": "c",
+            "folder": ".",
+            "kind": "document",
+            "title": "c",
+            "summary": "",
+            "tags": [],
+            "meta": {},
+            "words": 0
+          },
+          {
+            "path": "b.md",
+            "ref": "b.md",
+            "name": "b",
+            "folder": ".",
+            "kind": "document",
+            "title": "b",
+            "summary": "",
+            "tags": [],
+            "meta": {},
+            "words": 0
+          },
+          {
+            "path": "a.md",
+            "ref": "a.md",
+            "name": "a",
+            "folder": ".",
+            "kind": "document",
+            "title": "a",
+            "summary": "",
+            "tags": [],
+            "meta": {},
+            "words": 0
+          }
+        ],
+        "fixed": [
+          {
+            "path": "b.md",
+            "ref": "b.md",
+            "name": "b",
+            "folder": ".",
+            "kind": "document",
+            "title": "b",
+            "summary": "",
+            "tags": [],
+            "meta": {},
+            "words": 0
+          },
+          {
+            "path": "a.md",
+            "ref": "a.md",
+            "name": "a",
+            "folder": ".",
+            "kind": "document",
+            "title": "a",
+            "summary": "",
+            "tags": [],
+            "meta": {},
+            "words": 0
+          }
+        ]
+      },
+      "refs": ["c.md", "b.md", "a.md"],
+      "problems": [],
+      "plain": ["[c.md](c.md)"]
+    }
+  },
+  {
+    "name": "filters and derived lists",
+    "path": "index.md",
+    "files": {
+      "c.json": "{\"rows\":[{\"n\":\"a\",\"s\":\"on\",\"v\":3},{\"n\":\"b\",\"s\":\"off\",\"v\":9},{\"n\":\"c\",\"s\":\"on\",\"v\":7}],\"map\":{\"x\":{\"v\":1},\"y\":2}}"
+    },
+    "source": [
+      "---",
+      "state:",
+      "  s: { type: string, default: '' }",
+      "data:",
+      "  c: c.json",
+      "  on: { from: $c.rows, where: [{ bind: s, is: [on] }, { bind: v, above: 2 }, { bind: s, is: $s }], sort: -v, limit: 1 }",
+      "  keyed: { from: c.json#/map }",
+      "---"
+    ],
+    "expect": {
+      "values": {
+        "c": {
+          "rows": [
+            {
+              "n": "a",
+              "s": "on",
+              "v": 3
+            },
+            {
+              "n": "b",
+              "s": "off",
+              "v": 9
+            },
+            {
+              "n": "c",
+              "s": "on",
+              "v": 7
+            }
+          ],
+          "map": {
+            "x": {
+              "v": 1
+            },
+            "y": 2
+          }
+        },
+        "on": [
+          {
+            "n": "c",
+            "s": "on",
+            "v": 7
+          }
+        ],
+        "keyed": [
+          {
+            "key": "x",
+            "v": 1
+          },
+          {
+            "key": "y",
+            "value": 2
+          }
+        ]
+      },
+      "refs": [],
+      "problems": [],
+      "plain": ""
+    }
+  },
+  {
+    "name": "problems stay with their entry",
+    "path": "index.md",
+    "files": {
+      "bad.yaml": "a: [",
+      "forged.json": "[{\"path\":\"x.md\",\"ref\":\"x.md\",\"kind\":\"document\",\"meta\":{}}]"
+    },
+    "source": [
+      "---",
+      "data:",
+      "  gone: gone.json",
+      "  bad: bad.yaml",
+      "  look: { match: '(?=a)' }",
+      "  forged: forged.json",
+      "  other: host:results",
+      "---",
+      "",
+      ":::Each{items=\"$forged\"}",
+      "::Embed{of=\"$item.ref\"}",
+      ":::"
+    ],
+    "expect": {
+      "values": {
+        "gone": null,
+        "bad": null,
+        "look": [],
+        "forged": [
+          {
+            "path": "x.md",
+            "ref": "x.md",
+            "kind": "document",
+            "meta": {}
+          }
+        ]
+      },
+      "refs": [],
+      "problems": ["gone", "bad", "look"],
+      "plain": ""
+    }
+  }
+]

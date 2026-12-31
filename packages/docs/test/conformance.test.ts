@@ -36,6 +36,7 @@ import {
   type Node,
   type Props,
 } from '../src/index.js';
+import { load, snapshot } from '../src/data/index.js';
 import { feedbackCase, reviewCase } from './review-fixtures.js';
 
 const dir = new URL('../spec/fixtures/', import.meta.url);
@@ -68,6 +69,19 @@ const strip = (n: Node): unknown => {
 type Case = Record<string, any>;
 
 const suites: Record<string, (c: Case) => Json | unknown> = {
+  data: (c) => {
+    const files = Object.fromEntries(
+      Object.entries(c['files']).map(([k, v]) => [k, text(v as Text)]),
+    );
+    const doc = parse(text(c['source']));
+    const { values, refs, problems } = load(doc, c['path'], snapshot(files));
+    return {
+      values,
+      refs,
+      problems: problems.map((p) => p.name),
+      plain: lines(toPlain(doc, { values, refs })),
+    };
+  },
   parse: (c) => {
     const doc = parse(text(c['source']));
     return {

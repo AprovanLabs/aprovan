@@ -22,6 +22,7 @@ import {
   type ProblemCode,
 } from './parse.js';
 import { resolveRef } from './refs.js';
+import { refBinding, sourceProblems, sourcesOf } from './sources.js';
 import type { Tree } from './tree.js';
 import {
   bindingOf,
@@ -130,7 +131,12 @@ export function validate(
       }
     }
 
+  const sources = Object.keys(sourcesOf(doc));
+  if (doc.head)
+    for (const m of sourceProblems(doc)) add('frontmatter', m, doc.head);
+
   const base: Props = { ...options.values, ...defaults(doc.state) };
+  for (const name of sources) if (!Object.hasOwn(base, name)) base[name] = null;
   // A control may bind a variable the document doesn't declare.
   const controls = new Set<string>();
   const scan = (nodes: Node[]): void => {
@@ -193,6 +199,7 @@ export function validate(
           add('prop', `${b.name}: ${k} must name a variable`, b);
         else need(p, values, b);
       } else if (!f) reads(v, values, b);
+      else if (refBinding(v)) need(refBinding(v)!, values, b);
     }
     const props = propsOf(b, values, options.blocks);
     if (def.props) {
@@ -284,9 +291,14 @@ export function validate(
         r.kind === 'link' ? 'warning' : 'error',
       );
     else if (t.type === 'external') {
-      if (r.kind === 'embed' || r.kind === 'prop' || r.kind === 'import')
+      if (
+        r.kind === 'embed' ||
+        r.kind === 'prop' ||
+        r.kind === 'import' ||
+        r.kind === 'data'
+      )
         add('ref', `${r.ref} must be a file in the tree`, r);
-    } else if (options.tree)
+    } else if (options.tree && !(r.kind === 'data' && r.ref.endsWith('/')))
       add('missing', `There is no file ${t.path || '/'}`, r, 'warning');
   }
   return out.sort((a, b) => a.start - b.start);

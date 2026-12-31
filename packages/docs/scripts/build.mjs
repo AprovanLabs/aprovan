@@ -8,7 +8,11 @@ import { build } from 'esbuild';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const { metafile } = await build({
   absWorkingDir: root,
-  entryPoints: { index: 'src/index.ts', 'board-model': 'src/board/index.ts' },
+  entryPoints: {
+    index: 'src/index.ts',
+    'board-model': 'src/board/index.ts',
+    data: 'src/data/index.ts',
+  },
   outdir: 'dist',
   // One shared chunk keeps a single DocError class across entries.
   splitting: true,

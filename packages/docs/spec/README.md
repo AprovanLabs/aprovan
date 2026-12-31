@@ -1,4 +1,4 @@
-# Aprovan Docs specification 0.2
+# Aprovan Docs specification 0.3
 
 Aprovan Docs is a format for documents and whiteboards that mix Markdown with named blocks, shared variables, and embedded files such as live widgets. Documents stay ordinary files. Code written inside Markdown is never run.
 
@@ -6,7 +6,7 @@ This is a draft. While the specification is at 0.x it may change. Documents writ
 
 "Must", "should", and "may" are used as in RFC 2119.
 
-- [Schemas](schema/) describe blocks, frontmatter, block definitions, editable widget inputs, and whiteboards.
+- [Schemas](schema/) describe blocks, frontmatter, block definitions, editable widget inputs, queries, and whiteboards.
 - [core-blocks.json](core-blocks.json) lists the core blocks and their props.
 - [Fixtures](fixtures/) pair input with expected output.
 
@@ -67,6 +67,7 @@ Frontmatter is a YAML 1.2 mapping between `---` lines at the very start of the f
 | `tags` | A list of text. |
 | `links` | A list of references to related files. |
 | `state` | Variables (section 5). |
+| `data` | Read-only variables filled from other files (section 5). |
 | `import` | Maps block names to their sources. |
 
 A single string is accepted for `tags` and `links`. Every other key belongs to hosts and tools and must be preserved. Frontmatter that can't be read is reported and treated as empty.
@@ -204,17 +205,61 @@ state:
 - Saving or clearing an answer should change only that `value` entry.
 - `value` and `label` have no meaning without `saved: true`.
 
+### Data
+
+`data` declares read-only variables whose values come from other files.
+
+```yaml
+data:
+  contracts: ../shared/contracts.yaml
+  billing: ../shared/contracts.yaml#/services/billing
+  active: { from: $contracts.services, where: { bind: status, is: active } }
+  chapters:
+    files: chapters/**/*.md
+    exclude: chapters/notes/**
+    match: '(?<n>\d+)\. (?<title>[^/]+)\.md$'
+    sort: [match.n]
+```
+
+- Names follow the rules for variables. A name already in `state` is an error. A document has at most 32 entries.
+- An entry is a reference to a data file or document, or a query with `files`, `match`, or `from`. Any other entry, including `host:<name>`, is left to hosts and tools.
+- A data file gives its content. Several YAML documents in one file give a list. A fragment is a JSON Pointer (RFC 6901), such as `#/paths/~1users`. References inside the data are not followed.
+- A document gives one file record with its `content`. A fragment limits `content` to that section.
+- An entry that can't be read is reported and is empty: `null` for a reference, `[]` for a query.
+
+| Query field | Meaning |
+| --- | --- |
+| `files` | A pattern or list of patterns relative to the document. `*` matches within a name, `**` across folders, `{a,b}` either. A path ending in `/` means everything under that folder. Results follow the order of the list. |
+| `exclude` | Patterns to leave out. |
+| `match` | An RE2 regular expression searched for in the path relative to the document's folder. Named groups become `match.<name>`. Alone, it searches that folder and below. |
+| `from` | A data reference, or `$path` into an earlier entry, in place of files. A mapping becomes one record per key with `key` added, and `value` when the item isn't a mapping. Combines only with `where`, `sort`, and `limit`. |
+| `where` | A condition or list of conditions, all of which must hold. |
+| `sort` | Fields to sort by. `-field` sorts downward. Missing values come last. |
+| `order` | Files to put first, in this order. The others follow. |
+| `limit` | The most results. |
+| `content` | `true` adds the body of documents and the content of data files. |
+
+Queries skip the document that holds them, hidden files and folders, and files with no kind. Patterns are case-sensitive. By default results are in natural path order, ignoring case and comparing digit runs as numbers.
+
+A condition is `{ bind, is?, not?, above?, below? }`. `is` follows `When`, and a list matches any of its values. `not` holds when `is` with the same value would not. `above` and `below` compare numbers, or text in natural order. With only `bind`, the value must be truthy. These values and `limit` may be `$path`. A condition whose variable is empty is skipped. `files`, `exclude`, `match`, and `order` are literal.
+
+A file record has `path` from the root, `ref` and `folder` relative to the asking document, `name` without extension, `kind`, `id` when present, `title` (falling back to `name`), `summary`, `tags`, `meta` (the frontmatter, or `{}`), `words` for documents, and `match` and `content` when asked for.
+
+A reference prop written `$item.ref`, or a link or image whose whole target is `{{item.ref}}`, leads to that file only when the path ends in `.ref` and names the `ref` of a record that this document's `data` produced. Otherwise it leads nowhere.
+
+Implementations should bound the work: this one returns at most 1000 results, searches at most 10000 files, accepts patterns of 500 characters, and loads 4 MB of content per document. Hosts decide which files a query can see.
+
 ## 6. Core blocks
 
 | Block | Props | Meaning |
 | --- | --- | --- |
 | `Embed` | `of`, and any others | Shows a file from the tree. Other props are inputs to a widget. Body is fallback. |
 | `Callout` | `title`, `badge`, `tone` (`info`, `good`, `warn`, `bad`) | Sets its content apart. As a leaf, the label is the content. |
-| `Metrics` | `items: [{label, value, note}]` | Labeled figures. |
-| `Bars` | `items: [{label, value, note}]`, `unit` | Bars scaled to the largest value. |
-| `Table` | `columns`, `rows`, `data` | `data` records, or `rows` of cells. Columns default to the first record's keys. |
+| `Metrics` | `items: [{label, value, note}]`, `label`, `value`, `note` | Labeled figures. `label`, `value`, and `note` name the fields of each item to use. |
+| `Bars` | `items: [{label, value, note}]`, `label`, `value`, `note`, `unit` | Bars scaled to the largest value. |
+| `Table` | `columns`, `rows`, `data` | `data` records, or `rows` of cells. Columns default to the first record's keys, or `title`, `summary`, and `tags` for file records, whose titles link to their files. |
 | `When` | `value` or `bind`, `is` | Shows content when the value is truthy and not `"false"`, or equals `is` as text. An unset value equals `false`. A list is truthy when it has items and matches `is` when it contains it. |
-| `Each` | `items` | Repeats content for up to 100 items, each available as `item`. Can't be nested. |
+| `Each` | `items` | Repeats content for up to 500 items, each available as `item`. Can't be nested. |
 | `Choice` | `bind`, `label`, `options` | Picks from an enum's values or from `options`. Picks several for a `list`. |
 | `Option` | `bind`, `value`, `label` | Picks this one value, or adds and removes it in a `list`. A leaf, placed after the Markdown that describes the option. |
 | `Toggle` | `bind`, `label` | Switches a boolean. |
@@ -254,7 +299,7 @@ Plain output is for readers that know no directives. It uses default values unle
 `merge(base, mine, theirs)` combines two edited versions of one base. It is pure and deterministic.
 
 - If either side equals the base, or both sides agree, the result is the changed side.
-- Frontmatter merges per top-level key, and `state` per variable. A conflict on one variable has the key `state.<name>`.
+- Frontmatter merges per top-level key, and `state` and `data` per entry. A conflict on one entry has the key `state.<name>` or `data.<name>`.
 - The body merges per top-level Markdown node or block. Changes to different nodes merge even when adjacent. An insertion at the edge of the other side's change also merges.
 - When both sides replace the same number of nodes in one place, each pair merges per line.
 - Anything else is a conflict. The merged text holds `mine` there and reports all three versions.
@@ -399,7 +444,7 @@ A brief gathers feedback on files for an agent: `{ intent?, note?, files: [{ pat
 | Reader | Also shows core blocks and fallbacks. |
 | Full | Also runs widgets as section 10 requires. |
 
-Merging, plain output, whiteboards, and review are optional. Implementations that offer them follow sections 8, 9, 11, and 12.
+Merging, plain output, whiteboards, review, and loading data are optional. Implementations that offer them follow sections 8, 9, 11, 12, and 5.
 
 Additions within a major version are backward compatible. A document whose `doc` is greater than the implementation supports opens read-only.
 
@@ -419,6 +464,7 @@ Each file in `fixtures/` is a list of cases with a `name`, inputs, and `expect`.
 | `plain.json` | Plain Markdown. |
 | `answers.json` | Saved answers and current values, after applying `set` when given, and whether each condition in `when` holds. `error` is the code of a refused `set`. `board` gives a whiteboard in place of `source`. |
 | `editable.json` | Reading an `editable` declaration, and the props and values after updating `target`. |
+| `data.json` | Values, granted references, entries with problems, and plain output for a document at `path` among `files`. |
 | `merge.json` | Merged text and conflicts. |
 | `boards.json` | Whiteboard references, short form, authoring, and merging. |
 | `review.json` | Changes between versions, undoing some by index, merging data, reverting, and folding. An object stands for its JSON. Labels and summaries are this implementation's wording. |

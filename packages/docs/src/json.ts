@@ -26,7 +26,7 @@ const MAX_DEPTH = 64;
 const MAX_VALUES = 200_000;
 
 /** Copies parsed data into plain JSON, within limits on depth and size. */
-function plain(v: unknown): Json {
+export function plain(v: unknown): Json {
   let budget = MAX_VALUES;
   const copy = (x: unknown, depth: number): Json => {
     if (--budget < 0) throw new Error('too many values');

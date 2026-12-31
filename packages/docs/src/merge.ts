@@ -268,7 +268,7 @@ function gapBetween(a: Chunk, b: Chunk, eol: string): string {
 // ---- Frontmatter ----
 
 /**
- * Merges `state` per variable. False when it has to stay one key.
+ * Merges `state` or `data` per entry. False when it has to stay one key.
  */
 function mergeState(
   out: Output,
@@ -278,15 +278,16 @@ function mergeState(
   eol: string,
 ): boolean {
   const sides = [base, mine, theirs];
+  const key = mine.key;
   if (sides.some((e) => e && !isProps(e.value))) return false;
   const split = sides.map((e) => e && splitNested(e.text, e.value, eol));
   const exact = sides.every((e, i) => !e || split[i]);
   const [b, m, t] = sides.map(
     (e, i): Nested =>
-      (exact && split[i]) || nestedOf('state', (e?.value ?? {}) as Props, eol),
+      (exact && split[i]) || nestedOf(key, (e?.value ?? {}) as Props, eol),
   ) as [Nested, Nested, Nested];
   const inner = new Output();
-  mergeMeta(inner, b.inner, m.inner, t.inner, eol, 'state.');
+  mergeMeta(inner, b.inner, m.inner, t.inner, eol, `${key}.`);
   const wrap = (s: string): string => indented(s, m.indent);
   const open = m.open === b.open ? t.open : m.open;
   const [bv, mv, tv] = [base, mine, theirs].map(
@@ -304,7 +305,7 @@ function mergeState(
   const holds = (body: string, side: Props): boolean => {
     try {
       return equal(
-        own(readProps(open + wrap(body)), 'state') ?? {},
+        own(readProps(open + wrap(body)), key) ?? {},
         expected(side),
       );
     } catch {
@@ -362,7 +363,13 @@ function mergeMeta(
     if (eq(y, x)) out.add(z?.text ?? '');
     else if (eq(z, x) || eq(y, z)) out.add(y?.text ?? '');
     else if (
-      !(k === 'state' && !prefix && y && z && mergeState(out, x, y, z, eol))
+      !(
+        (k === 'state' || k === 'data') &&
+        !prefix &&
+        y &&
+        z &&
+        mergeState(out, x, y, z, eol)
+      )
     )
       out.conflict(
         'meta',
