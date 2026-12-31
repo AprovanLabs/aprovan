@@ -1,0 +1,8 @@
+*
+!packages/hosted-registry
+!packages/session
+!packages/ui/src/theme.css
+**/node_modules
+**/dist
+**/.turbo
+**/.staging

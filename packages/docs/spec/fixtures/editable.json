@@ -1,0 +1,235 @@
+[
+  {
+    "name": "declaration",
+    "editable": {
+      "layout": {
+        "enum": ["list", "grid"]
+      },
+      "size": {
+        "type": "number"
+      }
+    },
+    "expect": {
+      "layout": {
+        "enum": ["list", "grid"]
+      },
+      "size": {
+        "type": "number"
+      }
+    }
+  },
+  {
+    "name": "declaration naming of",
+    "editable": {
+      "of": {
+        "type": "string"
+      }
+    },
+    "expect": null
+  },
+  {
+    "name": "declaration with an unknown rule",
+    "editable": {
+      "n": {
+        "type": "number",
+        "minimum": 0
+      }
+    },
+    "expect": null
+  },
+  {
+    "name": "rewrite a prop",
+    "editable": {
+      "layout": {
+        "enum": ["list", "grid"]
+      },
+      "size": {
+        "type": "number"
+      }
+    },
+    "source": [
+      "---",
+      "state:",
+      "  view: { saved: true, values: [list, grid] }",
+      "---",
+      "",
+      "::Embed{#free of=\"w.tsx\" layout=\"list\"}",
+      "",
+      "::Embed{#bound of=\"w.tsx\" layout=\"$view\"}"
+    ],
+    "target": "free",
+    "props": {
+      "layout": "grid"
+    },
+    "expect": {
+      "props": {
+        "of": "w.tsx",
+        "layout": "grid"
+      },
+      "values": {
+        "view": null
+      }
+    }
+  },
+  {
+    "name": "set a bound variable",
+    "editable": {
+      "layout": {
+        "enum": ["list", "grid"]
+      },
+      "size": {
+        "type": "number"
+      }
+    },
+    "source": [
+      "---",
+      "state:",
+      "  view: { saved: true, values: [list, grid] }",
+      "---",
+      "",
+      "::Embed{#free of=\"w.tsx\" layout=\"list\"}",
+      "",
+      "::Embed{#bound of=\"w.tsx\" layout=\"$view\"}"
+    ],
+    "target": "bound",
+    "props": {
+      "layout": "grid"
+    },
+    "expect": {
+      "props": {
+        "of": "w.tsx",
+        "layout": "$view"
+      },
+      "values": {
+        "view": "grid"
+      }
+    }
+  },
+  {
+    "name": "undeclared prop",
+    "editable": {
+      "layout": {
+        "enum": ["list", "grid"]
+      },
+      "size": {
+        "type": "number"
+      }
+    },
+    "source": [
+      "---",
+      "state:",
+      "  view: { saved: true, values: [list, grid] }",
+      "---",
+      "",
+      "::Embed{#free of=\"w.tsx\" layout=\"list\"}",
+      "",
+      "::Embed{#bound of=\"w.tsx\" layout=\"$view\"}"
+    ],
+    "target": "free",
+    "props": {
+      "color": "red"
+    },
+    "expect": {
+      "error": "invalid"
+    }
+  },
+  {
+    "name": "value that does not fit",
+    "editable": {
+      "layout": {
+        "enum": ["list", "grid"]
+      },
+      "size": {
+        "type": "number"
+      }
+    },
+    "source": [
+      "---",
+      "state:",
+      "  view: { saved: true, values: [list, grid] }",
+      "---",
+      "",
+      "::Embed{#free of=\"w.tsx\" layout=\"list\"}",
+      "",
+      "::Embed{#bound of=\"w.tsx\" layout=\"$view\"}"
+    ],
+    "target": "free",
+    "props": {
+      "size": "big"
+    },
+    "expect": {
+      "error": "invalid"
+    }
+  },
+  {
+    "name": "of is fixed",
+    "editable": {
+      "of": {
+        "type": "string"
+      }
+    },
+    "source": [
+      "---",
+      "state:",
+      "  view: { saved: true, values: [list, grid] }",
+      "---",
+      "",
+      "::Embed{#free of=\"w.tsx\" layout=\"list\"}",
+      "",
+      "::Embed{#bound of=\"w.tsx\" layout=\"$view\"}"
+    ],
+    "target": "free",
+    "props": {
+      "of": "x.tsx"
+    },
+    "expect": {
+      "error": "invalid"
+    }
+  },
+  {
+    "name": "rewrite a card's prop",
+    "editable": {
+      "layout": {
+        "enum": ["list", "grid"]
+      },
+      "size": {
+        "type": "number"
+      }
+    },
+    "path": "b.excalidraw",
+    "board": {
+      "type": "excalidraw",
+      "version": 2,
+      "elements": [
+        {
+          "id": "card",
+          "type": "embeddable",
+          "x": 0,
+          "y": 0,
+          "width": 480,
+          "height": 420,
+          "version": 1,
+          "link": "w.tsx",
+          "customData": {
+            "block": {
+              "name": "Embed",
+              "props": {
+                "of": "w.tsx",
+                "layout": "list"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "target": "card",
+    "props": {
+      "size": 3
+    },
+    "expect": {
+      "of": "w.tsx",
+      "layout": "list",
+      "size": 3
+    }
+  }
+]

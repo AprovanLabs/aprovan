@@ -1,0 +1,174 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/AprovanLabs/aprovan/main/packages/docs/spec/schema/frontmatter.schema.json",
+  "title": "Frontmatter",
+  "description": "Keys this format defines. Other keys belong to hosts and tools.",
+  "type": "object",
+  "properties": {
+    "doc": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 1
+    },
+    "id": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string"
+    },
+    "summary": {
+      "type": "string"
+    },
+    "tags": {
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "links": {
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "state": {
+      "type": "object",
+      "maxProperties": 64,
+      "propertyNames": {
+        "pattern": "^[A-Za-z_]\\w{0,63}$",
+        "not": {
+          "enum": ["item", "__proto__", "constructor", "prototype"]
+        }
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/variable"
+      }
+    },
+    "import": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[A-Za-z][\\w-]*$",
+        "not": {
+          "enum": [
+            "Embed",
+            "Callout",
+            "Metrics",
+            "Bars",
+            "Table",
+            "When",
+            "Each",
+            "Choice",
+            "Option",
+            "Toggle",
+            "Slider",
+            "Input",
+            "var",
+            "notes"
+          ]
+        }
+      },
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  },
+  "$defs": {
+    "value": {
+      "anyOf": [
+        {
+          "type": "string",
+          "maxLength": 4000
+        },
+        {
+          "type": ["number", "boolean"]
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": ["string", "number", "boolean"]
+          }
+        }
+      ]
+    },
+    "variable": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "enum": ["string", "number", "boolean", "enum", "list"]
+        },
+        "default": {
+          "description": "The starting value. For a saved variable, the author's recommendation.",
+          "$ref": "#/$defs/value"
+        },
+        "saved": {
+          "description": "Keeps the value in the file.",
+          "type": "boolean"
+        },
+        "label": {
+          "description": "The question a saved variable asks.",
+          "type": "string"
+        },
+        "value": {
+          "description": "The saved answer. Absent while unanswered.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/value"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "values": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": ["string", "number", "boolean"]
+          }
+        },
+        "labels": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "min": {
+          "type": "number"
+        },
+        "max": {
+          "type": "number"
+        },
+        "step": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      },
+      "if": {
+        "properties": {
+          "type": {
+            "enum": ["enum", "list"]
+          }
+        },
+        "required": ["type"]
+      },
+      "then": {
+        "required": ["values"]
+      }
+    }
+  }
+}

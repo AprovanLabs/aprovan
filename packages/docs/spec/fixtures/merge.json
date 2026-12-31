@@ -1,0 +1,352 @@
+[
+  {
+    "name": "one side changed",
+    "base": ["A", "", "B", "", "C"],
+    "mine": ["A", "", "B2", "", "C"],
+    "theirs": ["A", "", "B", "", "C"],
+    "expect": {
+      "text": ["A", "", "B2", "", "C"]
+    }
+  },
+  {
+    "name": "same change on both sides",
+    "base": ["A", "", "B", "", "C"],
+    "mine": ["A", "", "X", "", "C"],
+    "theirs": ["A", "", "X", "", "C"],
+    "expect": {
+      "text": ["A", "", "X", "", "C"]
+    }
+  },
+  {
+    "name": "different blocks",
+    "base": ["A", "", "B", "", "C"],
+    "mine": ["A2", "", "B", "", "C"],
+    "theirs": ["A", "", "B", "", "C2"],
+    "expect": {
+      "text": ["A2", "", "B", "", "C2"]
+    }
+  },
+  {
+    "name": "adjacent blocks",
+    "base": ["A", "", "B", "", "C"],
+    "mine": ["A2", "", "B", "", "C"],
+    "theirs": ["A", "", "B2", "", "C"],
+    "expect": {
+      "text": ["A2", "", "B2", "", "C"]
+    }
+  },
+  {
+    "name": "delete and edit apart",
+    "base": ["A", "", "B", "", "C"],
+    "mine": ["B", "", "C"],
+    "theirs": ["A", "", "B", "", "C2"],
+    "expect": {
+      "text": ["B", "", "C2"]
+    }
+  },
+  {
+    "name": "delete last and edit before",
+    "base": ["A", "", "B", "", "C"],
+    "mine": ["A", "", "B"],
+    "theirs": ["A", "", "B2", "", "C"],
+    "expect": {
+      "text": ["A", "", "B2"]
+    }
+  },
+  {
+    "name": "insert beside an edit",
+    "base": ["A", "", "B", "", "C"],
+    "mine": ["A", "", "New", "", "B", "", "C"],
+    "theirs": ["A", "", "B2", "", "C"],
+    "expect": {
+      "text": ["A", "", "New", "", "B2", "", "C"]
+    }
+  },
+  {
+    "name": "lines inside one block",
+    "base": ["- one", "- two", "- three"],
+    "mine": ["- ONE", "- two", "- three"],
+    "theirs": ["- one", "- two", "- THREE"],
+    "expect": {
+      "text": ["- ONE", "- two", "- THREE"]
+    }
+  },
+  {
+    "name": "same block conflicts",
+    "base": ["A", "", "B", "", "C"],
+    "mine": ["A2", "", "Mine", "", "C"],
+    "theirs": ["A", "", "Theirs", "", "C2"],
+    "expect": {
+      "text": ["A2", "", "Mine", "", "C2"],
+      "conflicts": [
+        {
+          "kind": "block",
+          "base": "B",
+          "mine": "Mine",
+          "theirs": "Theirs"
+        }
+      ]
+    }
+  },
+  {
+    "name": "edit against delete conflicts",
+    "base": ["A", "", "B", "", "C"],
+    "mine": ["A", "", "B2", "", "C"],
+    "theirs": ["A", "", "C"],
+    "expect": {
+      "text": ["A", "", "B2", "", "C"],
+      "conflicts": [
+        {
+          "kind": "block",
+          "base": "B",
+          "mine": "B2",
+          "theirs": ""
+        }
+      ]
+    }
+  },
+  {
+    "name": "different insertions at one place conflict",
+    "base": ["A"],
+    "mine": ["A", "", "Mine"],
+    "theirs": ["A", "", "Theirs"],
+    "expect": {
+      "text": ["A", "", "Mine"],
+      "conflicts": [
+        {
+          "kind": "block",
+          "base": "",
+          "mine": "Mine",
+          "theirs": "Theirs"
+        }
+      ]
+    }
+  },
+  {
+    "name": "frontmatter per key",
+    "base": ["---", "title: Old", "tags: [a]", "---", "", "Body."],
+    "mine": ["---", "title: New", "tags: [a]", "---", "", "Body."],
+    "theirs": [
+      "---",
+      "title: Old",
+      "tags: [a, b]",
+      "owner: me",
+      "---",
+      "",
+      "Body."
+    ],
+    "expect": {
+      "text": [
+        "---",
+        "title: New",
+        "tags: [a, b]",
+        "owner: me",
+        "---",
+        "",
+        "Body."
+      ]
+    }
+  },
+  {
+    "name": "frontmatter and body",
+    "base": ["---", "title: Old", "---", "", "Body."],
+    "mine": ["---", "title: New", "---", "", "Body."],
+    "theirs": ["---", "title: Old", "---", "", "Changed."],
+    "expect": {
+      "text": ["---", "title: New", "---", "", "Changed."]
+    }
+  },
+  {
+    "name": "frontmatter added on both sides",
+    "base": ["Body."],
+    "mine": ["---", "title: T", "---", "", "Body."],
+    "theirs": ["---", "id: x", "---", "", "Body."],
+    "expect": {
+      "text": ["---", "title: T", "id: x", "---", "", "Body."]
+    }
+  },
+  {
+    "name": "frontmatter added on one side",
+    "base": ["Body."],
+    "mine": ["Changed."],
+    "theirs": ["---", "id: x", "---", "", "Body."],
+    "expect": {
+      "text": ["---", "id: x", "---", "", "Changed."]
+    }
+  },
+  {
+    "name": "same key conflicts",
+    "base": ["---", "title: Old", "---"],
+    "mine": ["---", "title: Mine", "---"],
+    "theirs": ["---", "title: Theirs", "---"],
+    "expect": {
+      "text": ["---", "title: Mine", "---"],
+      "conflicts": [
+        {
+          "kind": "meta",
+          "key": "title",
+          "base": "title: Old\n",
+          "mine": "title: Mine\n",
+          "theirs": "title: Theirs\n"
+        }
+      ]
+    }
+  },
+  {
+    "name": "directive blocks",
+    "base": ["::Embed{of=\"a.tsx\"}", "", "Text."],
+    "mine": ["::Embed{of=\"b.tsx\"}", "", "Text."],
+    "theirs": ["::Embed{of=\"a.tsx\"}", "", "More text."],
+    "expect": {
+      "text": ["::Embed{of=\"b.tsx\"}", "", "More text."]
+    }
+  },
+  {
+    "name": "newer version conflicts whole",
+    "base": ["---", "doc: 2", "---", "", "A", "", "B"],
+    "mine": ["---", "doc: 2", "---", "", "A2", "", "B"],
+    "theirs": ["---", "doc: 2", "---", "", "A", "", "B2"],
+    "expect": {
+      "text": ["---", "doc: 2", "---", "", "A2", "", "B"],
+      "conflicts": [
+        {
+          "kind": "file",
+          "base": "---\ndoc: 2\n---\n\nA\n\nB\n",
+          "mine": "---\ndoc: 2\n---\n\nA2\n\nB\n",
+          "theirs": "---\ndoc: 2\n---\n\nA\n\nB2\n"
+        }
+      ]
+    }
+  },
+  {
+    "name": "other text merges by line",
+    "base": ["a", "b", "c"],
+    "mine": ["A", "b", "c"],
+    "theirs": ["a", "b", "C"],
+    "path": "w.tsx",
+    "expect": {
+      "text": ["A", "b", "C"]
+    }
+  },
+  {
+    "name": "state per variable",
+    "base": [
+      "---",
+      "title: Plan",
+      "state:",
+      "  a:",
+      "    saved: true",
+      "    values: [x, y, z]",
+      "  b: { saved: true }",
+      "---",
+      "",
+      "Body."
+    ],
+    "mine": [
+      "---",
+      "title: Plan",
+      "state:",
+      "  a:",
+      "    saved: true",
+      "    values: [x, y, z]",
+      "    value: x",
+      "  b: { saved: true }",
+      "---",
+      "",
+      "Body."
+    ],
+    "theirs": [
+      "---",
+      "title: Plan",
+      "state:",
+      "  a:",
+      "    saved: true",
+      "    values: [x, y, z]",
+      "  b: { saved: true, value: hi }",
+      "---",
+      "",
+      "Body."
+    ],
+    "expect": {
+      "text": [
+        "---",
+        "title: Plan",
+        "state:",
+        "  a:",
+        "    saved: true",
+        "    values: [x, y, z]",
+        "    value: x",
+        "  b: { saved: true, value: hi }",
+        "---",
+        "",
+        "Body."
+      ]
+    }
+  },
+  {
+    "name": "same variable conflicts",
+    "base": [
+      "---",
+      "title: Plan",
+      "state:",
+      "  a:",
+      "    saved: true",
+      "    values: [x, y, z]",
+      "    value: x",
+      "  b: { saved: true }",
+      "---",
+      "",
+      "Body."
+    ],
+    "mine": [
+      "---",
+      "title: Plan",
+      "state:",
+      "  a:",
+      "    saved: true",
+      "    values: [x, y, z]",
+      "    value: y",
+      "  b: { saved: true }",
+      "---",
+      "",
+      "Body."
+    ],
+    "theirs": [
+      "---",
+      "title: Plan",
+      "state:",
+      "  a:",
+      "    saved: true",
+      "    values: [x, y, z]",
+      "    value: z",
+      "  b: { saved: true, value: hi }",
+      "---",
+      "",
+      "Body."
+    ],
+    "expect": {
+      "text": [
+        "---",
+        "title: Plan",
+        "state:",
+        "  a:",
+        "    saved: true",
+        "    values: [x, y, z]",
+        "    value: y",
+        "  b: { saved: true, value: hi }",
+        "---",
+        "",
+        "Body."
+      ],
+      "conflicts": [
+        {
+          "kind": "meta",
+          "key": "state.a",
+          "base": "  a:\n    saved: true\n    values: [x, y, z]\n    value: x\n",
+          "mine": "  a:\n    saved: true\n    values: [x, y, z]\n    value: y\n",
+          "theirs": "  a:\n    saved: true\n    values: [x, y, z]\n    value: z\n"
+        }
+      ]
+    }
+  }
+]

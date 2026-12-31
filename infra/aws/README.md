@@ -39,6 +39,10 @@ stack and asks before applying. Both refuse when the stack doesn't exist.
   together.
 - After a deploy, check the homepage, `/lab/`, and `/api/lab/`.
 
+## Sign-in pages
+
+[login/README.md](login/README.md) covers the look of the sign-in pages.
+
 ## Retired Chat app
 
 The edge function redirects `/chat`, `/workspace`, and `/share` to the

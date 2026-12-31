@@ -1,0 +1,80 @@
+[
+  {
+    "name": "pages, folders, and host ids",
+    "files": [
+      "README.md",
+      "plan.md",
+      "plan/launch.slides.md",
+      "plan/launch/demo.tsx",
+      "guide/README.md",
+      "guide/setup.md",
+      "both.md",
+      "both/README.md",
+      "loose/x.md",
+      "app.tsx",
+      "app/notes.md"
+    ],
+    "ids": {
+      "abc123": "guide/setup.md"
+    },
+    "locate": [
+      ["plan.md", "guide/"],
+      ["plan.md", "guide#intro"],
+      ["plan/launch.slides.md", "launch/demo.tsx"],
+      ["plan.md", "abc123"],
+      ["plan.md", "abc123#top"],
+      ["plan.md", "loose/"],
+      ["plan.md", "/"],
+      ["plan.md", "nope.md"]
+    ],
+    "folders": ["", "plan", "plan/launch", "guide", "both", "loose", "app"],
+    "expect": {
+      "located": [
+        {
+          "path": "guide/README.md"
+        },
+        {
+          "path": "guide/README.md",
+          "hash": "intro"
+        },
+        {
+          "path": "plan/launch/demo.tsx"
+        },
+        {
+          "path": "guide/setup.md"
+        },
+        {
+          "path": "guide/setup.md",
+          "hash": "top"
+        },
+        null,
+        {
+          "path": "README.md"
+        },
+        null
+      ],
+      "owners": {
+        "": "README.md",
+        "plan": "plan.md",
+        "plan/launch": "plan/launch.slides.md",
+        "guide": "guide/README.md",
+        "both": "both.md",
+        "loose": null,
+        "app": "app.tsx"
+      },
+      "parents": {
+        "README.md": null,
+        "plan.md": null,
+        "plan/launch.slides.md": "plan.md",
+        "plan/launch/demo.tsx": "plan/launch.slides.md",
+        "guide/README.md": null,
+        "guide/setup.md": "guide/README.md",
+        "both.md": null,
+        "both/README.md": "both.md",
+        "loose/x.md": null,
+        "app.tsx": null,
+        "app/notes.md": "app.tsx"
+      }
+    }
+  }
+]

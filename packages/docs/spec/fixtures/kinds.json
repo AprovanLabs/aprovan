@@ -1,0 +1,102 @@
+[
+  {
+    "name": "a.md",
+    "path": "a.md",
+    "expect": "document"
+  },
+  {
+    "name": "a/b.slides.md",
+    "path": "a/b.slides.md",
+    "expect": "deck"
+  },
+  {
+    "name": "B.MD",
+    "path": "B.MD",
+    "expect": "document"
+  },
+  {
+    "name": "board.excalidraw",
+    "path": "board.excalidraw",
+    "expect": "whiteboard"
+  },
+  {
+    "name": "w.tsx",
+    "path": "w.tsx",
+    "expect": "widget"
+  },
+  {
+    "name": "p.html",
+    "path": "p.html",
+    "expect": "html"
+  },
+  {
+    "name": "d.json",
+    "path": "d.json",
+    "expect": "data"
+  },
+  {
+    "name": "d.yaml",
+    "path": "d.yaml",
+    "expect": "data"
+  },
+  {
+    "name": "d.yml",
+    "path": "d.yml",
+    "expect": "data"
+  },
+  {
+    "name": "i.png",
+    "path": "i.png",
+    "expect": "image"
+  },
+  {
+    "name": "i.JPG",
+    "path": "i.JPG",
+    "expect": "image"
+  },
+  {
+    "name": "i.jpeg",
+    "path": "i.jpeg",
+    "expect": "image"
+  },
+  {
+    "name": "i.webp",
+    "path": "i.webp",
+    "expect": "image"
+  },
+  {
+    "name": "i.gif",
+    "path": "i.gif",
+    "expect": "image"
+  },
+  {
+    "name": "v.mp4",
+    "path": "v.mp4",
+    "expect": "video"
+  },
+  {
+    "name": "v.webm",
+    "path": "v.webm",
+    "expect": "video"
+  },
+  {
+    "name": "code.ts",
+    "path": "code.ts",
+    "expect": null
+  },
+  {
+    "name": "README",
+    "path": "README",
+    "expect": null
+  },
+  {
+    "name": ".md",
+    "path": ".md",
+    "expect": null
+  },
+  {
+    "name": "dir.md/file",
+    "path": "dir.md/file",
+    "expect": null
+  }
+]

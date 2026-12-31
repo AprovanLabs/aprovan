@@ -1,0 +1,202 @@
+[
+  {
+    "name": "valid document",
+    "source": [
+      "---",
+      "doc: 1",
+      "title: Valid",
+      "state:",
+      "  lang: { type: enum, values: [es, en], default: es }",
+      "  on: { type: boolean, default: false }",
+      "  n: { type: number, default: 3 }",
+      "---",
+      "::Choice{bind=\"lang\"}",
+      "",
+      "::Toggle{bind=\"on\" label=\"On\"}",
+      "",
+      "::Slider{bind=\"n\" min=\"0\" max=\"9\"}",
+      "",
+      "::Input{bind=\"free\"}",
+      "",
+      ":::When{bind=\"lang\" is=\"es\"}",
+      "Hola :var{name=\"n\" format=\"integer\"}",
+      ":::",
+      "",
+      ":::Metrics",
+      "```yaml props",
+      "items: [{ label: Users, value: 12 }]",
+      "```",
+      ":::",
+      "",
+      "::Embed{of=\"demo.tsx\" lang=\"$lang\"}"
+    ],
+    "path": "a.md",
+    "files": ["a.md", "demo.tsx"],
+    "expect": []
+  },
+  {
+    "name": "bad frontmatter fields",
+    "source": [
+      "---",
+      "title: [a]",
+      "tags: { a: 1 }",
+      "import: { Embed: ./x.tsx, \"a.b\": ./y.tsx }",
+      "---"
+    ],
+    "expect": ["frontmatter", "frontmatter", "frontmatter", "frontmatter"]
+  },
+  {
+    "name": "unknown block",
+    "source": ["::Mystery"],
+    "expect": ["unknown-block"]
+  },
+  {
+    "name": "imported block is not unknown",
+    "source": [
+      "---",
+      "import: { Chart: \"@acme/charts#Chart\" }",
+      "---",
+      "::Chart"
+    ],
+    "expect": []
+  },
+  {
+    "name": "missing and wrong props",
+    "source": [
+      "::Embed",
+      "",
+      "::Slider{bind=\"n\" min=\"low\"}",
+      "",
+      ":::Callout{tone=\"loud\" extra=\"1\"}",
+      "x",
+      ":::",
+      "",
+      "::Choice{bind=\"c\"}",
+      "",
+      "::Table"
+    ],
+    "expect": ["prop", "prop", "prop", "prop", "prop", "prop"]
+  },
+  {
+    "name": "wrong form",
+    "source": [
+      "::When{value=\"true\"}",
+      "",
+      ":::Each{items=\"a,b\"}",
+      "x",
+      ":::",
+      "",
+      "::::Each{items=\"a\"}",
+      ":::Each{items=\"b\"}",
+      "x",
+      ":::",
+      "::::"
+    ],
+    "expect": ["form", "form"]
+  },
+  {
+    "name": "variables",
+    "source": [
+      "---",
+      "state:",
+      "  on: { type: boolean }",
+      "---",
+      "::Slider{bind=\"on\"}",
+      "",
+      "::Embed{of=\"a.tsx\" v=\"$nope\"}",
+      "",
+      ":var{name=\"missing\"} costs $5 {{anything}}"
+    ],
+    "expect": ["variable", "variable", "variable"]
+  },
+  {
+    "name": "references",
+    "source": [
+      "[a](gone.md) [b](../../x.md) [c](javascript:alert(1))",
+      "",
+      "::Embed{of=\"https://example.com\"}"
+    ],
+    "path": "a.md",
+    "files": ["a.md"],
+    "expect": ["missing", "ref", "ref", "ref"]
+  },
+  {
+    "name": "saved controls",
+    "source": [
+      "---",
+      "doc: 1",
+      "state:",
+      "  lookup:",
+      "    type: enum",
+      "    saved: true",
+      "    label: Where should lookup run?",
+      "    values: [server, hybrid]",
+      "    labels: { server: Server only, hybrid: Hybrid shard }",
+      "    default: hybrid",
+      "    value: server",
+      "  spikes:",
+      "    type: list",
+      "    saved: true",
+      "    label: Which spikes?",
+      "    values: [recall, mastery, sense]",
+      "    value: [recall, sense]",
+      "  budget: { type: string, saved: true, label: Budget }",
+      "  ok: { type: boolean, saved: true, label: Ship it, value: false }",
+      "---",
+      "",
+      "## Lookup",
+      "",
+      "One API answers every tap.",
+      "",
+      "::Option{bind=\"lookup\" value=\"server\"}",
+      "",
+      "A local index works offline.",
+      "",
+      "::Option{bind=\"lookup\" value=\"hybrid\"}",
+      "",
+      "## Plan",
+      "",
+      "::Choice{bind=\"spikes\"}",
+      "",
+      "::Input{bind=\"budget\" multiline}",
+      "",
+      "::Toggle{#ship bind=\"ok\"}",
+      "",
+      ":::When{bind=\"spikes\" is=\"sense\"}",
+      "Sense spike chosen.",
+      ":::"
+    ],
+    "expect": []
+  },
+  {
+    "name": "saved values that do not fit",
+    "source": [
+      "---",
+      "state:",
+      "  a: { saved: true, values: [x, y], value: gone }",
+      "  b: { type: list, saved: true, values: [x, y], value: [x, z] }",
+      "  c: { default: 1, value: 2 }",
+      "---"
+    ],
+    "expect": ["variable", "variable", "variable"]
+  },
+  {
+    "name": "option problems",
+    "source": [
+      "---",
+      "state:",
+      "  a: { saved: true, values: [x, y] }",
+      "  b: { type: list, saved: true, values: [x, y] }",
+      "---",
+      "",
+      "::Option{bind=\"a\" value=\"z\"}",
+      "",
+      "::Option{bind=\"b\" value=\"z\"}",
+      "",
+      "::Option{bind=\"a\"}",
+      "",
+      "::Toggle{bind=\"b\"}"
+    ],
+    "expect": ["prop", "prop", "prop", "variable"]
+  }
+]

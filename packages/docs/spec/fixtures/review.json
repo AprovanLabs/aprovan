@@ -1,0 +1,938 @@
+[
+  {
+    "name": "edit in a section and a new section",
+    "before": [
+      "## Storage",
+      "",
+      "Files live in a local repository.",
+      "",
+      "## Pricing",
+      "",
+      "Free for now."
+    ],
+    "after": [
+      "## Storage",
+      "",
+      "Files live in a shared repository.",
+      "",
+      "## Pricing",
+      "",
+      "Free for now.",
+      "",
+      "## Sync",
+      "",
+      "Coming later."
+    ],
+    "undo": [
+      0
+    ],
+    "expect": {
+      "summary": "Edited Storage and added Sync",
+      "hunks": [
+        {
+          "kind": "edit",
+          "scope": "block",
+          "at": "storage",
+          "section": "Storage",
+          "words": [
+            {
+              "kind": "same",
+              "text": "Files live in a "
+            },
+            {
+              "kind": "del",
+              "text": "local"
+            },
+            {
+              "kind": "add",
+              "text": "shared"
+            },
+            {
+              "kind": "same",
+              "text": " repository."
+            }
+          ],
+          "label": "Edited Storage",
+          "before": "Files live in a local repository.",
+          "after": "Files live in a shared repository."
+        },
+        {
+          "kind": "add",
+          "scope": "block",
+          "at": "sync",
+          "section": "Sync",
+          "label": "Added Sync",
+          "before": "",
+          "after": "## Sync\n\nComing later."
+        }
+      ],
+      "undone": [
+        "## Storage",
+        "",
+        "Files live in a local repository.",
+        "",
+        "## Pricing",
+        "",
+        "Free for now.",
+        "",
+        "## Sync",
+        "",
+        "Coming later."
+      ]
+    }
+  },
+  {
+    "name": "two paragraphs added",
+    "before": [
+      "## Pricing",
+      "",
+      "Free for now."
+    ],
+    "after": [
+      "## Pricing",
+      "",
+      "Free for now.",
+      "",
+      "Teams pay monthly.",
+      "",
+      "Students get a discount."
+    ],
+    "expect": {
+      "summary": "Added 2 paragraphs to Pricing",
+      "hunks": [
+        {
+          "kind": "add",
+          "scope": "block",
+          "at": "pricing",
+          "section": "Pricing",
+          "label": "Added a paragraph to Pricing",
+          "before": "",
+          "after": "Teams pay monthly."
+        },
+        {
+          "kind": "add",
+          "scope": "block",
+          "at": "pricing",
+          "section": "Pricing",
+          "label": "Added a paragraph to Pricing",
+          "before": "",
+          "after": "Students get a discount."
+        }
+      ]
+    }
+  },
+  {
+    "name": "section removed",
+    "before": [
+      "## Intro",
+      "",
+      "Hello.",
+      "",
+      "## Risks",
+      "",
+      "None known."
+    ],
+    "after": [
+      "## Intro",
+      "",
+      "Hello."
+    ],
+    "expect": {
+      "summary": "Removed Risks",
+      "hunks": [
+        {
+          "kind": "del",
+          "scope": "block",
+          "section": "Risks",
+          "label": "Removed Risks",
+          "before": "## Risks\n\nNone known.",
+          "after": ""
+        }
+      ]
+    }
+  },
+  {
+    "name": "section renamed",
+    "before": [
+      "## Pricing",
+      "",
+      "Free for now."
+    ],
+    "after": [
+      "## Costs",
+      "",
+      "Free for now."
+    ],
+    "expect": {
+      "summary": "Renamed Pricing to Costs",
+      "hunks": [
+        {
+          "kind": "edit",
+          "scope": "block",
+          "at": "costs",
+          "section": "Costs",
+          "words": [
+            {
+              "kind": "del",
+              "text": "Pricing"
+            },
+            {
+              "kind": "add",
+              "text": "Costs"
+            }
+          ],
+          "label": "Renamed Pricing to Costs",
+          "before": "## Pricing",
+          "after": "## Costs"
+        }
+      ]
+    }
+  },
+  {
+    "name": "section moved",
+    "before": [
+      "## Alpha",
+      "",
+      "First things first.",
+      "",
+      "## Beta",
+      "",
+      "Second things next.",
+      "",
+      "## Gamma",
+      "",
+      "Third things last."
+    ],
+    "after": [
+      "## Beta",
+      "",
+      "Second things next.",
+      "",
+      "## Gamma",
+      "",
+      "Third things last.",
+      "",
+      "## Alpha",
+      "",
+      "First things first."
+    ],
+    "expect": {
+      "summary": "Moved Alpha",
+      "hunks": [
+        {
+          "kind": "move",
+          "scope": "block",
+          "at": "alpha",
+          "section": "Alpha",
+          "label": "Moved Alpha",
+          "before": "## Alpha\n\nFirst things first.",
+          "after": "## Alpha\n\nFirst things first."
+        }
+      ]
+    }
+  },
+  {
+    "name": "list items",
+    "before": [
+      "## Shopping",
+      "",
+      "- [ ] Milk",
+      "- [ ] Eggs",
+      "- [ ] Bread"
+    ],
+    "after": [
+      "## Shopping",
+      "",
+      "- [x] Milk",
+      "- [ ] Eggs",
+      "- [ ] Bread",
+      "- [ ] Jam"
+    ],
+    "undo": [
+      1
+    ],
+    "expect": {
+      "summary": "Edited Shopping",
+      "hunks": [
+        {
+          "kind": "edit",
+          "scope": "block",
+          "at": "shopping",
+          "section": "Shopping",
+          "label": "Checked off “Milk”",
+          "before": "- [ ] Milk",
+          "after": "- [x] Milk"
+        },
+        {
+          "kind": "add",
+          "scope": "block",
+          "at": "shopping",
+          "section": "Shopping",
+          "label": "Added a list item to Shopping",
+          "before": "",
+          "after": "- [ ] Jam"
+        }
+      ],
+      "undone": [
+        "## Shopping",
+        "",
+        "- [x] Milk",
+        "- [ ] Eggs",
+        "- [ ] Bread"
+      ]
+    }
+  },
+  {
+    "name": "frontmatter keys, ignoring id",
+    "before": [
+      "---",
+      "id: a1",
+      "title: Draft",
+      "---",
+      "",
+      "Body."
+    ],
+    "after": [
+      "---",
+      "id: b2",
+      "title: Final",
+      "tags: [done]",
+      "---",
+      "",
+      "Body."
+    ],
+    "undo": [
+      0
+    ],
+    "expect": {
+      "summary": "Changed the title and added the tags",
+      "hunks": [
+        {
+          "kind": "edit",
+          "scope": "meta",
+          "at": "title",
+          "label": "Changed the title",
+          "before": "title: Draft",
+          "after": "title: Final"
+        },
+        {
+          "kind": "add",
+          "scope": "meta",
+          "at": "tags",
+          "label": "Added the tags",
+          "before": "",
+          "after": "tags: [done]"
+        }
+      ],
+      "undone": [
+        "---",
+        "id: b2",
+        "title: Draft",
+        "tags: [done]",
+        "---",
+        "",
+        "Body."
+      ]
+    }
+  },
+  {
+    "name": "blocks",
+    "before": [
+      "::Embed{#hero of=\"demo.tsx\" lang=\"en\"}",
+      "",
+      "Some closing words."
+    ],
+    "after": [
+      "::Embed{#hero of=\"demo.tsx\" lang=\"es\"}",
+      "",
+      "Some closing words.",
+      "",
+      ":::Callout[Heads up]",
+      "Careful.",
+      ":::"
+    ],
+    "expect": {
+      "summary": "Edited demo and added “Heads up”",
+      "hunks": [
+        {
+          "kind": "edit",
+          "scope": "block",
+          "at": "hero",
+          "label": "Edited demo",
+          "before": "::Embed{#hero of=\"demo.tsx\" lang=\"en\"}",
+          "after": "::Embed{#hero of=\"demo.tsx\" lang=\"es\"}"
+        },
+        {
+          "kind": "add",
+          "scope": "block",
+          "label": "Added “Heads up”",
+          "before": "",
+          "after": ":::Callout[Heads up]\nCareful.\n:::"
+        }
+      ]
+    }
+  },
+  {
+    "name": "created file",
+    "path": "notes/plan.md",
+    "before": null,
+    "after": [
+      "# Plan"
+    ],
+    "expect": {
+      "summary": "Created Plan",
+      "hunks": [
+        {
+          "kind": "add",
+          "scope": "file",
+          "label": "Created Plan",
+          "before": "",
+          "after": "# Plan\n"
+        }
+      ]
+    }
+  },
+  {
+    "name": "deleted file",
+    "path": "notes/plan.ts",
+    "before": "x\n",
+    "after": null,
+    "expect": {
+      "summary": "Deleted plan.ts",
+      "hunks": [
+        {
+          "kind": "del",
+          "scope": "file",
+          "label": "Deleted plan.ts",
+          "before": "x\n",
+          "after": ""
+        }
+      ]
+    }
+  },
+  {
+    "name": "plain text by line",
+    "path": "main.ts",
+    "before": [
+      "const a = 1;",
+      "const b = 2;",
+      "run(a, b);"
+    ],
+    "after": [
+      "const a = 10;",
+      "const b = 2;",
+      "run(a, b);",
+      "done();"
+    ],
+    "undo": [
+      0
+    ],
+    "expect": {
+      "summary": "Edited a line and added a line",
+      "hunks": [
+        {
+          "kind": "edit",
+          "scope": "text",
+          "words": [
+            {
+              "kind": "same",
+              "text": "const a = "
+            },
+            {
+              "kind": "del",
+              "text": "1"
+            },
+            {
+              "kind": "add",
+              "text": "10"
+            },
+            {
+              "kind": "same",
+              "text": ";"
+            }
+          ],
+          "label": "Edited a line",
+          "before": "const a = 1;",
+          "after": "const a = 10;"
+        },
+        {
+          "kind": "add",
+          "scope": "text",
+          "label": "Added a line",
+          "before": "",
+          "after": "done();"
+        }
+      ],
+      "undone": [
+        "const a = 1;",
+        "const b = 2;",
+        "run(a, b);",
+        "done();"
+      ]
+    }
+  },
+  {
+    "name": "JSON by key",
+    "path": "config.json",
+    "before": {
+      "name": "app",
+      "server": {
+        "port": 80,
+        "host": "a"
+      },
+      "debug": true
+    },
+    "after": {
+      "name": "app",
+      "server": {
+        "port": 8080,
+        "host": "a"
+      },
+      "retries": 3
+    },
+    "undo": [
+      0
+    ],
+    "expect": {
+      "summary": "Changed server.port, removed debug and added retries",
+      "hunks": [
+        {
+          "kind": "edit",
+          "scope": "key",
+          "at": "server.port",
+          "label": "Changed server.port",
+          "before": "\"port\": 80",
+          "after": "\"port\": 8080"
+        },
+        {
+          "kind": "del",
+          "scope": "key",
+          "at": "debug",
+          "label": "Removed debug",
+          "before": "\"debug\": true",
+          "after": ""
+        },
+        {
+          "kind": "add",
+          "scope": "key",
+          "at": "retries",
+          "label": "Added retries",
+          "before": "",
+          "after": "\"retries\": 3"
+        }
+      ],
+      "undone": {
+        "name": "app",
+        "server": {
+          "port": 80,
+          "host": "a"
+        },
+        "retries": 3
+      }
+    }
+  },
+  {
+    "name": "YAML by key",
+    "path": "config.yaml",
+    "before": [
+      "# settings",
+      "name: app",
+      "port: 80"
+    ],
+    "after": [
+      "# settings",
+      "name: web",
+      "port: 8080"
+    ],
+    "undo": [
+      1
+    ],
+    "expect": {
+      "summary": "Changed name and port",
+      "hunks": [
+        {
+          "kind": "edit",
+          "scope": "key",
+          "at": "name",
+          "label": "Changed name",
+          "before": "name: app",
+          "after": "name: web"
+        },
+        {
+          "kind": "edit",
+          "scope": "key",
+          "at": "port",
+          "label": "Changed port",
+          "before": "port: 80",
+          "after": "port: 8080"
+        }
+      ],
+      "undone": [
+        "# settings",
+        "name: web",
+        "port: 80"
+      ]
+    }
+  },
+  {
+    "name": "whiteboard elements",
+    "path": "b.excalidraw",
+    "before": {
+      "type": "excalidraw",
+      "elements": [
+        {
+          "id": "a",
+          "type": "rectangle",
+          "x": 0,
+          "y": 0,
+          "width": 100,
+          "height": 50,
+          "version": 1
+        },
+        {
+          "id": "a1",
+          "type": "text",
+          "containerId": "a",
+          "x": 10,
+          "y": 10,
+          "text": "Client",
+          "originalText": "Client"
+        },
+        {
+          "id": "b",
+          "type": "ellipse",
+          "x": 200,
+          "y": 0,
+          "width": 100,
+          "height": 50
+        },
+        {
+          "id": "c",
+          "type": "diamond",
+          "x": 400,
+          "y": 0,
+          "width": 100,
+          "height": 50
+        },
+        {
+          "id": "d",
+          "type": "text",
+          "x": 0,
+          "y": 200,
+          "text": "Old",
+          "originalText": "Old"
+        }
+      ]
+    },
+    "after": {
+      "type": "excalidraw",
+      "elements": [
+        {
+          "id": "a",
+          "type": "rectangle",
+          "x": 0,
+          "y": 0,
+          "width": 100,
+          "height": 50,
+          "version": 7
+        },
+        {
+          "id": "a1",
+          "type": "text",
+          "containerId": "a",
+          "x": 10,
+          "y": 10,
+          "text": "Browser",
+          "originalText": "Browser"
+        },
+        {
+          "id": "b",
+          "type": "ellipse",
+          "x": 250,
+          "y": 0,
+          "width": 100,
+          "height": 50
+        },
+        {
+          "id": "c",
+          "type": "diamond",
+          "x": 450,
+          "y": 0,
+          "width": 100,
+          "height": 50
+        },
+        {
+          "id": "e",
+          "type": "text",
+          "x": 0,
+          "y": 300,
+          "text": "New",
+          "originalText": "New"
+        }
+      ]
+    },
+    "expect": {
+      "summary": "Reworded “Browser”, rearranged 2 elements and made other changes",
+      "hunks": [
+        {
+          "kind": "edit",
+          "scope": "element",
+          "at": "a",
+          "words": [
+            {
+              "kind": "del",
+              "text": "Client"
+            },
+            {
+              "kind": "add",
+              "text": "Browser"
+            }
+          ],
+          "label": "Reworded “Browser”"
+        },
+        {
+          "kind": "move",
+          "scope": "element",
+          "label": "Rearranged 2 elements"
+        },
+        {
+          "kind": "del",
+          "scope": "element",
+          "at": "d",
+          "label": "Removed “Old”"
+        },
+        {
+          "kind": "add",
+          "scope": "element",
+          "at": "e",
+          "label": "Added “New”"
+        }
+      ]
+    }
+  },
+  {
+    "name": "data merges per key",
+    "path": "config.json",
+    "base": {
+      "a": 1,
+      "b": 1,
+      "c": 1
+    },
+    "mine": {
+      "a": 2,
+      "b": 1,
+      "c": 2
+    },
+    "theirs": {
+      "a": 1,
+      "b": 2,
+      "c": 3
+    },
+    "expect": {
+      "text": {
+        "a": 2,
+        "b": 2,
+        "c": 2
+      },
+      "conflicts": [
+        {
+          "kind": "key",
+          "key": "c",
+          "mine": "2",
+          "theirs": "3"
+        }
+      ],
+      "settledTheirs": {
+        "a": 2,
+        "b": 2,
+        "c": 3
+      }
+    }
+  },
+  {
+    "name": "YAML merges per key",
+    "path": "config.yaml",
+    "base": [
+      "a: 1",
+      "b: 1"
+    ],
+    "mine": [
+      "a: 2",
+      "b: 1"
+    ],
+    "theirs": [
+      "a: 1",
+      "b: 2"
+    ],
+    "expect": {
+      "text": [
+        "a: 2",
+        "b: 2"
+      ]
+    }
+  },
+  {
+    "name": "revert keeps later edits",
+    "steps": [
+      {
+        "before": [
+          "One.",
+          "",
+          "Two."
+        ],
+        "after": [
+          "Uno.",
+          "",
+          "Two."
+        ]
+      }
+    ],
+    "current": [
+      "Uno.",
+      "",
+      "Dos."
+    ],
+    "expect": {
+      "text": [
+        "One.",
+        "",
+        "Dos."
+      ]
+    }
+  },
+  {
+    "name": "revert overlaps a later edit",
+    "steps": [
+      {
+        "before": [
+          "One.",
+          "",
+          "Two."
+        ],
+        "after": [
+          "Uno.",
+          "",
+          "Two."
+        ]
+      }
+    ],
+    "current": [
+      "Eins.",
+      "",
+      "Two."
+    ],
+    "expect": {
+      "text": [
+        "Eins.",
+        "",
+        "Two."
+      ],
+      "conflicts": [
+        {
+          "kind": "block",
+          "mine": "Eins.",
+          "theirs": "One."
+        }
+      ]
+    }
+  },
+  {
+    "name": "revert a creation edited since",
+    "steps": [
+      {
+        "before": null,
+        "after": [
+          "One."
+        ]
+      }
+    ],
+    "current": [
+      "Uno."
+    ],
+    "expect": {
+      "text": [
+        "Uno."
+      ],
+      "conflicts": [
+        {
+          "kind": "file",
+          "mine": "Uno.\n",
+          "theirs": "",
+          "absent": [
+            "theirs"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "revert a deletion",
+    "steps": [
+      {
+        "before": [
+          "One."
+        ],
+        "after": null
+      }
+    ],
+    "current": null,
+    "expect": {
+      "text": [
+        "One."
+      ]
+    }
+  },
+  {
+    "name": "fold interleaved steps",
+    "steps": [
+      {
+        "before": [
+          "One.",
+          "",
+          "Two.",
+          "",
+          "Three."
+        ],
+        "after": [
+          "Uno.",
+          "",
+          "Two.",
+          "",
+          "Three."
+        ]
+      },
+      {
+        "before": [
+          "Uno.",
+          "",
+          "Two.",
+          "",
+          "Tres."
+        ],
+        "after": [
+          "Uno.",
+          "",
+          "Dos.",
+          "",
+          "Tres."
+        ]
+      }
+    ],
+    "expect": {
+      "before": [
+        "One.",
+        "",
+        "Two.",
+        "",
+        "Three."
+      ],
+      "after": [
+        "Uno.",
+        "",
+        "Dos.",
+        "",
+        "Three."
+      ]
+    }
+  }
+]
