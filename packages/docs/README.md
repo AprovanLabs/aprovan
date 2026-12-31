@@ -86,6 +86,26 @@ const rows = sessions(entries, { gap: 10 * 60_000 });
 
 These take `{ path }` too. `null` stands for a file that doesn't exist. When a whole-file conflict involves a missing file, `conflict.absent` lists those sides. `undoHunks` throws a `DocError` with code `not-found` for an id from other versions.
 
+Changed answers come first in a diff, with `scope: 'answer'` and the variable's name in `at`.
+
+### Comments and briefs
+
+```ts
+import { anchorFor, locate, summarize, briefText } from '@aprovan/docs';
+
+const anchor = anchorFor(source, { start: 120, end: 160 }); // or a section, block, or element id
+const place = locate(edited, anchor); // { at, span }, or null when it's gone
+
+const brief = {
+  intent: 'revise',
+  files: [{ path: 'plan.md', before, after }],
+  threads: [{ id: 't1', file: 'plan.md', anchor, comments }],
+};
+summarize(brief).text; // "2 answers and 1 edit"
+const message = briefText({ ...brief, limit: 12000 });
+```
+
+A thread's `file` matches a file's path or its frontmatter `id`.
 ### Variables and output
 
 ```ts
@@ -209,7 +229,7 @@ const [question] = boardAnswers(picks); // { name: 'first', value: 'b', ... }
 | Blocks | `CORE_BLOCKS`, `propsOf`, `isShown`, `eachItems`, `tableOf` |
 | Editing | `applyEdits`, `setMeta`, `replaceSection`, `writeBlock`, `updateBlock` |
 | Merging | `merge`, `settle` |
-| Review | `diff`, `undoHunks`, `revert`, `fold`, `sessions` |
+| Review | `diff`, `undoHunks`, `revert`, `fold`, `sessions`, `anchorFor`, `locate`, `summarize`, `briefText` |
 | Output and checks | `toPlain`, `validate` |
 | Hosting | `Host`, `callService` |
 | `/board-model` | `parseBoard`, `writeBoard`, `expandBoard`, `shortenBoard`, `patchBoard`, `mergeBoards`, `blockIn`, `embedIn`, `embedFields`, `boardRefs`, `relinkBoard`, `followBoardMoves`, `describeBoard`, `framesOf`, `cardSize`, `boxOf`, `freeSpot`, `choiceIn`, `boardAnswers`, `chooseOnBoard`, `showValue` |

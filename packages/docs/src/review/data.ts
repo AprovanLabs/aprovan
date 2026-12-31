@@ -283,7 +283,7 @@ export function yamlSpans(src: string, offset = 0, depth = MAX_DEPTH): Spans {
   return out;
 }
 
-function spansOf(d: Data): Spans {
+export function spansOf(d: Data): Spans {
   if (d.lang === 'yaml') return yamlSpans(d.source);
   const out: Spans = new Map();
   if (d.source.trim()) jsonSpans(d.source, out);

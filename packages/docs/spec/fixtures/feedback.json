@@ -1,0 +1,846 @@
+[
+  {
+    "name": "answer given",
+    "before": [
+      "---",
+      "title: Proposals",
+      "state:",
+      "  lookup:",
+      "    type: enum",
+      "    saved: true",
+      "    label: Where should lookup run?",
+      "    values: [server, hybrid]",
+      "    labels: { server: Server only, hybrid: Hybrid shard }",
+      "    default: hybrid",
+      "  budget: { type: string, saved: true, label: Budget }",
+      "---",
+      "",
+      "## Lookup",
+      "",
+      "One API answers every tap.",
+      "",
+      "::Choice{bind=\"lookup\"}",
+      "",
+      "## Money",
+      "",
+      "::Input{bind=\"budget\"}"
+    ],
+    "after": [
+      "---",
+      "title: Proposals",
+      "state:",
+      "  lookup:",
+      "    type: enum",
+      "    saved: true",
+      "    label: Where should lookup run?",
+      "    values: [server, hybrid]",
+      "    labels: { server: Server only, hybrid: Hybrid shard }",
+      "    default: hybrid",
+      "    value: server",
+      "  budget: { type: string, saved: true, label: Budget }",
+      "---",
+      "",
+      "## Lookup",
+      "",
+      "One API answers each tap.",
+      "",
+      "::Choice{bind=\"lookup\"}",
+      "",
+      "## Money",
+      "",
+      "::Input{bind=\"budget\"}"
+    ],
+    "undo": [
+      0
+    ],
+    "expect": {
+      "summary": "Answered “Where should lookup run?” and edited Lookup",
+      "hunks": [
+        {
+          "kind": "edit",
+          "scope": "answer",
+          "at": "lookup",
+          "section": "Lookup",
+          "label": "Answered “Where should lookup run?”",
+          "before": "Unanswered",
+          "after": "Server only"
+        },
+        {
+          "kind": "edit",
+          "scope": "block",
+          "at": "lookup",
+          "section": "Lookup",
+          "words": [
+            {
+              "kind": "same",
+              "text": "One API answers "
+            },
+            {
+              "kind": "del",
+              "text": "every"
+            },
+            {
+              "kind": "add",
+              "text": "each"
+            },
+            {
+              "kind": "same",
+              "text": " tap."
+            }
+          ],
+          "label": "Edited Lookup",
+          "before": "One API answers every tap.",
+          "after": "One API answers each tap."
+        }
+      ],
+      "undone": [
+        "---",
+        "title: Proposals",
+        "state:",
+        "  lookup:",
+        "    type: enum",
+        "    saved: true",
+        "    label: Where should lookup run?",
+        "    values: [server, hybrid]",
+        "    labels: { server: Server only, hybrid: Hybrid shard }",
+        "    default: hybrid",
+        "  budget: { type: string, saved: true, label: Budget }",
+        "---",
+        "",
+        "## Lookup",
+        "",
+        "One API answers each tap.",
+        "",
+        "::Choice{bind=\"lookup\"}",
+        "",
+        "## Money",
+        "",
+        "::Input{bind=\"budget\"}"
+      ]
+    }
+  },
+  {
+    "name": "answer cleared",
+    "before": [
+      "---",
+      "title: Proposals",
+      "state:",
+      "  lookup:",
+      "    type: enum",
+      "    saved: true",
+      "    label: Where should lookup run?",
+      "    values: [server, hybrid]",
+      "    labels: { server: Server only, hybrid: Hybrid shard }",
+      "    default: hybrid",
+      "    value: server",
+      "  budget: { type: string, saved: true, label: Budget }",
+      "---",
+      "",
+      "## Lookup",
+      "",
+      "One API answers every tap.",
+      "",
+      "::Choice{bind=\"lookup\"}",
+      "",
+      "## Money",
+      "",
+      "::Input{bind=\"budget\"}"
+    ],
+    "after": [
+      "---",
+      "title: Proposals",
+      "state:",
+      "  lookup:",
+      "    type: enum",
+      "    saved: true",
+      "    label: Where should lookup run?",
+      "    values: [server, hybrid]",
+      "    labels: { server: Server only, hybrid: Hybrid shard }",
+      "    default: hybrid",
+      "  budget: { type: string, saved: true, label: Budget }",
+      "---",
+      "",
+      "## Lookup",
+      "",
+      "One API answers every tap.",
+      "",
+      "::Choice{bind=\"lookup\"}",
+      "",
+      "## Money",
+      "",
+      "::Input{bind=\"budget\"}"
+    ],
+    "expect": {
+      "summary": "Cleared “Where should lookup run?”",
+      "hunks": [
+        {
+          "kind": "edit",
+          "scope": "answer",
+          "at": "lookup",
+          "section": "Lookup",
+          "label": "Cleared “Where should lookup run?”",
+          "before": "Server only",
+          "after": "Unanswered"
+        }
+      ]
+    }
+  },
+  {
+    "name": "whiteboard choice",
+    "path": "b.excalidraw",
+    "before": {
+      "type": "excalidraw",
+      "elements": [
+        {
+          "id": "a",
+          "type": "rectangle",
+          "x": 0,
+          "y": 0,
+          "width": 100,
+          "height": 50,
+          "customData": {
+            "choice": {
+              "group": "first",
+              "title": "Which first?",
+              "label": "Alpha",
+              "chosen": true
+            }
+          }
+        },
+        {
+          "id": "b",
+          "type": "rectangle",
+          "x": 200,
+          "y": 0,
+          "width": 100,
+          "height": 50,
+          "customData": {
+            "choice": {
+              "group": "first",
+              "label": "Beta"
+            }
+          }
+        }
+      ]
+    },
+    "after": {
+      "type": "excalidraw",
+      "elements": [
+        {
+          "id": "a",
+          "type": "rectangle",
+          "x": 0,
+          "y": 0,
+          "width": 100,
+          "height": 50,
+          "customData": {
+            "choice": {
+              "group": "first",
+              "title": "Which first?",
+              "label": "Alpha"
+            }
+          }
+        },
+        {
+          "id": "b",
+          "type": "rectangle",
+          "x": 200,
+          "y": 0,
+          "width": 100,
+          "height": 50,
+          "customData": {
+            "choice": {
+              "group": "first",
+              "label": "Beta",
+              "chosen": true
+            }
+          }
+        }
+      ]
+    },
+    "expect": {
+      "summary": "Changed “Which first?”",
+      "hunks": [
+        {
+          "kind": "edit",
+          "scope": "answer",
+          "at": "first",
+          "label": "Changed “Which first?”",
+          "before": "Alpha",
+          "after": "Beta"
+        }
+      ]
+    }
+  },
+  {
+    "name": "anchor to a section",
+    "source": [
+      "## Intro",
+      "",
+      "The quick brown fox jumps over the lazy dog.",
+      "",
+      "## Later",
+      "",
+      "The quick brown fox sleeps."
+    ],
+    "target": "later",
+    "in": [
+      "Preface.",
+      "",
+      "## Intro",
+      "",
+      "The quick brown fox jumps over the lazy dog.",
+      "",
+      "## Later",
+      "",
+      "The quick brown fox sleeps."
+    ],
+    "expect": {
+      "anchor": {
+        "at": "later",
+        "quote": "Later"
+      },
+      "located": {
+        "at": "later",
+        "text": "## Later\n\nThe quick brown fox sleeps."
+      }
+    }
+  },
+  {
+    "name": "anchor to a passage",
+    "source": [
+      "## Intro",
+      "",
+      "The quick brown fox jumps over the lazy dog.",
+      "",
+      "## Later",
+      "",
+      "The quick brown fox sleeps."
+    ],
+    "target": "brown fox jumps",
+    "in": [
+      "## Intro",
+      "",
+      "Today the quick brown fox jumps over the lazy dog."
+    ],
+    "expect": {
+      "anchor": {
+        "at": "intro",
+        "quote": "brown fox jumps",
+        "prefix": "## Intro\n\nThe quick ",
+        "suffix": " over the lazy dog.\n\n## Later\n\nT"
+      },
+      "located": {
+        "at": "intro",
+        "text": "brown fox jumps"
+      }
+    }
+  },
+  {
+    "name": "anchor to an edited passage",
+    "source": [
+      "## Intro",
+      "",
+      "The quick brown fox jumps over the lazy dog.",
+      "",
+      "## Later",
+      "",
+      "The quick brown fox sleeps."
+    ],
+    "target": "quick brown fox jumps",
+    "in": [
+      "## Intro",
+      "",
+      "The quick red fox jumps over the lazy dog.",
+      "",
+      "## Later",
+      "",
+      "The quick brown fox sleeps."
+    ],
+    "expect": {
+      "anchor": {
+        "at": "intro",
+        "quote": "quick brown fox jumps",
+        "prefix": "## Intro\n\nThe ",
+        "suffix": " over the lazy dog.\n\n## Later\n\nT"
+      },
+      "located": {
+        "at": "intro",
+        "text": "quick red fox jumps"
+      }
+    }
+  },
+  {
+    "name": "anchor whose passage is gone",
+    "source": [
+      "## Intro",
+      "",
+      "The quick brown fox jumps over the lazy dog.",
+      "",
+      "## Later",
+      "",
+      "The quick brown fox sleeps."
+    ],
+    "target": "over the lazy dog",
+    "in": [
+      "## Intro",
+      "",
+      "Nothing here."
+    ],
+    "expect": {
+      "anchor": {
+        "at": "intro",
+        "quote": "over the lazy dog",
+        "prefix": "ntro\n\nThe quick brown fox jumps ",
+        "suffix": ".\n\n## Later\n\nThe quick brown fox"
+      },
+      "located": null
+    }
+  },
+  {
+    "name": "anchor on a whiteboard",
+    "path": "b.excalidraw",
+    "source": {
+      "type": "excalidraw",
+      "elements": [
+        {
+          "id": "a",
+          "type": "rectangle",
+          "x": 0,
+          "y": 0,
+          "width": 100,
+          "height": 50,
+          "customData": {
+            "choice": {
+              "group": "first",
+              "title": "Which first?",
+              "label": "Alpha",
+              "chosen": true
+            }
+          }
+        },
+        {
+          "id": "b",
+          "type": "rectangle",
+          "x": 200,
+          "y": 0,
+          "width": 100,
+          "height": 50,
+          "customData": {
+            "choice": {
+              "group": "first",
+              "label": "Beta"
+            }
+          }
+        }
+      ]
+    },
+    "target": "b",
+    "in": {
+      "type": "excalidraw",
+      "elements": [
+        {
+          "id": "a",
+          "type": "rectangle",
+          "x": 0,
+          "y": 0,
+          "width": 100,
+          "height": 50,
+          "customData": {
+            "choice": {
+              "group": "first",
+              "title": "Which first?",
+              "label": "Alpha"
+            }
+          }
+        },
+        {
+          "id": "b",
+          "type": "rectangle",
+          "x": 200,
+          "y": 0,
+          "width": 100,
+          "height": 50,
+          "customData": {
+            "choice": {
+              "group": "first",
+              "label": "Beta",
+              "chosen": true
+            }
+          }
+        }
+      ]
+    },
+    "expect": {
+      "anchor": {
+        "at": "b",
+        "quote": "“Beta”"
+      },
+      "located": {
+        "at": "b"
+      }
+    }
+  },
+  {
+    "name": "brief for revision",
+    "brief": {
+      "intent": "revise",
+      "note": "Keep it short.",
+      "files": [
+        {
+          "path": "proposals.md",
+          "before": [
+            "---",
+            "title: Proposals",
+            "state:",
+            "  lookup:",
+            "    type: enum",
+            "    saved: true",
+            "    label: Where should lookup run?",
+            "    values: [server, hybrid]",
+            "    labels: { server: Server only, hybrid: Hybrid shard }",
+            "    default: hybrid",
+            "  budget: { type: string, saved: true, label: Budget }",
+            "---",
+            "",
+            "## Lookup",
+            "",
+            "One API answers every tap.",
+            "",
+            "::Choice{bind=\"lookup\"}",
+            "",
+            "## Money",
+            "",
+            "::Input{bind=\"budget\"}"
+          ],
+          "after": [
+            "---",
+            "title: Proposals",
+            "state:",
+            "  lookup:",
+            "    type: enum",
+            "    saved: true",
+            "    label: Where should lookup run?",
+            "    values: [server, hybrid]",
+            "    labels: { server: Server only, hybrid: Hybrid shard }",
+            "    default: hybrid",
+            "    value: server",
+            "  budget: { type: string, saved: true, label: Budget }",
+            "---",
+            "",
+            "## Lookup",
+            "",
+            "One API answers each tap.",
+            "",
+            "::Choice{bind=\"lookup\"}",
+            "",
+            "## Money",
+            "",
+            "::Input{bind=\"budget\"}"
+          ]
+        }
+      ],
+      "threads": [
+        {
+          "id": "t1",
+          "file": "proposals.md",
+          "anchor": {
+            "at": "money",
+            "quote": "Money"
+          },
+          "comments": [
+            {
+              "id": "c1",
+              "by": {
+                "kind": "person",
+                "id": "u1",
+                "name": "Sam"
+              },
+              "text": "Add a range.",
+              "at": 1
+            }
+          ]
+        }
+      ]
+    },
+    "expect": {
+      "summary": {
+        "answers": 1,
+        "open": 1,
+        "edits": 1,
+        "comments": 1,
+        "text": "1 answer, 1 edit and 1 comment"
+      },
+      "text": [
+        "# Please revise: Proposals",
+        "",
+        "Revise this work using the feedback below. Keep these answers and edits, and point out anything that conflicts with them.",
+        "",
+        "File: `proposals.md`. 1 answer, 1 edit and 1 comment.",
+        "",
+        "## Note",
+        "",
+        "Keep it short.",
+        "",
+        "## Answers",
+        "",
+        "- **Where should lookup run?** Server only (recommended: Hybrid shard)",
+        "",
+        "## Comments",
+        "",
+        "- On Money. **Sam:** Add a range.",
+        "",
+        "## Edits",
+        "",
+        "- Edited Lookup",
+        "  > One API answers [-every-]{+each+} tap.",
+        "",
+        "## Still open",
+        "",
+        "- Budget"
+      ]
+    }
+  },
+  {
+    "name": "brief for implementation",
+    "brief": {
+      "intent": "implement",
+      "files": [
+        {
+          "path": "proposals.md",
+          "before": [
+            "---",
+            "title: Proposals",
+            "state:",
+            "  lookup:",
+            "    type: enum",
+            "    saved: true",
+            "    label: Where should lookup run?",
+            "    values: [server, hybrid]",
+            "    labels: { server: Server only, hybrid: Hybrid shard }",
+            "    default: hybrid",
+            "    value: hybrid",
+            "  budget: { type: string, saved: true, label: Budget }",
+            "---",
+            "",
+            "## Lookup",
+            "",
+            "One API answers every tap.",
+            "",
+            "::Choice{bind=\"lookup\"}",
+            "",
+            "## Money",
+            "",
+            "::Input{bind=\"budget\"}"
+          ],
+          "after": [
+            "---",
+            "title: Proposals",
+            "state:",
+            "  lookup:",
+            "    type: enum",
+            "    saved: true",
+            "    label: Where should lookup run?",
+            "    values: [server, hybrid]",
+            "    labels: { server: Server only, hybrid: Hybrid shard }",
+            "    default: hybrid",
+            "    value: hybrid",
+            "  budget: { type: string, saved: true, label: Budget }",
+            "---",
+            "",
+            "## Lookup",
+            "",
+            "One API answers every tap.",
+            "",
+            "::Choice{bind=\"lookup\"}",
+            "",
+            "## Money",
+            "",
+            "::Input{bind=\"budget\"}"
+          ]
+        },
+        {
+          "path": "old.md",
+          "before": [
+            "# Old plan"
+          ],
+          "after": null
+        }
+      ]
+    },
+    "expect": {
+      "summary": {
+        "answers": 0,
+        "open": 1,
+        "edits": 1,
+        "comments": 0,
+        "text": "1 edit"
+      },
+      "text": [
+        "# Please implement",
+        "",
+        "Carry out this work following the decisions and feedback below.",
+        "",
+        "1 edit.",
+        "",
+        "## Proposals (`proposals.md`)",
+        "",
+        "### Earlier answers",
+        "",
+        "- **Where should lookup run?** Hybrid shard (as recommended)",
+        "",
+        "### Still open",
+        "",
+        "- Budget",
+        "",
+        "## `old.md`",
+        "",
+        "### Edits",
+        "",
+        "- Deleted Old plan. Leave it deleted."
+      ]
+    }
+  },
+  {
+    "name": "shortened brief",
+    "brief": {
+      "intent": "revise",
+      "note": "Keep it short.",
+      "files": [
+        {
+          "path": "proposals.md",
+          "before": [
+            "---",
+            "title: Proposals",
+            "state:",
+            "  lookup:",
+            "    type: enum",
+            "    saved: true",
+            "    label: Where should lookup run?",
+            "    values: [server, hybrid]",
+            "    labels: { server: Server only, hybrid: Hybrid shard }",
+            "    default: hybrid",
+            "  budget: { type: string, saved: true, label: Budget }",
+            "---",
+            "",
+            "## Lookup",
+            "",
+            "One API answers every tap.",
+            "",
+            "::Choice{bind=\"lookup\"}",
+            "",
+            "## Money",
+            "",
+            "::Input{bind=\"budget\"}"
+          ],
+          "after": [
+            "---",
+            "title: Proposals",
+            "state:",
+            "  lookup:",
+            "    type: enum",
+            "    saved: true",
+            "    label: Where should lookup run?",
+            "    values: [server, hybrid]",
+            "    labels: { server: Server only, hybrid: Hybrid shard }",
+            "    default: hybrid",
+            "    value: server",
+            "  budget: { type: string, saved: true, label: Budget }",
+            "---",
+            "",
+            "## Lookup",
+            "",
+            "One API answers each tap.",
+            "",
+            "::Choice{bind=\"lookup\"}",
+            "",
+            "## Money",
+            "",
+            "::Input{bind=\"budget\"}"
+          ]
+        },
+        {
+          "path": "notes.md",
+          "before": [
+            "Start."
+          ],
+          "after": [
+            "Start.",
+            "",
+            "Note 1 adds a longer thought about the plan.",
+            "",
+            "Note 2 adds a longer thought about the plan.",
+            "",
+            "Note 3 adds a longer thought about the plan.",
+            "",
+            "Note 4 adds a longer thought about the plan.",
+            "",
+            "Note 5 adds a longer thought about the plan.",
+            "",
+            "Note 6 adds a longer thought about the plan."
+          ]
+        }
+      ],
+      "threads": [
+        {
+          "id": "t1",
+          "file": "proposals.md",
+          "anchor": {
+            "at": "money",
+            "quote": "Money"
+          },
+          "comments": [
+            {
+              "id": "c1",
+              "by": {
+                "kind": "person",
+                "id": "u1",
+                "name": "Sam"
+              },
+              "text": "Add a range.",
+              "at": 1
+            }
+          ]
+        }
+      ],
+      "limit": 600
+    },
+    "expect": {
+      "summary": {
+        "answers": 1,
+        "open": 1,
+        "edits": 7,
+        "comments": 1,
+        "text": "1 answer, 7 edits and 1 comment"
+      },
+      "text": [
+        "# Please revise",
+        "",
+        "Revise this work using the feedback below. Keep these answers and edits, and point out anything that conflicts with them.",
+        "",
+        "1 answer, 7 edits and 1 comment.",
+        "",
+        "## Note",
+        "",
+        "Keep it short.",
+        "",
+        "## Proposals (`proposals.md`)",
+        "",
+        "### Answers",
+        "",
+        "- **Where should lookup run?** Server only (recommended: Hybrid shard)",
+        "",
+        "### Comments",
+        "",
+        "- On Money. **Sam:** Add a range.",
+        "",
+        "### Edits",
+        "",
+        "- Edited Lookup",
+        "  > One API answers [-every-]{+each+} tap.",
+        "",
+        "7 more items were left out for length."
+      ]
+    }
+  }
+]

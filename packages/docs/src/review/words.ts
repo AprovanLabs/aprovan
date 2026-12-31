@@ -192,7 +192,14 @@ export function summaryOf(drafts: Draft[]): string {
   if (drafts.length === 1) return drafts[0]!.label;
 
   const groups = new Map<string | Say, Say[]>();
-  for (const { say } of drafts) {
+  const given = drafts.filter((d) => d.scope === 'answer');
+  const mixed = new Set(given.map((d) => d.say.verb)).size > 1;
+  if (mixed)
+    groups.set('answers', [
+      { verb: 'Updated', noun: 'answer', count: given.length },
+    ]);
+  for (const { say, scope } of drafts) {
+    if (mixed && scope === 'answer') continue;
     const key = say.whole
       ? `w:${say.whole}`
       : say.name

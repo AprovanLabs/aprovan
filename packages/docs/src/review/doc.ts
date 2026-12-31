@@ -1,11 +1,14 @@
 // Documents, compared per frontmatter key and per top-level block.
 import { gaps, align } from '../align.js';
+import { boundBy, docAnswers } from '../answers.js';
 import { headOf } from '../edit.js';
+import { answered } from './answers.js';
 import { nameOf, stemOf } from '../files.js';
 import { equal, isProps, own, put, type Json, type Props } from '../json.js';
 import { eolOf, lineStart, nextLine } from '../markdown.js';
 import { sections, type Section } from '../outline.js';
 import {
+  blocksOf,
   isBlock,
   parse,
   textOf,
@@ -30,6 +33,8 @@ import {
 import { draft } from './text.js';
 import type { Draft, Plan, Say } from './types.js';
 import { bag, clip, likeness, oneLine, quoted, tally, words } from './words.js';
+
+import type { Span } from '../types.js';
 
 type Range = [number, number];
 
@@ -813,6 +818,27 @@ interface Meta {
 const rawHead = (d: Doc): string | undefined =>
   d.head ? d.source.slice(0, d.head.end) : undefined;
 
+/** Where each saved variable is first asked. */
+function askedAt(doc: Doc): Map<string, { span: Span; section?: string }> {
+  const out = new Map<string, { span: Span; section?: string }>();
+  const all = sections(doc);
+  for (const n of blocksOf(doc.children)) {
+    const name = n.broken ? undefined : boundBy(n);
+    if (name === undefined || out.has(name)) continue;
+    const section = all.filter((s) => s.start <= n.start).at(-1)?.title;
+    out.set(name, {
+      span: { start: n.start, end: n.end },
+      ...(section ? { section } : {}),
+    });
+  }
+  return out;
+}
+
+const without = (v: Props): Props => {
+  const { value: _, ...rest } = v;
+  return rest;
+};
+
 function meta(a: Doc, b: Doc, eol: string): Meta {
   const [ha, hb] = [headOf(a), headOf(b)];
   const [ra, rb] = [rawHead(a), rawHead(b)];
@@ -847,6 +873,30 @@ function meta(a: Doc, b: Doc, eol: string): Meta {
   const drafts: Draft[] = [];
   const whole = new Map<string, Draft>();
   const vars = new Map<string, Draft>();
+  const values = new Map<string, Draft>();
+  const shared = new Set<string>();
+  if (!equal(own(a.meta, 'state'), own(b.meta, 'state'))) {
+    const [qa, qb] = [docAnswers(a), docAnswers(b)];
+    const known = new Set(qa.map((q) => q.name));
+    for (const q of qb) if (known.has(q.name)) shared.add(q.name);
+    if (shared.size) {
+      const [pa, pb] = [askedAt(a), askedAt(b)];
+      const entry = (m: Map<string, Span>, n: string) =>
+        m.get(JSON.stringify(['state', n]));
+      for (const { now, draft: d } of answered(qa, qb, ({ name }) => {
+        const span = pb.get(name)?.span ?? entry(sb, name);
+        const was = pa.get(name)?.span ?? entry(sa, name);
+        return {
+          ...pb.get(name),
+          ...(span ? { span } : {}),
+          ...(was ? { was } : {}),
+        };
+      })) {
+        drafts.push(d);
+        values.set(now.name, d);
+      }
+    }
+  }
 
   const add = (
     path: string[],
@@ -892,14 +942,17 @@ function meta(a: Doc, b: Doc, eol: string): Meta {
       (Object.keys(vx).length || Object.keys(vy).length)
     ) {
       for (const v of order(Object.keys(vy), Object.keys(vx))) {
-        const [p, q] = [own(vx, v), own(vy, v)];
+        let [p, q] = [own(vx, v), own(vy, v)];
         if (equal(p, q)) continue;
+        if (shared.has(v)) [p, q] = [without(p as Props), without(q as Props)];
+        if (equal(p, q)) continue;
+        const asks = (own(a.state, v) ?? own(b.state, v))?.saved;
         vars.set(
           v,
           add(['state', v], p, q, {
             verb: verb(p, q),
-            name: `the variable ${v}`,
-            many: 'variable',
+            name: `the ${asks ? 'question' : 'variable'} ${v}`,
+            many: asks ? 'question' : 'variable',
           }),
         );
       }
@@ -921,16 +974,25 @@ function meta(a: Doc, b: Doc, eol: string): Meta {
     drafts,
     undo: (chosen) => {
       if (!drafts.some((d) => chosen.has(d))) return rb;
-      const back = [...vars].filter(([, d]) => chosen.has(d)).map(([v]) => v);
+      const picked = (m: Map<string, Draft>) =>
+        new Set([...m].filter(([, d]) => chosen.has(d)).map(([v]) => v));
+      const [back, reset] = [picked(vars), picked(values)];
       let inner = (hb ? eb : ea).lead;
       for (const k of keys) {
         const [x, y]: (Entry | undefined)[] = [ma.get(k), mb.get(k)];
-        if (k === 'state' && back.length) {
+        if (k === 'state' && (back.size || reset.size)) {
           const vx = (x?.value ?? {}) as Props;
           const vy = (y?.value ?? {}) as Props;
           const next: Props = {};
           for (const v of order(Object.keys(vy), Object.keys(vx))) {
-            const val = own(back.includes(v) ? vx : vy, v);
+            let val = own(back.has(v) ? vx : vy, v);
+            if (shared.has(v) && back.has(v) !== reset.has(v)) {
+              const value = own((reset.has(v) ? vx : vy)[v] as Props, 'value');
+              val = {
+                ...without(val as Props),
+                ...(value !== undefined ? { value } : {}),
+              };
+            }
             if (val !== undefined) put(next, v, val);
           }
           if (x && equal(next, vx)) inner += x.text;

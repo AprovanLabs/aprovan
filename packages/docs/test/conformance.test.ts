@@ -36,7 +36,7 @@ import {
   type Node,
   type Props,
 } from '../src/index.js';
-import { reviewCase } from './review-fixtures.js';
+import { feedbackCase, reviewCase } from './review-fixtures.js';
 
 const dir = new URL('../spec/fixtures/', import.meta.url);
 const update = process.env['UPDATE_FIXTURES'] === '1';
@@ -93,6 +93,7 @@ const suites: Record<string, (c: Case) => Json | unknown> = {
       : { ...about(doc) };
   },
   review: reviewCase,
+  feedback: feedbackCase,
   kinds: (c) => kindOf(c['path']) ?? null,
   refs: (c) => resolveRef(c['from'], c['ref']),
   tree: (c) => {
