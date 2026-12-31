@@ -12,14 +12,16 @@ to the host: the proxy and certificates, rollouts, and off-host backups.
 | `Caddyfile`   | TLS and proxying. Follows `deploy/zolvery.caddy` in Zolvery.  |
 | `edge.yml`    | The Caddy container.                                          |
 | `backups.yml` | Stack for the backup bucket, upload key, and expiry job.      |
+| `STORAGE.md`  | Optional Aurora DSQL and S3 storage, and the files for it.    |
 
 ## Limits
 
 - The server is capped at 200 MB and 0.5 CPU, and Caddy at 64 MB and 0.5 CPU.
   Neither swaps, and both get half the usual CPU share. A deploy refuses a
   `compose.yml` that asks for more, publishes a port, or leaves the tenant.
-- A backup runs in a separate container capped at 200 MB with no network. It
-  is killed first if the host runs out of memory.
+- A backup runs in a separate container capped at 200 MB with no network,
+  unless [remote storage](STORAGE.md) is on. It is killed first if the host
+  runs out of memory.
 
 ## Traffic
 
@@ -134,10 +136,11 @@ box/zolvery/deploy.sh restore zolvery-20270101-073000.tar.gz        # verify
 box/zolvery/deploy.sh restore zolvery-20270101-073000.tar.gz --yes  # replace
 ```
 
-The box holds one access key in `/srv/zolvery/backup.curl`, readable only by
+The box holds a backup access key in `/srv/zolvery/backup.curl`, readable only by
 root and never given to a container. It works only from the box's static IP and
 can only add new objects under `backups/`. It cannot read, overwrite, or delete
-them. To replace the key, delete it in IAM and run `setup --yes`.
+them. To replace the key, delete it in IAM and run `setup --yes`. Remote
+storage adds a second key, described in [STORAGE.md](STORAGE.md).
 
 A failed backup retries for about an hour and then shows in `status`. Nothing
 sends an alert, and if backups stop for 25 days the last one in S3 expires.
@@ -177,7 +180,10 @@ restore still brings back single games deleted after the backup.
 Don't deploy a commit older than `1527519`. Older releases drop the record on
 restore and don't apply it.
 
-Run the `docker` commands below as root on the box.
+Run the `docker` commands below as root on the box. With remote storage,
+`/data/zolvery.db` doesn't exist. Take a backup instead and run the query on
+`data/zolvery.db` inside the archive. Appending to `/data/deletions.jsonl`
+works either way.
 
 ### Recover on an empty volume
 
