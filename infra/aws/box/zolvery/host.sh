@@ -15,6 +15,8 @@ TOOL=zolvery-backup-run
 # Days a copy left in remote storage after a rollback is kept.
 LEFT_DAYS=3
 VIA="" uncleared=0
+VOLUME=zolvery_data
+SCRATCH=zolvery_scratch
 die() { echo "zolvery: $*" >&2; exit 1; }
 cd "$HOME_DIR"
 
@@ -37,7 +39,7 @@ tool() {
     --tmpfs /tmp:size=16m,noexec,nosuid,nodev --cap-drop ALL \
     --security-opt no-new-privileges:true --pids-limit 128 \
     --memory 200m --memory-swap 200m --cpus 0.5 --cpu-shares 512 \
-    --oom-score-adj 500 -v zolvery_data:/data "$img" zolvery-backup "$@"
+    --oom-score-adj 500 -v "$VOLUME:/data" "$img" zolvery-backup "$@"
 }
 
 # Storage. See STORAGE.md. `storage.env` exists while Zolvery keeps its data in
@@ -66,6 +68,21 @@ capable() {
   tool "$1" migrate </dev/null >/dev/null 2>&1 || rc=$?
   VIA=$was
   [ "$rc" != 2 ] && [ "$rc" -lt 125 ]
+}
+
+# Builds the remote schema while the server still runs locally, which saves
+# minutes of downtime. `migrate` refuses beside a local database, so it gets an
+# empty volume. Only for a cluster no server uses.
+prebuild() {
+  local rc=0
+  echo "Building the remote schema. The site stays up meanwhile."
+  docker volume rm -f "$SCRATCH" >/dev/null 2>&1 || true
+  docker volume create "$SCRATCH" >/dev/null
+  VIA=$2 VOLUME=$SCRATCH
+  tool "$1" migrate --yes </dev/null || rc=$?
+  VIA="" VOLUME=zolvery_data
+  docker volume rm -f "$SCRATCH" >/dev/null 2>&1 || true
+  return "$rc"
 }
 
 # Runs dsql.mjs as the server, inside a Zolvery image.
@@ -128,6 +145,7 @@ prune() {
     find backups -maxdepth 1 -name 'zolvery-*.tar.gz' | sort -r | tail -n +$((KEEP + 1)) | xargs -r rm -f --
   fi
   # Uploads abandoned by an interrupted deploy or restore.
+  find . -maxdepth 1 -name 'job.*' -mmin +1440 -exec rm -rf -- {} +
   [ ! -d incoming ] || find incoming -mindepth 1 -maxdepth 1 -mmin +1440 -exec rm -rf -- {} +
 
   if [ -f leftover.at ] && ! remote && [ ! -f moving ] &&
@@ -137,6 +155,7 @@ prune() {
 
   # Staging that a killed backup or restore left inside the volume.
   docker rm -f "$TOOL" >/dev/null 2>&1 || true
+  docker volume rm "$SCRATCH" >/dev/null 2>&1 || true
   vol="$(docker volume inspect -f '{{.Mountpoint}}' zolvery_data 2>/dev/null)" || return 0
   work="$(realpath "$vol")/.backup"
   [ -d "$work" ] && [ ! -L "$work" ] || return 0
@@ -263,6 +282,30 @@ healthy() {
     { echo "zolvery: this release has no frame cache. Clear FRAME_ORIGIN to run it" >&2; return 1; }
 }
 
+# Work on remote storage can take many minutes. It runs apart from the SSH
+# session, so a dropped connection can't stop it halfway.
+detach() {
+  local job pid rc
+  job="$(mktemp -d -p "$HOME_DIR" job.XXXXXX)"
+  cp -a "$2/." "$job/"
+  cp "$0" "$job/host.sh"
+  set -- "$1" "$job" "${@:3}"
+  ZOLVERY_JOB=1 setsid bash -c 'job=$2; bash "$job/host.sh" "$@"; echo $? >"$job.rc"' job "$@" \
+    </dev/null >"$job.log" 2>&1 &
+  pid=$!
+  tail -n +1 -f --pid="$pid" "$job.log" || true
+  wait "$pid" || true
+  rc="$(cat "$job.rc" 2>/dev/null || echo 1)"
+  rm -rf "$job" "$job.rc" "$job.log"
+  exit "$rc"
+}
+if [ -z "${ZOLVERY_JOB:-}" ]; then
+  case "${1:-}" in
+    deploy) if remote || [ -f moving ] || [ -f "$2/storage" ]; then detach "$@"; fi ;;
+    restore) if remote && [ "${3:-}" = --yes ]; then detach "$@"; fi ;;
+  esac
+fi
+
 case "${1:-}" in
   install)
     in=$2
@@ -326,6 +369,16 @@ case "${1:-}" in
     move=0 again=0
     [ ! -f moving ] || again=1
     [ "$was" = "$want" ] && [ "$again" = 0 ] || move=1
+
+    if [ "$was" = local ] && [ "$want" = cloud ] && [ "$again" = 0 ] && [ -n "$old" ]; then
+      # A copy left by an earlier rollback goes first.
+      if [ -f leftover.at ]; then
+        install -m 600 "$in/dsql.mjs" dsql.mjs
+        cp "$in/storage.conf" leftover.conf
+        clear_leftover || die "could not clear the copy left in remote storage, so nothing changed"
+      fi
+      prebuild "$new" "$next" || die "could not build the remote schema, so nothing changed. Rerun to continue"
+    fi
 
     rm -rf previous && install -d -m 700 previous
     kept="compose.yml zolvery.env .env storage.env storage.conf"
