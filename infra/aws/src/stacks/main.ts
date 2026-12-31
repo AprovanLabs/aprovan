@@ -164,14 +164,9 @@ export class MainStack extends Stack {
       "https://aprovan.com/auth/callback",
       "http://localhost",
       "http://localhost:3000/auth/callback",
-      "http://localhost:4000/auth/callback",
       "http://127.0.0.1:8400/callback",
-      // Patchwork
+      // Local development
       "http://localhost:5173/auth/callback",
-      "http://localhost:5173/chat/auth/callback",
-      "https://aprovan.com/chat/auth/callback",
-      "http://localhost:5173/workspace/auth/callback",
-      "https://aprovan.com/workspace/auth/callback",
       // Registry
       "http://localhost:4321/auth/callback",
       "https://aprovan.com/registry/auth/callback",
@@ -196,11 +191,7 @@ export class MainStack extends Stack {
         callbackUrls,
         logoutUrls: [
           "https://aprovan.com/registry",
-          "https://aprovan.com/chat",
           "http://localhost",
-          "http://localhost:5173/chat",
-          "https://aprovan.com/workspace",
-          "http://localhost:5173/workspace",
           "https://aprovan.com/lab/", // pragma: allowlist secret
         ],
       },
@@ -233,7 +224,6 @@ export class MainStack extends Stack {
       `COGNITO_DOMAIN=${cognitoDomain}`,
       `OIDC_ISSUER=${authority}`,
       `OIDCAUDIENCE=${this.client.userPoolClientId}`,
-      "GATEWAY_URL=https://aprovan.com/api/gateway",
       `DYNAMODB_USERS_TABLE=${this.users.tableName}`,
       `DYNAMODB_WORKSPACES_TABLE=${this.workspaces.tableName}`,
       `DYNAMODB_MEMBERSHIPS_TABLE=${this.memberships.tableName}`,

@@ -476,13 +476,3 @@ export function WorkspacePicker({
     </select>
   );
 }
-
-export function McpInstallWidget(): React.ReactElement {
-  const { config } = useGateway();
-  return (
-    <div>
-      <Badge>{config.mode}</Badge>
-      <code>https://aprovan.com/api/mcp</code>
-    </div>
-  );
-}

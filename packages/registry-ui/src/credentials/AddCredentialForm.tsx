@@ -152,7 +152,7 @@ export interface AddCredentialFormProps {
   onSaved: (record: CredentialRecord) => void;
   onCancel: () => void;
   initialProvider?: string;
-  /** Path appended to origin for OAuth redirect, e.g. `/chat/account/oauth-callback`. */
+  /** Path appended to origin for OAuth redirect, e.g. `/app/account/oauth-callback`. */
   oauthRedirectPath?: string;
   onOAuthStart?: () => void;
   loadCatalogProviders?: () => Promise<CatalogProviderSummary[]>;
