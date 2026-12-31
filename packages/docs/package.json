@@ -66,6 +66,11 @@
       "default": "./dist/vite.js"
     },
     "./styles.css": "./dist/styles.css",
+    "./extensions": {
+      "types": "./dist/types/extensions/index.d.ts",
+      "import": "./dist/extensions.js",
+      "default": "./dist/extensions.js"
+    },
     "./spec/*": "./spec/*",
     "./package.json": "./package.json"
   },
