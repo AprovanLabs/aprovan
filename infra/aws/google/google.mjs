@@ -161,6 +161,9 @@ export function setup(c, apply, log = console.log, { google, extra = [], clients
   for (const id of new Set([laurelin, ...clients, ...extra])) {
     const client = describe(c, id);
     if (!client.AllowedOAuthFlowsUserPoolClient) fail(`client ${client.ClientName} has no sign-in page`);
+    // Such clients, like the one for Laurelin's MFA setup, need a password sign-in.
+    if ((client.AllowedOAuthScopes ?? []).includes("aws.cognito.signin.user.admin") || !client.AllowedOAuthScopes?.length)
+      fail(`client ${client.ClientName} can change accounts, so it stays password only`);
     if (same(client.SupportedIdentityProviders, ["COGNITO", GOOGLE])) continue;
     if (!same(client.SupportedIdentityProviders, ["COGNITO"]))
       fail(`client ${client.ClientName} uses other providers: ${(client.SupportedIdentityProviders ?? []).join(", ")}`);

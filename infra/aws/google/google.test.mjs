@@ -21,7 +21,7 @@ const user = (Username, email, o = {}) => ({
   Attributes: attrs({ email, email_verified: "true", sub: Username }),
   ...o,
 });
-const web = { AllowedOAuthFlowsUserPoolClient: true, SupportedIdentityProviders: ["COGNITO"], TokenValidityUnits: {}, CreationDate: "x", ClientType: "REGULAR" };
+const web = { AllowedOAuthFlowsUserPoolClient: true, AllowedOAuthScopes: ["openid", "email"], SupportedIdentityProviders: ["COGNITO"], TokenValidityUnits: {}, CreationDate: "x", ClientType: "REGULAR" };
 
 function fake() {
   const w = {
@@ -124,6 +124,7 @@ test("setup refuses unsafe or unexpected settings", () => {
     [() => {}, { google: undefined }],
     [() => {}, { google: credentials(file({ redirect_uris: [] })) }],
     [(w) => (w.clients.w.SomethingNew = 1), {}],
+    [(w) => (w.clients.w.AllowedOAuthScopes = ["openid", "aws.cognito.signin.user.admin"]), {}],
     [(w) => (w.clients.w.SupportedIdentityProviders = ["COGNITO", "Other"]), {}],
     [(w) => (w.idp = { ProviderType: "OIDC" }), {}],
   ];

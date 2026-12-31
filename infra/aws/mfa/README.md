@@ -64,9 +64,6 @@ through a temporary client that only AWS credentials can use, and deletes that
 client afterward. Install `qrencode` to get a QR code. The person needs to have
 signed in to Aprovan at least once.
 
-[Google sign-in](../google/README.md) can be added for chosen accounts. Cognito
-skips MFA on that path.
-
 ## What changes for everyone
 
 - Every Aprovan app shows Cognito's newer sign-in pages. The switch can take up

@@ -47,7 +47,8 @@ do until given `--yes`.
 
 `setup` offers Google on the Laurelin and Workspace clients. The shared client
 used by the homepage and the Lab, and Registry's client, stay password only.
-`--client ID` adds another client. The Google secret is kept only in Cognito.
+`--client ID` adds another client, unless that client can change accounts,
+as one for setting up MFA can. The Google secret is kept only in Cognito.
 To rotate it, run `setup --google NEW_FILE --yes`.
 
 The link is made at the first Google sign-in. If Cognito answers that attempt
@@ -71,6 +72,13 @@ Workspace sessions that already exist last until they expire.
   allowing them.
 - Each Google sign-in copies the Google account's email onto the linked
   account.
+- Laurelin accepts Google only for people on its fixed allowlist who are also
+  listed for Google. Administrators it admits by invitation keep using a
+  password and an authenticator code. A Google sign-in doesn't count as the
+  password-only sign-in that withdraws an invited administrator's approval.
+- `mfa.mjs rollback` stops password sign-in to Laurelin. The classic pages
+  still report Google sign-ins as federated, so Google sign-in may keep
+  working. Run `off --yes` first to be sure it stops.
 - Keep the trigger deployed while Google is offered. Without it, any Google
   account could create a user in the pool.
 
