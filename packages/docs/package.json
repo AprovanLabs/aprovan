@@ -45,6 +45,11 @@
       "import": "./dist/view.js",
       "default": "./dist/view.js"
     },
+    "./edit": {
+      "types": "./dist/types/editor/index.d.ts",
+      "import": "./dist/edit.js",
+      "default": "./dist/edit.js"
+    },
     "./widgets": {
       "types": "./dist/types/widgets/index.d.ts",
       "import": "./dist/widgets.js",
@@ -85,6 +90,15 @@
   },
   "devDependencies": {
     "@excalidraw/excalidraw": "0.18.1",
+    "@tiptap/core": "^3.35.3",
+    "@tiptap/extension-code": "^3.35.3",
+    "@tiptap/extension-code-block": "^3.35.3",
+    "@tiptap/extension-list": "^3.35.3",
+    "@tiptap/extension-table": "^3.35.3",
+    "@tiptap/extensions": "^3.35.3",
+    "@tiptap/pm": "^3.35.3",
+    "@tiptap/react": "^3.35.3",
+    "@tiptap/starter-kit": "^3.35.3",
     "@types/node": "^25.5.0",
     "@types/react": "^19.2.2",
     "@types/react-dom": "19.2.4",
@@ -94,6 +108,7 @@
     "mdast-util-from-markdown": "^2.1.0",
     "mdast-util-frontmatter": "^2.0.1",
     "mdast-util-gfm": "^3.1.0",
+    "mdast-util-to-markdown": "^2.1.0",
     "micromark-extension-directive": "^4.0.0",
     "micromark-extension-frontmatter": "^2.0.0",
     "micromark-extension-gfm": "^3.0.0",
@@ -108,9 +123,9 @@
     "node": ">=20.19.0"
   },
   "peerDependencies": {
+    "@excalidraw/excalidraw": "0.18.1",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0",
-    "@excalidraw/excalidraw": "0.18.1"
+    "react-dom": "^19.0.0"
   },
   "peerDependenciesMeta": {
     "react": {
