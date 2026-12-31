@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { describe } from '../outline.js';
 import { useDocs } from './context.js';
 import { hasHeading } from './embed.js';
+import { holdFullscreen } from './fullscreen.js';
 import { slidesOf } from './outline.js';
 import { Nodes } from './render.js';
 import type { Doc } from '../parse.js';
@@ -118,16 +119,10 @@ function DeckBody({
     if (!live || !el) return;
     const before = document.activeElement as HTMLElement | null;
     // Without fullscreen the deck still covers the window.
-    el.requestFullscreen?.().catch(() => undefined);
+    const release = holdFullscreen(el, () => latest.current.stop());
     el.focus();
-    const changed = (): void => {
-      if (!document.fullscreenElement) latest.current.stop();
-    };
-    document.addEventListener('fullscreenchange', changed);
     return () => {
-      document.removeEventListener('fullscreenchange', changed);
-      if (document.fullscreenElement === el)
-        document.exitFullscreen().catch(() => undefined);
+      release();
       before?.focus();
     };
   }, [live]);

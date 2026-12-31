@@ -21,6 +21,7 @@ export type Ask = (from: string, done: (file: FileEntry) => void) => void;
 
 export interface EditorProps
   extends SavingProps, Pick<ScopeProps, 'values' | 'onValue' | 'writer'> {
+  /** Puts the caret at the end on opening, unless the person placed it. */
   autoFocus?: boolean;
   /** The section or block to scroll to. */
   section?: string;
