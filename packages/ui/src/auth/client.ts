@@ -285,7 +285,7 @@ export function getAccessTokenSync(): string | null {
 
 export interface ResolveAuthConfigOptions {
   /**
-   * App base path (e.g. `/chat`, `/registry`). Combined with `redirectPath` to
+   * App base path (e.g. `/registry`). Combined with `redirectPath` to
    * build the default `redirectUri` and `postLogoutRedirectUri`.
    */
   basePath?: string;

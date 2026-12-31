@@ -12,16 +12,10 @@ and create `/aprovan/prd/laurelin/cognito-client-id`.
 
 ## Before you start
 
-- **Open client registration.** The old gateway's role can create, change, and
-  delete clients in this pool. Its unauthenticated
-  `POST https://aprovan.com/api/gateway/oauth/register`
-  (`server/workspace/src/routes/oauth.ts`) accepts any client name, callback,
-  and scope, including `aws.cognito.signin.user.admin`, which lets a token
-  change MFA settings. Before going on, take away the gateway role's
-  permission to create, update, and delete Cognito clients, either by removing
-  it or with an inline deny policy on the role. Then delete any clients it
-  created. `GATEWAY_DISABLE_DCR=1` is not enough, because the role keeps those
-  permissions.
+- **Unknown clients.** Any role that can create clients in this pool can give
+  one the `aws.cognito.signin.user.admin` scope, which lets a token change MFA
+  settings. Before going on, remove that permission from roles that don't need
+  it and delete any clients you don't recognize.
 - **Rehearse.** The write operations here have not been run against AWS. Try
   them in a throwaway pool, as described under [Rehearse](#rehearse).
 - **The shared client.** The older Laurelin deployment inside the Lab accepts

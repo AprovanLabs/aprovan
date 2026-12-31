@@ -662,7 +662,7 @@ export function Empty({ children }: { children: React.ReactNode }) {
  *  - `onCreateWorkflow` present → a button that hands control back to the
  *    host (the registry opens its chat pane, patchwork opens its own).
  *  - `createWorkflowHref` present (and no callback) → a plain link, for a
- *    host that only has a URL to open (the registry's `/chat/` page).
+ *    host that only has a URL to open.
  *  - neither → the quiet line alone, no action, no jargon.
  */
 export function CreateWorkflowEmpty({

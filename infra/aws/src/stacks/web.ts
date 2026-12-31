@@ -14,9 +14,6 @@ import * as s3 from "aws-cdk-lib/aws-s3";
 import { StringParameter } from "aws-cdk-lib/aws-ssm";
 import type { Construct } from "constructs";
 
-const GATEWAY_ORIGIN_DOMAIN = "origin.aprovan.app";
-// The id CDK first generated. Keeping it leaves the live origin untouched.
-const GATEWAY_ORIGIN_ID = "aprovanprdglbwebDistributionOrigin21C7574DE";
 const LAB_ORIGIN_ID = "aprovan-lab-api-lambda";
 
 export interface WebStackProps extends StackProps {
@@ -48,64 +45,16 @@ export class WebStack extends Stack {
       removalPolicy: RemovalPolicy.RETAIN,
     });
 
-    // CloudFront allows one function per event type, so the redirect and the
-    // rewrite share this function.
     const rewrite = new cloudfront.Function(this, "StaticRewrite", {
       runtime: cloudfront.FunctionRuntime.JS_2_0,
       code: cloudfront.FunctionCode.fromInline(`
 function handler(event) {
   var request = event.request;
-  var uri = request.uri;
-  // Browsers fetch these to drop the retired Chat app's service worker.
-  if (uri === "/chat/sw.js" || uri === "/workspace/sw.js") return request;
-  var retired = ["/chat", "/workspace", "/share"];
-  for (var i = 0; i < retired.length; i++) {
-    if (uri === retired[i] || uri.startsWith(retired[i] + "/")) {
-      return {
-        statusCode: 302,
-        statusDescription: "Found",
-        headers: { location: { value: "/" } },
-      };
-    }
-  }
   if (!request.uri.includes(".") && !request.uri.endsWith("/")) request.uri += "/";
   if (request.uri.endsWith("/")) request.uri += "index.html";
   return request;
 }`),
     });
-
-    // The origin request policy replaces Host, so the gateway builds public
-    // URLs from X-Forwarded-Host.
-    const forwardHost = new cloudfront.Function(this, "GatewayForwardHost", {
-      runtime: cloudfront.FunctionRuntime.JS_2_0,
-      code: cloudfront.FunctionCode.fromInline(`
-function handler(event) {
-  var request = event.request;
-  request.headers["x-forwarded-host"] = { value: request.headers.host.value };
-  return request;
-}`),
-    });
-
-    // The old gateway, reached through a Cloudflare tunnel.
-    const gatewayBehavior: cloudfront.BehaviorOptions = {
-      origin: new origins.HttpOrigin(GATEWAY_ORIGIN_DOMAIN, {
-        originId: GATEWAY_ORIGIN_ID,
-        protocolPolicy: cloudfront.OriginProtocolPolicy.HTTPS_ONLY,
-        readTimeout: Duration.seconds(60),
-        keepaliveTimeout: Duration.seconds(60),
-      }),
-      allowedMethods: cloudfront.AllowedMethods.ALLOW_ALL,
-      cachePolicy: cloudfront.CachePolicy.CACHING_DISABLED,
-      functionAssociations: [
-        {
-          function: forwardHost,
-          eventType: cloudfront.FunctionEventType.VIEWER_REQUEST,
-        },
-      ],
-      originRequestPolicy:
-        cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
-      viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
-    };
 
     // The Lab's Lambda, deployed from the experiments repo. Its
     // configure-cloudfront-lab-gate.sh script rewrites these routes on every
@@ -145,16 +94,9 @@ function handler(event) {
           },
         ],
       },
-      // The first match wins, so api/lab/* has to come before api/*.
       additionalBehaviors: {
         "lab/*": labBehavior,
         "api/lab/*": labBehavior,
-        // /api/gateway/* (REST) and /api/mcp (MCP).
-        "api/*": gatewayBehavior,
-        // OAuth resource metadata for the MCP endpoint.
-        ".well-known/*": gatewayBehavior,
-        // Apps published through the gateway.
-        "apps/*": gatewayBehavior,
         lab: labBehavior,
       },
     });

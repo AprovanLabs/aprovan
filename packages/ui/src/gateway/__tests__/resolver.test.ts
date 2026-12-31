@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createGatewayClient } from "../client";
 import { createGatewayResolver } from "../resolver";
 
-const FALLBACK = "https://aprovan.com/api/gateway";
+const FALLBACK = "https://cloud.test/api/gateway";
 
 describe("createGatewayResolver", () => {
   it("falls back to the build-time URL when no workspace record is present", () => {
@@ -61,7 +61,7 @@ describe("createGatewayResolver", () => {
         {
           workspaceId: "cloud-1",
           locus: "cloud",
-          baseUrl: "https://aprovan.com/api/gateway",
+          baseUrl: "https://cloud.test/api/gateway",
           getToken: () => "cloud-token",
         },
       ],
@@ -71,7 +71,7 @@ describe("createGatewayResolver", () => {
     expect(resolver.active()?.getToken()).toBe("local-token");
 
     activeId = "cloud-1";
-    expect(resolver.active()?.baseUrl).toBe("https://aprovan.com/api/gateway");
+    expect(resolver.active()?.baseUrl).toBe("https://cloud.test/api/gateway");
     expect(resolver.active()?.getToken()).toBe("cloud-token");
   });
 
@@ -89,7 +89,7 @@ describe("createGatewayResolver", () => {
         {
           workspaceId: "cloud-1",
           locus: "cloud",
-          baseUrl: "https://aprovan.com/api/gateway",
+          baseUrl: "https://cloud.test/api/gateway",
           getToken: () => "cloud-token",
         },
       ],
@@ -98,7 +98,7 @@ describe("createGatewayResolver", () => {
     const local = resolver.forWorkspace("local-1");
     const cloud = resolver.forWorkspace("cloud-1");
     expect(local?.baseUrl).toBe("http://127.0.0.1:4000/api/gateway");
-    expect(cloud?.baseUrl).toBe("https://aprovan.com/api/gateway");
+    expect(cloud?.baseUrl).toBe("https://cloud.test/api/gateway");
     expect(local?.getToken()).toBe("local-token");
     expect(cloud?.getToken()).toBe("cloud-token");
     expect(local?.baseUrl).not.toBe(cloud?.baseUrl);
@@ -142,23 +142,23 @@ describe("createGatewayClient runtime baseUrl", () => {
       await client.request("/session");
       expect(fetches[0]).toBe("http://local.test/api/gateway/session");
 
-      baseUrl = "https://aprovan.com/api/gateway";
+      baseUrl = "https://cloud.test/api/gateway";
       await client.request("/session");
-      expect(fetches[1]).toBe("https://aprovan.com/api/gateway/session");
+      expect(fetches[1]).toBe("https://cloud.test/api/gateway/session");
     } finally {
       globalThis.fetch = originalFetch;
     }
   });
 
   it("re-resolves defaultBaseUrl when it is a getter", () => {
-    let fallback = "https://aprovan.com/api/gateway";
+    let fallback = "https://cloud.test/api/gateway";
     const resolver = createGatewayResolver({
       defaultBaseUrl: () => fallback,
       getActiveWorkspaceId: () => "ws-1",
       getSources: () => [{ workspaceId: "ws-1" }],
     });
 
-    expect(resolver.active()?.baseUrl).toBe("https://aprovan.com/api/gateway");
+    expect(resolver.active()?.baseUrl).toBe("https://cloud.test/api/gateway");
     fallback = "http://127.0.0.1:4242/api/gateway";
     expect(resolver.active()?.baseUrl).toBe("http://127.0.0.1:4242/api/gateway");
   });

@@ -101,12 +101,11 @@ export interface AppNavLink {
  */
 export const APROVAN_APPS: AppNavLink[] = [
   { label: "Home", href: "https://aprovan.com/" },
-  { label: "Workspace", href: "https://aprovan.com/chat/" },
   { label: "Registry", href: "https://aprovan.com/registry/" },
 ];
 
 /** Label of an {@link APROVAN_APPS} entry, for marking the current surface. */
-export type AprovanApp = "Home" | "Chat" | "Registry";
+export type AprovanApp = "Home" | "Registry";
 
 /**
  * The app-family nav with the surface the user is currently in marked, plus
