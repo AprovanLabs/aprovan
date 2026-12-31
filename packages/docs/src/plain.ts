@@ -1,6 +1,10 @@
 // Turns a document into ordinary Markdown with no directives.
+import { boundBy, docAnswers, optionOf, showValue } from './answers.js';
+import type { Value } from './answer.js';
 import {
+  CONTROLS,
   defOf,
+  holds,
   eachItems,
   isShown,
   MAX_ROWS,
@@ -43,6 +47,12 @@ export interface PlainOptions {
 const escape = (s: string): string =>
   s.replace(/\s*[\r\n]+\s*/gu, ' ').replace(/[\\`*_[\]<>|~]/gu, '\\$&');
 
+/** Keeps a line of an answer from opening a heading, list, or rule. */
+const prose = (s: string): string =>
+  escape(s.trim())
+    .replace(/^([#+=-])/u, '\\$1')
+    .replace(/^(\d+)([.)])/u, '$1\\$2');
+
 const cell = (v: Json | undefined): string => escape(format(v));
 
 function table(columns: string[], rows: Json[][]): string {
@@ -79,6 +89,7 @@ export function toPlain(d: Doc | string, options: PlainOptions = {}): string {
   const doc = asDoc(d);
   const src = doc.source;
   const values: Props = { ...defaults(doc.state), ...options.values };
+  const saved = new Map(docAnswers(doc).map((a) => [a.name, a]));
 
   /** Source between two offsets with the nodes inside made plain. */
   const range = (
@@ -182,10 +193,6 @@ export function toPlain(d: Doc | string, options: PlainOptions = {}): string {
           .join(tight ? '\n' : '\n\n');
       }
       case 'notes':
-      case 'Choice':
-      case 'Toggle':
-      case 'Slider':
-      case 'Input':
         return '';
       case 'var':
         return escape(
@@ -194,6 +201,30 @@ export function toPlain(d: Doc | string, options: PlainOptions = {}): string {
             own(p, 'format'),
           ),
         );
+    }
+    if (Object.hasOwn(CONTROLS, n.name)) {
+      const a = saved.get(boundBy(n) ?? '');
+      if (!a) return '';
+      const now = (own(values, a.name) ?? null) as Value | null;
+      if (n.name === 'Option') {
+        const o = optionOf(n);
+        const chosen = now !== null && holds(now, o);
+        const known = a.options?.find((x) => x.value === o);
+        const labels = own(doc.state, a.name)?.labels;
+        const given = toText(own(p, 'label')).trim() || (n.label ?? '').trim();
+        const shown = (labels && own(labels, o)) || given || known?.label || o;
+        return `- [${chosen ? 'x' : ' '}] ${escape(shown)}`;
+      }
+      const head = `**${escape(a.label)}${/[?:]$/u.test(a.label) ? '' : ':'}**`;
+      const text = showValue(a, now);
+      if (!/[\r\n]/u.test(text.trim())) return `${head} ${escape(text)}`;
+      const parts = text
+        .trim()
+        .split(/\r\n?|\n/u)
+        .map(prose)
+        .join('\n')
+        .replace(/\n{3,}/gu, '\n\n');
+      return `${head}\n\n${quote(parts)}`;
     }
     const body = bodyOf(n, scope, inEach);
     switch (n.name) {

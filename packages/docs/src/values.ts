@@ -1,22 +1,34 @@
 // Variables a document declares, and how props and text read them.
+import { MAX_TEXT, type Value, type VariableType } from './answer.js';
 import { isProps, own, put, readJson, type Json, type Props } from './json.js';
 
+export type { Value, VariableType };
 export type Scalar = string | number | boolean;
-export type VariableType = 'string' | 'number' | 'boolean' | 'enum';
 
 export interface Variable {
   type: VariableType;
+  /** The starting value. '' for a `list`; `defaults` gives the list. */
   default: Scalar;
-  /** The choices of an `enum`. */
+  /** The choices of an `enum` or `list`. */
   values?: string[];
   labels?: Record<string, string>;
   min?: number;
   max?: number;
   step?: number;
+  /** The starting items of a `list` that isn't saved. */
+  initial?: string[];
+  /** True when the value is kept in the file. */
+  saved?: true;
+  /** The question a saved variable asks. */
+  label?: string;
+  /** The answer saved in the file. Absent while unanswered. */
+  value?: Value;
+  /** The declared `default` of a saved variable. */
+  recommended?: Value;
 }
 
 const MAX_VARIABLES = 64;
-const TYPES: string[] = ['string', 'number', 'boolean', 'enum'];
+const TYPES: string[] = ['string', 'number', 'boolean', 'enum', 'list'];
 const RESERVED = ['item', '__proto__', 'constructor', 'prototype'];
 
 export const isVariableName = (name: string): boolean =>
@@ -62,7 +74,15 @@ export function toList(v: Json | undefined): Json[] {
 export function misfit(v: Variable, value: unknown): string | undefined {
   switch (v.type) {
     case 'string':
-      return typeof value === 'string' ? undefined : 'must be text';
+      if (typeof value !== 'string') return 'must be text';
+      return v.saved && value.length > MAX_TEXT
+        ? `must be at most ${MAX_TEXT} characters`
+        : undefined;
+    case 'list':
+      if (!Array.isArray(value)) return 'must be a list';
+      return value.every((x) => typeof x === 'string' && v.values?.includes(x))
+        ? undefined
+        : `must hold only ${(v.values ?? []).join(', ')}`;
     case 'boolean':
       return typeof value === 'boolean' ? undefined : 'must be true or false';
     case 'enum':
@@ -78,6 +98,43 @@ export function misfit(v: Variable, value: unknown): string | undefined {
         return `must be at most ${v.max}`;
       return undefined;
   }
+}
+
+const isScalar = (x: unknown): x is Scalar =>
+  typeof x === 'string' || typeof x === 'number' || typeof x === 'boolean';
+
+/** Converts what was written to the type a variable holds. */
+function convert(type: VariableType, x: unknown): unknown {
+  if ((type === 'enum' || type === 'string') && isScalar(x)) return String(x);
+  if (type === 'number') return toNumber(x) ?? x;
+  if (type === 'list' && Array.isArray(x))
+    return x.map((y) => (isScalar(y) ? String(y) : y));
+  return x;
+}
+
+/** A list's items once each, in the order of its choices. */
+const ordered = (v: Variable, x: string[]): string[] =>
+  [...new Set(v.values)].filter((c) => x.includes(c));
+
+/**
+ * The value a variable would hold for `x`, converted from text where it
+ * can be, or why it can't hold it.
+ */
+export function fit(
+  v: Variable,
+  x: unknown,
+): { value: Value } | { why: string } {
+  const value =
+    v.type === 'boolean' && (x === 'true' || x === 'false')
+      ? x === 'true'
+      : convert(v.type, x);
+  const why = misfit(v, value);
+  if (why) return { why };
+  return {
+    value: Array.isArray(value)
+      ? ordered(v, value as string[])
+      : (value as Value),
+  };
 }
 
 /** Reads the `state` of frontmatter. Declarations it can't use are skipped. */
@@ -100,6 +157,8 @@ export function readState(
     if (!isProps(s)) return no('must be a mapping');
     const d = own(s, 'default');
     const given = own(s, 'values');
+    const saved = own(s, 'saved') === true;
+    const answer = saved ? own(s, 'value') : undefined;
     const type =
       own(s, 'type') ??
       (Array.isArray(given)
@@ -110,12 +169,12 @@ export function readState(
     if (typeof type !== 'string' || !TYPES.includes(type))
       return no(`has unknown type ${toText(type)}; use ${TYPES.join(', ')}`);
     const v: Variable = { type: type as VariableType, default: '' };
-    if (type === 'enum') {
+    if (type === 'enum' || type === 'list') {
       v.values = Array.isArray(given)
         ? given.filter((x) => x !== null && typeof x !== 'object').map(String)
         : [];
       if (!v.values.length) return no('needs a list of values');
-      v.default = v.values[0]!;
+      if (type === 'enum') v.default = v.values[0]!;
     } else if (type === 'boolean') v.default = false;
     else if (type === 'number') {
       for (const k of ['min', 'max', 'step'] as const) {
@@ -133,25 +192,52 @@ export function readState(
       v.labels = {};
       for (const [k, x] of Object.entries(labels)) put(v.labels, k, toText(x));
     }
+    if (saved) {
+      v.saved = true;
+      const label = own(s, 'label');
+      if (isScalar(label) && String(label).trim())
+        v.label = String(label).trim();
+      else if (label !== undefined && label !== null && !isScalar(label))
+        no('.label must be text');
+    }
     if (d !== undefined && d !== null) {
-      const value =
-        (type === 'enum' || type === 'string') && typeof d !== 'object'
-          ? String(d)
-          : type === 'number'
-            ? (toNumber(d) ?? d)
-            : d;
+      const value = convert(v.type, d);
       const why = misfit(v, value);
       if (why) no(`.default ${why}`);
-      else v.default = value as Scalar;
+      else if (Array.isArray(value)) {
+        const items = ordered(v, value as string[]);
+        if (saved) v.recommended = items;
+        else v.initial = items;
+      } else {
+        v.default = value as Scalar;
+        if (saved) v.recommended = v.default;
+      }
+    }
+    // An answer that no longer fits is left to `validate`.
+    if (answer !== undefined && answer !== null) {
+      const f = fit(v, answer);
+      if ('value' in f) v.value = f.value;
     }
     out[name] = v;
   });
   return out;
 }
 
-/** The starting value of every variable. */
+/**
+ * The starting value of every variable. A saved variable starts at its
+ * answer, or `null` while unanswered.
+ */
 export const defaults = (state: Record<string, Variable>): Props =>
-  Object.fromEntries(Object.entries(state).map(([k, v]) => [k, v.default]));
+  Object.fromEntries(
+    Object.entries(state).map(([k, v]) => [
+      k,
+      v.saved
+        ? (v.value ?? null)
+        : v.type === 'list'
+          ? (v.initial ?? [])
+          : v.default,
+    ]),
+  );
 
 const PATH = '[A-Za-z_]\\w*(?:\\.[\\w-]+|\\[\\d+\\])*';
 const WHOLE = new RegExp(`^\\$(${PATH})$`, 'u');

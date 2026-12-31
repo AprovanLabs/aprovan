@@ -1,0 +1,516 @@
+[
+  {
+    "name": "answers in document order",
+    "source": [
+      "---",
+      "doc: 1",
+      "state:",
+      "  lookup:",
+      "    type: enum",
+      "    saved: true",
+      "    label: Where should lookup run?",
+      "    values: [server, hybrid]",
+      "    labels: { server: Server only, hybrid: Hybrid shard }",
+      "    default: hybrid",
+      "    value: server",
+      "  spikes:",
+      "    type: list",
+      "    saved: true",
+      "    label: Which spikes?",
+      "    values: [recall, mastery, sense]",
+      "    value: [recall, sense]",
+      "  budget: { type: string, saved: true, label: Budget }",
+      "  ok: { type: boolean, saved: true, label: Ship it, value: false }",
+      "---",
+      "",
+      "## Lookup",
+      "",
+      "One API answers every tap.",
+      "",
+      "::Option{bind=\"lookup\" value=\"server\"}",
+      "",
+      "A local index works offline.",
+      "",
+      "::Option{bind=\"lookup\" value=\"hybrid\"}",
+      "",
+      "## Plan",
+      "",
+      "::Choice{bind=\"spikes\"}",
+      "",
+      "::Input{bind=\"budget\" multiline}",
+      "",
+      "::Toggle{#ship bind=\"ok\"}",
+      "",
+      ":::When{bind=\"spikes\" is=\"sense\"}",
+      "Sense spike chosen.",
+      ":::"
+    ],
+    "expect": {
+      "answers": [
+        {
+          "name": "lookup",
+          "label": "Where should lookup run?",
+          "type": "enum",
+          "value": "server",
+          "recommended": "hybrid",
+          "options": [
+            {
+              "value": "server",
+              "label": "Server only"
+            },
+            {
+              "value": "hybrid",
+              "label": "Hybrid shard"
+            }
+          ],
+          "at": "lookup",
+          "shown": "Server only"
+        },
+        {
+          "name": "spikes",
+          "label": "Which spikes?",
+          "type": "list",
+          "value": ["recall", "sense"],
+          "options": [
+            {
+              "value": "recall",
+              "label": "recall"
+            },
+            {
+              "value": "mastery",
+              "label": "mastery"
+            },
+            {
+              "value": "sense",
+              "label": "sense"
+            }
+          ],
+          "at": "plan",
+          "shown": "recall, sense"
+        },
+        {
+          "name": "budget",
+          "label": "Budget",
+          "type": "string",
+          "value": null,
+          "at": "plan",
+          "shown": "Unanswered"
+        },
+        {
+          "name": "ok",
+          "label": "Ship it",
+          "type": "boolean",
+          "value": false,
+          "at": "ship",
+          "shown": "No"
+        }
+      ],
+      "values": {
+        "lookup": "server",
+        "spikes": ["recall", "sense"],
+        "budget": null,
+        "ok": false
+      }
+    }
+  },
+  {
+    "name": "labels and unasked variables",
+    "source": [
+      "---",
+      "state:",
+      "  later: { saved: true }",
+      "  size: { type: number, saved: true, min: 1, max: 5, value: 3 }",
+      "  tone: { saved: true, value: calm }",
+      "---",
+      "",
+      "::Slider{bind=\"size\" label=\"Team size\"}",
+      "",
+      "## Voice",
+      "",
+      "::Choice[Tone]{bind=\"tone\" options=\"calm,bold\"}"
+    ],
+    "expect": {
+      "answers": [
+        {
+          "name": "size",
+          "label": "Team size",
+          "type": "number",
+          "value": 3,
+          "shown": "3"
+        },
+        {
+          "name": "tone",
+          "label": "Tone",
+          "type": "string",
+          "value": "calm",
+          "options": [
+            {
+              "value": "calm",
+              "label": "calm"
+            },
+            {
+              "value": "bold",
+              "label": "bold"
+            }
+          ],
+          "at": "voice",
+          "shown": "calm"
+        },
+        {
+          "name": "later",
+          "label": "later",
+          "type": "string",
+          "value": null,
+          "shown": "Unanswered"
+        }
+      ],
+      "values": {
+        "later": null,
+        "size": 3,
+        "tone": "calm"
+      }
+    }
+  },
+  {
+    "name": "set and clear",
+    "source": [
+      "---",
+      "doc: 1",
+      "state:",
+      "  lookup:",
+      "    type: enum",
+      "    saved: true",
+      "    label: Where should lookup run?",
+      "    values: [server, hybrid]",
+      "    labels: { server: Server only, hybrid: Hybrid shard }",
+      "    default: hybrid",
+      "    value: server",
+      "  spikes:",
+      "    type: list",
+      "    saved: true",
+      "    label: Which spikes?",
+      "    values: [recall, mastery, sense]",
+      "    value: [recall, sense]",
+      "  budget: { type: string, saved: true, label: Budget }",
+      "  ok: { type: boolean, saved: true, label: Ship it, value: false }",
+      "---",
+      "",
+      "## Lookup",
+      "",
+      "One API answers every tap.",
+      "",
+      "::Option{bind=\"lookup\" value=\"server\"}",
+      "",
+      "A local index works offline.",
+      "",
+      "::Option{bind=\"lookup\" value=\"hybrid\"}",
+      "",
+      "## Plan",
+      "",
+      "::Choice{bind=\"spikes\"}",
+      "",
+      "::Input{bind=\"budget\" multiline}",
+      "",
+      "::Toggle{#ship bind=\"ok\"}",
+      "",
+      ":::When{bind=\"spikes\" is=\"sense\"}",
+      "Sense spike chosen.",
+      ":::"
+    ],
+    "set": {
+      "lookup": "hybrid",
+      "spikes": ["mastery", "recall"],
+      "budget": "About $500: \"maybe\"\nmore",
+      "ok": null
+    },
+    "expect": {
+      "answers": [
+        {
+          "name": "lookup",
+          "label": "Where should lookup run?",
+          "type": "enum",
+          "value": "hybrid",
+          "recommended": "hybrid",
+          "options": [
+            {
+              "value": "server",
+              "label": "Server only"
+            },
+            {
+              "value": "hybrid",
+              "label": "Hybrid shard"
+            }
+          ],
+          "at": "lookup",
+          "shown": "Hybrid shard"
+        },
+        {
+          "name": "spikes",
+          "label": "Which spikes?",
+          "type": "list",
+          "value": ["recall", "mastery"],
+          "options": [
+            {
+              "value": "recall",
+              "label": "recall"
+            },
+            {
+              "value": "mastery",
+              "label": "mastery"
+            },
+            {
+              "value": "sense",
+              "label": "sense"
+            }
+          ],
+          "at": "plan",
+          "shown": "recall, mastery"
+        },
+        {
+          "name": "budget",
+          "label": "Budget",
+          "type": "string",
+          "value": "About $500: \"maybe\"\nmore",
+          "at": "plan",
+          "shown": "About $500: \"maybe\"\nmore"
+        },
+        {
+          "name": "ok",
+          "label": "Ship it",
+          "type": "boolean",
+          "value": null,
+          "at": "ship",
+          "shown": "Unanswered"
+        }
+      ],
+      "values": {
+        "lookup": "hybrid",
+        "spikes": ["recall", "mastery"],
+        "budget": "About $500: \"maybe\"\nmore",
+        "ok": null
+      },
+      "source": [
+        "---",
+        "doc: 1",
+        "state:",
+        "  lookup:",
+        "    type: enum",
+        "    saved: true",
+        "    label: Where should lookup run?",
+        "    values: [server, hybrid]",
+        "    labels: { server: Server only, hybrid: Hybrid shard }",
+        "    default: hybrid",
+        "    value: hybrid",
+        "  spikes:",
+        "    type: list",
+        "    saved: true",
+        "    label: Which spikes?",
+        "    values: [recall, mastery, sense]",
+        "    value: [recall, mastery]",
+        "  budget: { type: string, saved: true, label: Budget, value: \"About $500: \\\"maybe\\\"\\nmore\" }",
+        "  ok: { type: boolean, saved: true, label: Ship it }",
+        "---",
+        "",
+        "## Lookup",
+        "",
+        "One API answers every tap.",
+        "",
+        "::Option{bind=\"lookup\" value=\"server\"}",
+        "",
+        "A local index works offline.",
+        "",
+        "::Option{bind=\"lookup\" value=\"hybrid\"}",
+        "",
+        "## Plan",
+        "",
+        "::Choice{bind=\"spikes\"}",
+        "",
+        "::Input{bind=\"budget\" multiline}",
+        "",
+        "::Toggle{#ship bind=\"ok\"}",
+        "",
+        ":::When{bind=\"spikes\" is=\"sense\"}",
+        "Sense spike chosen.",
+        ":::"
+      ]
+    }
+  },
+  {
+    "name": "refused value",
+    "source": [
+      "---",
+      "doc: 1",
+      "state:",
+      "  lookup:",
+      "    type: enum",
+      "    saved: true",
+      "    label: Where should lookup run?",
+      "    values: [server, hybrid]",
+      "    labels: { server: Server only, hybrid: Hybrid shard }",
+      "    default: hybrid",
+      "    value: server",
+      "  spikes:",
+      "    type: list",
+      "    saved: true",
+      "    label: Which spikes?",
+      "    values: [recall, mastery, sense]",
+      "    value: [recall, sense]",
+      "  budget: { type: string, saved: true, label: Budget }",
+      "  ok: { type: boolean, saved: true, label: Ship it, value: false }",
+      "---"
+    ],
+    "set": {
+      "lookup": "cloud"
+    },
+    "expect": {
+      "error": "invalid"
+    }
+  },
+  {
+    "name": "conditions",
+    "source": [
+      "---",
+      "doc: 1",
+      "state:",
+      "  lookup:",
+      "    type: enum",
+      "    saved: true",
+      "    label: Where should lookup run?",
+      "    values: [server, hybrid]",
+      "    labels: { server: Server only, hybrid: Hybrid shard }",
+      "    default: hybrid",
+      "    value: server",
+      "  spikes:",
+      "    type: list",
+      "    saved: true",
+      "    label: Which spikes?",
+      "    values: [recall, mastery, sense]",
+      "    value: [recall, sense]",
+      "  budget: { type: string, saved: true, label: Budget }",
+      "  ok: { type: boolean, saved: true, label: Ship it, value: false }",
+      "---"
+    ],
+    "when": [
+      {
+        "bind": "lookup",
+        "is": "server"
+      },
+      {
+        "bind": "lookup",
+        "is": "hybrid"
+      },
+      {
+        "bind": "spikes",
+        "is": "sense"
+      },
+      {
+        "bind": "spikes",
+        "is": "mastery"
+      },
+      {
+        "bind": "spikes"
+      },
+      {
+        "bind": "budget"
+      },
+      {
+        "bind": "ok",
+        "is": false
+      }
+    ],
+    "expect": {
+      "answers": [
+        {
+          "name": "lookup",
+          "label": "Where should lookup run?",
+          "type": "enum",
+          "value": "server",
+          "recommended": "hybrid",
+          "options": [
+            {
+              "value": "server",
+              "label": "Server only"
+            },
+            {
+              "value": "hybrid",
+              "label": "Hybrid shard"
+            }
+          ],
+          "shown": "Server only"
+        },
+        {
+          "name": "spikes",
+          "label": "Which spikes?",
+          "type": "list",
+          "value": ["recall", "sense"],
+          "options": [
+            {
+              "value": "recall",
+              "label": "recall"
+            },
+            {
+              "value": "mastery",
+              "label": "mastery"
+            },
+            {
+              "value": "sense",
+              "label": "sense"
+            }
+          ],
+          "shown": "recall, sense"
+        },
+        {
+          "name": "budget",
+          "label": "Budget",
+          "type": "string",
+          "value": null,
+          "shown": "Unanswered"
+        },
+        {
+          "name": "ok",
+          "label": "Ship it",
+          "type": "boolean",
+          "value": false,
+          "shown": "No"
+        }
+      ],
+      "values": {
+        "lookup": "server",
+        "spikes": ["recall", "sense"],
+        "budget": null,
+        "ok": false
+      },
+      "matches": [true, false, true, false, true, false, true]
+    }
+  },
+  {
+    "name": "other files have none",
+    "source": [
+      "---",
+      "doc: 1",
+      "state:",
+      "  lookup:",
+      "    type: enum",
+      "    saved: true",
+      "    label: Where should lookup run?",
+      "    values: [server, hybrid]",
+      "    labels: { server: Server only, hybrid: Hybrid shard }",
+      "    default: hybrid",
+      "    value: server",
+      "  spikes:",
+      "    type: list",
+      "    saved: true",
+      "    label: Which spikes?",
+      "    values: [recall, mastery, sense]",
+      "    value: [recall, sense]",
+      "  budget: { type: string, saved: true, label: Budget }",
+      "  ok: { type: boolean, saved: true, label: Ship it, value: false }",
+      "---"
+    ],
+    "path": "notes.txt",
+    "expect": {
+      "answers": [],
+      "values": {}
+    }
+  }
+]

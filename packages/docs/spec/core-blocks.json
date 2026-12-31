@@ -156,7 +156,7 @@
     }
   },
   "Choice": {
-    "description": "Picks one of several values.",
+    "description": "Picks one of several values, or several for a list.",
     "body": "none",
     "forms": ["leaf", "container"],
     "props": {
@@ -177,6 +177,28 @@
         }
       },
       "required": ["bind"],
+      "additionalProperties": false
+    }
+  },
+  "Option": {
+    "description": "Picks one value of a variable.",
+    "body": "none",
+    "forms": ["leaf"],
+    "props": {
+      "type": "object",
+      "properties": {
+        "bind": {
+          "type": "string",
+          "format": "variable"
+        },
+        "value": {
+          "type": ["string", "number", "boolean"]
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": ["bind", "value"],
       "additionalProperties": false
     }
   },
@@ -243,6 +265,9 @@
         },
         "placeholder": {
           "type": "string"
+        },
+        "multiline": {
+          "type": "boolean"
         }
       },
       "required": ["bind"],

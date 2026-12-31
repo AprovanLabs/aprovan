@@ -1021,5 +1021,206 @@
         }
       ]
     }
+  },
+  {
+    "name": "saved variables",
+    "source": [
+      "---",
+      "doc: 1",
+      "state:",
+      "  lookup:",
+      "    type: enum",
+      "    saved: true",
+      "    label: Where should lookup run?",
+      "    values: [server, hybrid]",
+      "    labels: { server: Server only, hybrid: Hybrid shard }",
+      "    default: hybrid",
+      "    value: server",
+      "  spikes:",
+      "    type: list",
+      "    saved: true",
+      "    label: Which spikes?",
+      "    values: [recall, mastery, sense]",
+      "    value: [recall, sense]",
+      "  budget: { type: string, saved: true, label: Budget }",
+      "  ok: { type: boolean, saved: true, label: Ship it, value: false }",
+      "---"
+    ],
+    "expect": {
+      "meta": {
+        "doc": 1,
+        "state": {
+          "lookup": {
+            "type": "enum",
+            "saved": true,
+            "label": "Where should lookup run?",
+            "values": ["server", "hybrid"],
+            "labels": {
+              "server": "Server only",
+              "hybrid": "Hybrid shard"
+            },
+            "default": "hybrid",
+            "value": "server"
+          },
+          "spikes": {
+            "type": "list",
+            "saved": true,
+            "label": "Which spikes?",
+            "values": ["recall", "mastery", "sense"],
+            "value": ["recall", "sense"]
+          },
+          "budget": {
+            "type": "string",
+            "saved": true,
+            "label": "Budget"
+          },
+          "ok": {
+            "type": "boolean",
+            "saved": true,
+            "label": "Ship it",
+            "value": false
+          }
+        }
+      },
+      "state": {
+        "lookup": {
+          "type": "enum",
+          "default": "hybrid",
+          "values": ["server", "hybrid"],
+          "labels": {
+            "server": "Server only",
+            "hybrid": "Hybrid shard"
+          },
+          "saved": true,
+          "label": "Where should lookup run?",
+          "recommended": "hybrid",
+          "value": "server"
+        },
+        "spikes": {
+          "type": "list",
+          "default": "",
+          "values": ["recall", "mastery", "sense"],
+          "saved": true,
+          "label": "Which spikes?",
+          "value": ["recall", "sense"]
+        },
+        "budget": {
+          "type": "string",
+          "default": "",
+          "saved": true,
+          "label": "Budget"
+        },
+        "ok": {
+          "type": "boolean",
+          "default": false,
+          "saved": true,
+          "label": "Ship it",
+          "value": false
+        }
+      },
+      "tree": []
+    }
+  },
+  {
+    "name": "list variables",
+    "source": [
+      "---",
+      "state:",
+      "  a: { type: list, values: [x, y, z], default: [z, x] }",
+      "  b: { type: list, values: [x, y] }",
+      "  c: { type: list, saved: true, values: [x, y], default: [y], value: [] }",
+      "  d: { type: list }",
+      "---"
+    ],
+    "expect": {
+      "meta": {
+        "state": {
+          "a": {
+            "type": "list",
+            "values": ["x", "y", "z"],
+            "default": ["z", "x"]
+          },
+          "b": {
+            "type": "list",
+            "values": ["x", "y"]
+          },
+          "c": {
+            "type": "list",
+            "saved": true,
+            "values": ["x", "y"],
+            "default": ["y"],
+            "value": []
+          },
+          "d": {
+            "type": "list"
+          }
+        }
+      },
+      "state": {
+        "a": {
+          "type": "list",
+          "default": "",
+          "values": ["x", "y", "z"],
+          "initial": ["x", "z"]
+        },
+        "b": {
+          "type": "list",
+          "default": "",
+          "values": ["x", "y"]
+        },
+        "c": {
+          "type": "list",
+          "default": "",
+          "values": ["x", "y"],
+          "saved": true,
+          "recommended": ["y"],
+          "value": []
+        }
+      },
+      "tree": [],
+      "problems": ["frontmatter"]
+    }
+  },
+  {
+    "name": "saved value that does not fit",
+    "source": [
+      "---",
+      "state:",
+      "  a: { saved: true, values: [x, y], value: gone }",
+      "  b: { type: number, saved: true, max: 3, value: 9 }",
+      "---"
+    ],
+    "expect": {
+      "meta": {
+        "state": {
+          "a": {
+            "saved": true,
+            "values": ["x", "y"],
+            "value": "gone"
+          },
+          "b": {
+            "type": "number",
+            "saved": true,
+            "max": 3,
+            "value": 9
+          }
+        }
+      },
+      "state": {
+        "a": {
+          "type": "enum",
+          "default": "x",
+          "values": ["x", "y"],
+          "saved": true
+        },
+        "b": {
+          "type": "number",
+          "default": 0,
+          "max": 3,
+          "saved": true
+        }
+      },
+      "tree": []
+    }
   }
 ]

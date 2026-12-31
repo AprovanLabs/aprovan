@@ -10,7 +10,13 @@ import {
   type BoardElement,
 } from '../src/board/index.js';
 import {
+  answers,
   describe as about,
+  DocError,
+  matches,
+  setValues,
+  showValue,
+  valuesOf,
   fileTree,
   followMoves,
   kindOf,
@@ -130,6 +136,30 @@ const suites: Record<string, (c: Case) => Json | unknown> = {
     }).map((p) => p.code),
   plain: (c) =>
     lines(toPlain(text(c['source']), { values: (c['values'] ?? {}) as Props })),
+  answers: (c) => {
+    const o = c['path'] ? { path: c['path'] as string } : {};
+    let src = text(c['source']);
+    if (c['set'])
+      try {
+        src = setValues(src, c['set'], o);
+      } catch (e) {
+        if (e instanceof DocError) return { error: e.code };
+        throw e;
+      }
+    const values = valuesOf(src, o);
+    return {
+      answers: answers(src, o).map((a) => ({ ...a, shown: showValue(a) })),
+      values,
+      ...(c['set'] ? { source: lines(src) } : {}),
+      ...(c['when']
+        ? {
+            matches: (c['when'] as Case[]).map((w) =>
+              matches(w as any, values),
+            ),
+          }
+        : {}),
+    };
+  },
   boards: (c) => {
     const j = (v: unknown): string => JSON.stringify(v);
     if (c['author'])

@@ -78,6 +78,44 @@ const props = propsOf(embeds[0], values);
 const markdown = toPlain(doc, { values });
 ```
 
+### Saved answers
+
+A variable with `saved: true` keeps its answer in the frontmatter. Its `default` is only a recommendation, and `defaults` gives `null` until someone answers.
+
+```markdown
+---
+state:
+  lookup: { type: enum, saved: true, label: Where should lookup run?, values: [server, hybrid], default: hybrid }
+  spikes: { type: list, saved: true, values: [recall, mastery] }
+  budget: { type: string, saved: true, label: What budget is acceptable? }
+---
+
+**Server only.** One API answers every request.
+
+::Option{bind="lookup" value="server"}
+
+**Hybrid.** A local index works offline.
+
+::Option{bind="lookup" value="hybrid"}
+
+::Choice{bind="spikes" label="Which spikes?"}
+
+::Input{bind="budget" multiline}
+```
+
+```ts
+import { answers, setValue, setValues, showValue, valuesOf, matches } from '@aprovan/docs';
+
+let next = setValue(source, 'lookup', 'server'); // rewrites only that entry
+next = setValues(next, { spikes: ['recall'], budget: null }); // null clears
+
+for (const a of answers(next)) console.log(a.label, showValue(a), a.at);
+
+const ready = matches({ bind: 'spikes', is: 'recall' }, valuesOf(next));
+```
+
+`setValue` throws a `DocError` with code `not-found` for an unknown variable and `invalid` for a variable that isn't saved or a value that doesn't fit. Saved text is capped at `MAX_TEXT` (4000) characters. `merge` combines answers to different questions, and `toPlain` prints them.
+
 ### Host blocks
 
 Functions that interpret blocks accept `blocks`, a map of extra definitions in the same shape as `CORE_BLOCKS`.
@@ -118,6 +156,7 @@ board = followBoardMoves(board, 'concepts.excalidraw', { 'concepts/poll.tsx': 'p
 | References | `resolveRef`, `formatRef`, `encodePath`, `normalizePath`, `relativePath`, `refsOf`, `relink`, `followMoves`, `fileTree` |
 | Outline | `describe`, `sections`, `anchor`, `slides`, `slug` |
 | Variables | `defaults`, `lookup`, `fill`, `format`, `resolveValue`, `bindingOf`, `misfit` |
+| Answers | `answers`, `setValue`, `setValues`, `showValue`, `valuesOf`, `matches` |
 | Blocks | `CORE_BLOCKS`, `propsOf`, `isShown`, `eachItems`, `tableOf` |
 | Editing | `applyEdits`, `setMeta`, `replaceSection`, `writeBlock`, `updateBlock` |
 | Merging | `merge`, `settle` |

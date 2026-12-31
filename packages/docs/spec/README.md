@@ -1,4 +1,4 @@
-# Aprovan Docs specification 0.1
+# Aprovan Docs specification 0.2
 
 Aprovan Docs is a format for documents and whiteboards that mix Markdown with named blocks, shared variables, and embedded files such as live widgets. Documents stay ordinary files. Code written inside Markdown is never run.
 
@@ -156,8 +156,11 @@ The body of an `Embed`, or of any block whose body is `fallback`, is shown when 
 | `number` | `default`, `min`, `max`, `step` | `min`, or 0 |
 | `boolean` | `default` | `false` |
 | `enum` | `values`, `default`, `labels` | the first value |
+| `list` | `values`, `default`, `labels` | `[]` |
 
 Without `type`, a declaration with `values` is an `enum` and otherwise takes the type of its `default`. An unusable declaration is skipped. An unusable `default` is replaced by the type's default. Hosts may supply more variables.
+
+A `list` holds any number of its `values`, each once, in the order `values` gives them.
 
 A path is a name followed by `.key` or `[0]` steps. There are no expressions.
 
@@ -176,6 +179,31 @@ A path is a name followed by `.key` or `[0]` steps. There are no expressions.
 
 A missing value shows `—`.
 
+### Saved variables
+
+A variable with `saved: true` keeps its value in the file, so readers can answer a question in place.
+
+```yaml
+state:
+  lookup:
+    type: enum
+    saved: true
+    label: Where should lookup run?
+    values: [server, hybrid]
+    labels: { server: Server only, hybrid: Hybrid shard }
+    default: hybrid
+    value: server
+```
+
+- `value` is the answer. Without it the question is unanswered.
+- `default` is the author's recommendation. Readers may mark it as recommended and must not select it.
+- `label` names the question. Without it, the label of the first control other than `Option` is used, then the variable's name.
+- `$path`, `{{path}}`, `:var`, and `When` see `value`, or nothing while the question is unanswered.
+- Saved text holds at most 4000 characters. An empty list is an answer.
+- A `value` that doesn't fit the variable, such as a choice since removed, reads as unanswered and is reported. The declaration stays usable.
+- Saving or clearing an answer should change only that `value` entry.
+- `value` and `label` have no meaning without `saved: true`.
+
 ## 6. Core blocks
 
 | Block | Props | Meaning |
@@ -185,16 +213,17 @@ A missing value shows `—`.
 | `Metrics` | `items: [{label, value, note}]` | Labeled figures. |
 | `Bars` | `items: [{label, value, note}]`, `unit` | Bars scaled to the largest value. |
 | `Table` | `columns`, `rows`, `data` | `data` records, or `rows` of cells. Columns default to the first record's keys. |
-| `When` | `value` or `bind`, `is` | Shows content when the value is truthy and not `"false"`, or equals `is` as text. An unset value equals `false`. |
+| `When` | `value` or `bind`, `is` | Shows content when the value is truthy and not `"false"`, or equals `is` as text. An unset value equals `false`. A list is truthy when it has items and matches `is` when it contains it. |
 | `Each` | `items` | Repeats content for up to 100 items, each available as `item`. Can't be nested. |
-| `Choice` | `bind`, `label`, `options` | Picks from an enum's values or from `options`. |
+| `Choice` | `bind`, `label`, `options` | Picks from an enum's values or from `options`. Picks several for a `list`. |
+| `Option` | `bind`, `value`, `label` | Picks this one value, or adds and removes it in a `list`. A leaf, placed after the Markdown that describes the option. |
 | `Toggle` | `bind`, `label` | Switches a boolean. |
 | `Slider` | `bind`, `label`, `min`, `max`, `step` | Picks a number. Defaults come from the variable, then 0, 100, 1. |
-| `Input` | `bind`, `label`, `placeholder` | Takes text, or a number for a number variable. |
+| `Input` | `bind`, `label`, `placeholder`, `multiline` | Takes text, or a number for a number variable. `multiline` allows several lines. |
 | `var` | `name`, `format` | Shows a value. |
 | `notes` | | Speaker notes, hidden from readers. |
 
-A control may bind an undeclared variable, which then lasts while the document is open. Tables and figures show at most 500 rows. An embedded document that would contain itself, directly or not, is shown as a link.
+A control may bind an undeclared variable, which then lasts while the document is open. Controls bound to a saved variable write to the file, and are read-only where the host can't write. Tables and figures show at most 500 rows. An embedded document that would contain itself, directly or not, is shown as a link.
 
 ## 7. Sections and decks
 
@@ -214,7 +243,9 @@ Plain output is for readers that know no directives. It uses default values unle
 | `Table` | Body, or a table. |
 | `When` | Body when shown. |
 | `Each` | Body per item. |
-| Controls, `notes` | Nothing. |
+| `Option` | For a saved variable, a task list item, checked when chosen. Otherwise nothing. |
+| Other controls | For a saved variable, the bold label and the answer, or `Unanswered`. Several lines of text go in a quote. Otherwise nothing. |
+| `notes` | Nothing. |
 | `var` | The value. |
 | Others | Body, or the label. |
 
@@ -223,7 +254,7 @@ Plain output is for readers that know no directives. It uses default values unle
 `merge(base, mine, theirs)` combines two edited versions of one base. It is pure and deterministic.
 
 - If either side equals the base, or both sides agree, the result is the changed side.
-- Frontmatter merges per top-level key.
+- Frontmatter merges per top-level key, and `state` per variable. A conflict on one variable has the key `state.<name>`.
 - The body merges per top-level Markdown node or block. Changes to different nodes merge even when adjacent. An insertion at the edge of the other side's change also merges.
 - When both sides replace the same number of nodes in one place, each pair merges per line.
 - Anything else is a conflict. The merged text holds `mine` there and reports all three versions.
@@ -313,5 +344,6 @@ Each file in `fixtures/` is a list of cases with a `name`, inputs, and `expect`.
 | `links.json` | References in a document and the result of following `moves`. |
 | `validate.json` | Problem codes. |
 | `plain.json` | Plain Markdown. |
+| `answers.json` | Saved answers and current values, after applying `set` when given, and whether each condition in `when` holds. `error` is the code of a refused `set`. |
 | `merge.json` | Merged text and conflicts. |
 | `boards.json` | Whiteboard references, short form, authoring, and merging. |

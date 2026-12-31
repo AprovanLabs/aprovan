@@ -4,8 +4,9 @@ import { mergeBoards, settleBoard } from './board/model.js';
 import { wholeFile as whole, type Conflict, type Merged } from './conflict.js';
 import { headOf } from './edit.js';
 import { isMarkdown, kindOf } from './files.js';
-import { equal } from './json.js';
+import { equal, isProps, own, put, readProps, type Props } from './json.js';
 import { eolOf, nextLine } from './markdown.js';
+import { indented, nestedOf, splitNested, type Nested } from './nested.js';
 import { parse, type Doc } from './parse.js';
 import { splitEntries, type Entries, type Entry } from './yaml.js';
 
@@ -361,11 +362,73 @@ function gapBetween(a: Chunk, b: Chunk, eol: string): string {
 
 // ---- Frontmatter ----
 
+/**
+ * Merges `state` per variable. False when it has to stay one key.
+ */
+function mergeState(
+  out: Output,
+  base: Entry | undefined,
+  mine: Entry,
+  theirs: Entry,
+  eol: string,
+): boolean {
+  const sides = [base, mine, theirs];
+  if (sides.some((e) => e && !isProps(e.value))) return false;
+  const split = sides.map((e) => e && splitNested(e.text, e.value, eol));
+  const exact = sides.every((e, i) => !e || split[i]);
+  const [b, m, t] = sides.map(
+    (e, i): Nested =>
+      (exact && split[i]) || nestedOf('state', (e?.value ?? {}) as Props, eol),
+  ) as [Nested, Nested, Nested];
+  const inner = new Output();
+  mergeMeta(inner, b.inner, m.inner, t.inner, eol, 'state.');
+  const wrap = (s: string): string => indented(s, m.indent);
+  const open = m.open === b.open ? t.open : m.open;
+  const [bv, mv, tv] = [base, mine, theirs].map(
+    (e) => (e?.value ?? {}) as Props,
+  ) as [Props, Props, Props];
+  const expected = (side: Props): Props => {
+    const want: Props = {};
+    for (const k of new Set([...Object.keys(mv), ...Object.keys(tv)])) {
+      const [x, y, z] = [own(bv, k), own(mv, k), own(tv, k)];
+      const v = equal(y, x) ? z : equal(z, x) || equal(y, z) ? y : own(side, k);
+      if (v !== undefined) put(want, k, v);
+    }
+    return want;
+  };
+  const holds = (body: string, side: Props): boolean => {
+    try {
+      return equal(
+        own(readProps(open + wrap(body)), 'state') ?? {},
+        expected(side),
+      );
+    } catch {
+      return false;
+    }
+  };
+  const other = settle(
+    { text: inner.text, conflicts: inner.conflicts },
+    'theirs',
+  );
+  if (!holds(inner.text, mv) || !holds(other, tv)) return false;
+  out.add(open);
+  let at = 0;
+  for (const c of inner.conflicts) {
+    out.add(wrap(inner.text.slice(at, c.start)));
+    out.conflict('meta', wrap(c.base), wrap(c.mine), wrap(c.theirs), c.key);
+    at = c.end;
+  }
+  out.add(wrap(inner.text.slice(at)));
+  return true;
+}
+
 function mergeMeta(
   out: Output,
   base: Entries,
   mine: Entries,
   theirs: Entries,
+  eol: string,
+  prefix = '',
 ): void {
   const index = (e: Entries): Map<string, Entry> =>
     new Map(e.entries.map((x) => [x.key, x]));
@@ -393,7 +456,16 @@ function mergeMeta(
     const [x, y, z] = [b.get(k), m.get(k), t.get(k)];
     if (eq(y, x)) out.add(z?.text ?? '');
     else if (eq(z, x) || eq(y, z)) out.add(y?.text ?? '');
-    else out.conflict('meta', x?.text ?? '', y?.text ?? '', z?.text ?? '', k);
+    else if (
+      !(k === 'state' && !prefix && y && z && mergeState(out, x, y, z, eol))
+    )
+      out.conflict(
+        'meta',
+        x?.text ?? '',
+        y?.text ?? '',
+        z?.text ?? '',
+        prefix + k,
+      );
   }
 }
 
@@ -418,7 +490,7 @@ function mergeDoc(base: string, mine: string, theirs: string): Merged {
     const frame = heads[1] ?? heads[2] ?? heads[0]!;
     if (b && m && t) {
       const inner = new Output();
-      mergeMeta(inner, b, m, t);
+      mergeMeta(inner, b, m, t, eol);
       if (!inner.text.trim() && !inner.conflicts.length) head = false;
       else {
         out.add(frame.open);
@@ -450,8 +522,8 @@ function mergeDoc(base: string, mine: string, theirs: string): Merged {
 }
 
 /**
- * Merges two edited versions of `base`. Documents merge per frontmatter key
- * and per top-level block, then per line inside a block both sides changed.
+ * Merges two edited versions of `base`. Documents merge per frontmatter key,
+ * per variable in `state`, and per top-level block, then per line inside a block both sides changed.
  * Whiteboards merge per element.
  */
 export function merge(
