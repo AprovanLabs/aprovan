@@ -7,11 +7,13 @@ on:
   pull_request:
     paths:
       - "packages/docs/**"
+      - "packages/docs-books/**"
       - ".github/workflows/docs.yml"
   push:
     branches: [main]
     paths:
       - "packages/docs/**"
+      - "packages/docs-books/**"
       - ".github/workflows/docs.yml"
   workflow_dispatch:
 
@@ -36,5 +38,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
-      - run: pnpm install --frozen-lockfile --filter @aprovan/docs...
+      - run: pnpm install --frozen-lockfile --filter @aprovan/docs... --filter @aprovan/docs-books...
       - run: pnpm --filter @aprovan/docs check
+      - run: pnpm --filter @aprovan/docs-books check
