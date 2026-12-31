@@ -170,6 +170,25 @@ if (editable) {
 
 `readEditable` returns `undefined` for a declaration it can't enforce. `updateProps` throws `invalid` for undeclared props, `of`, and values that don't fit.
 
+### Data from other files
+
+`data` in frontmatter fills read-only variables from files. Evaluation lives in a separate entry.
+
+```yaml
+data:
+  contracts: ../shared/contracts.yaml#/services
+  chapters: { files: chapters/*.md, sort: [path] }
+```
+
+```ts
+import { affects, load, loadFrom, snapshot } from '@aprovan/docs/data';
+
+const { values, refs, deps, problems } = load(source, 'docs/api.md', snapshot(files));
+toPlain(source, { values, refs });
+affects(deps, 'shared/contracts.yaml'); // whether to load again
+await loadFrom(host.files, source, 'docs/api.md');
+```
+
 ### Host blocks
 
 Functions that interpret blocks accept `blocks`, a map of extra definitions in the same shape as `CORE_BLOCKS`.
@@ -226,12 +245,14 @@ const [question] = boardAnswers(picks); // { name: 'first', value: 'b', ... }
 | Variables | `defaults`, `lookup`, `fill`, `format`, `resolveValue`, `bindingOf`, `misfit` |
 | Answers | `answers`, `setValue`, `setValues`, `showValue`, `valuesOf`, `matches` |
 | Widget inputs | `readEditable`, `updateProps` |
-| Blocks | `CORE_BLOCKS`, `propsOf`, `isShown`, `eachItems`, `tableOf` |
+| Data | `sourcesOf`, `setSource`, `boundRef`, `refBinding`, `isFileRecord` |
+| Blocks | `CORE_BLOCKS`, `propsOf`, `isShown`, `eachItems`, `tableOf`, `figuresOf` |
 | Editing | `applyEdits`, `setMeta`, `replaceSection`, `writeBlock`, `updateBlock` |
 | Merging | `merge`, `settle` |
 | Review | `diff`, `undoHunks`, `revert`, `fold`, `sessions`, `anchorFor`, `locate`, `summarize`, `briefText` |
 | Output and checks | `toPlain`, `validate` |
 | Hosting | `Host`, `callService` |
+| `/data` | `load`, `loadFrom`, `loadSources`, `query`, `affects`, `snapshot`, `readData`, `select`, `passes`, `natural`, `countWords` |
 | `/board-model` | `parseBoard`, `writeBoard`, `expandBoard`, `shortenBoard`, `patchBoard`, `mergeBoards`, `blockIn`, `embedIn`, `embedFields`, `boardRefs`, `relinkBoard`, `followBoardMoves`, `describeBoard`, `framesOf`, `cardSize`, `boxOf`, `freeSpot`, `choiceIn`, `boardAnswers`, `chooseOnBoard`, `showValue` |
 
 ## Develop

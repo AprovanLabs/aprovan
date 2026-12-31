@@ -87,10 +87,22 @@ export {
   type AnswerOptions,
   type Condition,
 } from './answers.js';
+export {
+  boundRef,
+  isFileRecord,
+  refBinding,
+  setSource,
+  sourcesOf,
+  type Filter,
+  type Query,
+  type Source,
+} from './sources.js';
 export { readEditable, updateProps, type Editable } from './editable.js';
 export {
   CORE_BLOCKS,
   eachItems,
+  figuresOf,
+  MAX_EACH,
   isShown,
   propsOf,
   tableOf,

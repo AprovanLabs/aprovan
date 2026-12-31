@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/AprovanLabs/aprovan/main/packages/docs/spec/schema/query.schema.json",
+  "title": "Query",
+  "description": "Selects files, or narrows a list of records.",
+  "type": "object",
+  "additionalProperties": false,
+  "anyOf": [
+    { "required": ["files"] },
+    { "required": ["match"] },
+    { "required": ["from"] }
+  ],
+  "properties": {
+    "files": { "$ref": "#/$defs/many" },
+    "exclude": { "$ref": "#/$defs/many" },
+    "match": { "type": "string", "maxLength": 500 },
+    "from": { "type": "string" },
+    "where": {
+      "anyOf": [
+        { "$ref": "#/$defs/filter" },
+        { "type": "array", "items": { "$ref": "#/$defs/filter" } }
+      ]
+    },
+    "sort": { "$ref": "#/$defs/many" },
+    "order": { "type": "array", "items": { "type": "string" } },
+    "limit": { "type": ["integer", "string"], "minimum": 0 },
+    "content": { "type": "boolean" }
+  },
+  "$defs": {
+    "many": {
+      "anyOf": [
+        { "type": "string" },
+        { "type": "array", "items": { "type": "string" } }
+      ]
+    },
+    "scalar": { "type": ["string", "number", "boolean"] },
+    "test": {
+      "anyOf": [
+        { "$ref": "#/$defs/scalar" },
+        { "type": "array", "items": { "$ref": "#/$defs/scalar" } }
+      ]
+    },
+    "filter": {
+      "type": "object",
+      "required": ["bind"],
+      "additionalProperties": false,
+      "properties": {
+        "bind": { "type": "string" },
+        "is": { "$ref": "#/$defs/test" },
+        "not": { "$ref": "#/$defs/test" },
+        "above": { "type": ["number", "string"] },
+        "below": { "type": ["number", "string"] }
+      }
+    }
+  }
+}

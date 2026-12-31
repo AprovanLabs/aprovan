@@ -6,17 +6,18 @@ import {
   defOf,
   holds,
   eachItems,
+  figuresOf,
   isShown,
-  MAX_ROWS,
   propsOf,
   tableOf,
   type BlockDefs,
 } from './blocks.js';
 import { asDoc } from './edit.js';
 import { isMedia, kindOf } from './files.js';
-import { isProps, own, type Json, type Props } from './json.js';
+import { own, type Json, type Props } from './json.js';
 import { lineEnd, lineStart, nextLine, stripPrefix } from './markdown.js';
 import {
+  addresses,
   isBlock,
   layouts,
   type Block,
@@ -24,7 +25,8 @@ import {
   type Doc,
   type Node,
 } from './parse.js';
-import { resolveRef, splitRef } from './refs.js';
+import { encodePath, resolveRef, splitRef } from './refs.js';
+import { boundRef, isFileRecord, refBinding } from './sources.js';
 import {
   defaults,
   format,
@@ -32,13 +34,19 @@ import {
   lookup,
   namedBy,
   placeholders,
-  toList,
   toText,
 } from './values.js';
 
 export interface PlainOptions {
   /** Values that replace the defaults in `state`. */
   values?: Props;
+  /** References that queries returned, which `$item.ref` may name. */
+  refs?: Iterable<string>;
+  /**
+   * Markdown to put in place of an embedded file, given its reference.
+   * Undefined leaves the usual link.
+   */
+  embed?: (ref: string) => string | undefined;
   blocks?: BlockDefs;
   /** Markdown for a host's block. `body` is its content, already plain. */
   fallback?: (block: Block, props: Props, body: string) => string | undefined;
@@ -53,9 +61,18 @@ const prose = (s: string): string =>
     .replace(/^([#+=-])/u, '\\$1')
     .replace(/^(\d+)([.)])/u, '$1\\$2');
 
-const cell = (v: Json | undefined): string => escape(format(v));
+const cell = (v: Json | undefined): string =>
+  escape(
+    Array.isArray(v) && v.every((x) => x === null || typeof x !== 'object')
+      ? v.map(toText).join(', ')
+      : format(v),
+  );
 
-function table(columns: string[], rows: Json[][]): string {
+function table(
+  columns: string[],
+  rows: Json[][],
+  links: ({ col: number; to: string } | undefined)[] = [],
+): string {
   const width = Math.max(columns.length, ...rows.map((r) => r.length));
   if (!rows.length || !width) return '';
   const line = (r: string[]): string =>
@@ -63,7 +80,13 @@ function table(columns: string[], rows: Json[][]): string {
   return [
     line(columns.map(escape)),
     line(Array<string>(width).fill('---')),
-    ...rows.map((r) => line(r.map(cell))),
+    ...rows.map((r, i) =>
+      line(
+        r.map((v, j) =>
+          links[i]?.col === j ? `[${cell(v)}](${links[i]!.to})` : cell(v),
+        ),
+      ),
+    ),
   ].join('\n');
 }
 
@@ -73,10 +96,7 @@ const quote = (s: string): string =>
     .map((l) => (l ? `> ${l}` : '>'))
     .join('\n');
 
-const entries = (v: Json | undefined): Props[] =>
-  toList(v)
-    .slice(0, MAX_ROWS)
-    .map((x) => (isProps(x) ? x : { value: x }));
+const address = (ref: string): string => encodePath(splitRef(ref).path);
 
 function code(s: string): string {
   const n = Math.max(2, ...[...s.matchAll(/`{3,}/gu)].map((m) => m[0].length));
@@ -90,6 +110,7 @@ export function toPlain(d: Doc | string, options: PlainOptions = {}): string {
   const src = doc.source;
   const values: Props = { ...defaults(doc.state), ...options.values };
   const saved = new Map(docAnswers(doc).map((a) => [a.name, a]));
+  const refs = options.refs && new Set(options.refs);
 
   /** Source between two offsets with the nodes inside made plain. */
   const range = (
@@ -155,6 +176,26 @@ export function toPlain(d: Doc | string, options: PlainOptions = {}): string {
       }
       return out + raw.slice(at);
     }
+    if (
+      (n.type === 'link' || n.type === 'image') &&
+      refs &&
+      refBinding(n.url)
+    ) {
+      const at = addresses.get(n);
+      const ref = boundRef(n.url, scope, refs);
+      const inner = range(
+        n.children ?? [],
+        n.start,
+        at?.start ?? n.end,
+        scope,
+        inEach,
+      );
+      if (!ref)
+        return n.type === 'image'
+          ? escape(n.alt ?? '')
+          : inner.replace(/^\[|\]\($/gu, '');
+      return at ? inner + address(ref) + src.slice(at.end, n.end) : raw;
+    }
     if (n.type === 'link' && !raw.startsWith('[')) return raw;
     return n.children ? range(n.children, n.start, n.end, scope, inEach) : raw;
   };
@@ -176,7 +217,7 @@ export function toPlain(d: Doc | string, options: PlainOptions = {}): string {
     if (n.broken)
       return n.body ? bodyOf(n, scope, inEach) : code(src.slice(l.at, n.end));
     const def = defOf(n.name, options.blocks);
-    const p = propsOf(n, scope, options.blocks);
+    const p = propsOf(n, scope, options.blocks, refs);
     const get = (k: string): string => escape(toText(own(p, k)));
     const label = escape(n.label ?? '');
     switch (n.name) {
@@ -238,8 +279,10 @@ export function toPlain(d: Doc | string, options: PlainOptions = {}): string {
         return all ? quote(all) : '';
       }
       case 'Embed': {
-        if (body) return body;
         const of = toText(own(p, 'of')).trim();
+        const inlined = of ? options.embed?.(of) : undefined;
+        if (inlined !== undefined) return inlined.trim();
+        if (body) return body;
         const t = resolveRef('', of);
         if (
           t.type === 'external' ||
@@ -257,7 +300,7 @@ export function toPlain(d: Doc | string, options: PlainOptions = {}): string {
       case 'Bars': {
         if (body) return body;
         const unit = n.name === 'Bars' ? get('unit') : '';
-        return entries(own(p, 'items'))
+        return figuresOf(p)
           .map((e) => {
             const name = escape(toText(own(e, 'label')));
             const note = escape(toText(own(e, 'note')));
@@ -268,7 +311,20 @@ export function toPlain(d: Doc | string, options: PlainOptions = {}): string {
       case 'Table': {
         if (body) return body;
         const t = tableOf(p);
-        return table(t.columns, t.rows);
+        const col = t.columns.indexOf('title');
+        const data = own(p, 'data');
+        if (!refs || col < 0 || !Array.isArray(data))
+          return table(t.columns, t.rows);
+        return table(
+          t.columns,
+          t.rows,
+          t.rows.map((_, i) => {
+            const r = data[i];
+            return isFileRecord(r) && refs.has(r['ref'] as string)
+              ? { col, to: address(r['ref'] as string) }
+              : undefined;
+          }),
+        );
       }
     }
     const custom = def ? options.fallback?.(n, p, body) : undefined;

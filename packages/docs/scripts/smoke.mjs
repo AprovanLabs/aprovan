@@ -18,6 +18,7 @@ try {
     'LICENSE',
     'dist/index.js',
     'dist/board-model.js',
+    'dist/data.js',
     'dist/THIRD-PARTY-NOTICES.md',
     'dist/types/index.d.ts',
     'spec/README.md',
@@ -40,6 +41,12 @@ try {
     pathToFileURL(join(home, 'dist/board-model.js')).href
   );
   assert.throws(() => boards.parseBoard('x'), docs.DocError);
+  const data = await import(pathToFileURL(join(home, 'dist/data.js')).href);
+  assert.throws(() => data.readData('a.json', '{'), docs.DocError);
+  assert.equal(
+    data.query({ match: '^b' }, 'a.md', data.snapshot({ 'b.md': 'x' })).refs[0],
+    'b.md',
+  );
   assert.ok(
     createRequire(join(app, 'x.js')).resolve(`${pkg.name}/spec/README.md`),
   );

@@ -10,6 +10,7 @@ import {
   type Props,
 } from './json.js';
 import type { Block, Form } from './parse.js';
+import { boundRef, isFileRecord, refBinding } from './sources.js';
 import {
   bindingOf,
   FORMATS,
@@ -86,6 +87,7 @@ const entries = (value: Schema): Schema => ({
     required: ['value'],
   },
 });
+const fields = { label: text, value: text, note: text };
 const control = (
   description: string,
   more: Record<string, Schema> = {},
@@ -118,12 +120,12 @@ export const CORE_BLOCKS: Readonly<BlockDefs> = {
   Metrics: {
     description: 'A row of labeled figures.',
     body: 'fallback',
-    props: object({ items: entries(scalar) }, ['items']),
+    props: object({ items: entries(scalar), ...fields }, ['items']),
   },
   Bars: {
     description: 'Horizontal bars scaled to the largest value.',
     body: 'fallback',
-    props: object({ items: entries(number), unit: text }, ['items']),
+    props: object({ items: entries(number), ...fields, unit: text }, ['items']),
   },
   Table: {
     description: 'A table from `data` records or from `columns` and `rows`.',
@@ -310,12 +312,24 @@ export const formatOf = (
 ): Schema['format'] =>
   def?.props?.properties ? own(def.props.properties, key)?.format : undefined;
 
-/** A block's props with variables filled in and types converted. */
-export function propsOf(b: Block, values: Props, extra?: BlockDefs): Props {
+/**
+ * A block's props with variables filled in and types converted. `refs` are
+ * the files queries returned, which `$item.ref` may name.
+ */
+export function propsOf(
+  b: Block,
+  values: Props,
+  extra?: BlockDefs,
+  refs?: Iterable<string>,
+): Props {
   const def = defOf(b.name, extra);
   const out: Props = {};
-  for (const [k, v] of Object.entries(b.props))
-    put(out, k, formatOf(def, k) ? v : resolveValue(v, values));
+  for (const [k, v] of Object.entries(b.props)) {
+    const f = formatOf(def, k);
+    if (f === 'ref' && refs && refBinding(v))
+      put(out, k, boundRef(v, values, refs) ?? '');
+    else put(out, k, f ? v : resolveValue(v, values));
+  }
   return def?.props ? (coerce(out, def.props) as Props) : out;
 }
 
@@ -331,7 +345,7 @@ export function readsVariable(v: Json, values?: Props): boolean {
 
 // ---- Meaning shared by every reader ----
 
-const MAX_EACH = 100;
+export const MAX_EACH = 500;
 export const MAX_ROWS = 500;
 
 /** Whether a `When` shows its content. */
@@ -364,6 +378,39 @@ export function holds(value: Json | undefined, is: Json | undefined): boolean {
 export const eachItems = (b: Block, values: Props): Json[] =>
   toList(resolveValue(own(b.props, 'items') ?? [], values)).slice(0, MAX_EACH);
 
+const fieldOf = (r: Props, k: string): Json | undefined =>
+  own(r, k) ?? lookup(r, k);
+
+/** The figures `Metrics` or `Bars` shows. */
+export function figuresOf(p: Props): Props[] {
+  const names = ['label', 'value', 'note']
+    .map((k) => [k, toText(own(p, k))] as const)
+    .filter(([, f]) => f);
+  return toList(own(p, 'items'))
+    .slice(0, MAX_ROWS)
+    .map((x) => {
+      const r = isProps(x) ? x : { value: x };
+      if (!names.length) return r;
+      const out: Props = {};
+      for (const k of ['label', 'value', 'note']) {
+        const v = own(r, k);
+        if (v !== undefined) out[k] = v;
+      }
+      for (const [k, f] of names) out[k] = fieldOf(r, f) ?? null;
+      return out;
+    });
+}
+
+/** The columns a table of file records shows unasked. */
+function fileColumns(records: Props[]): string[] {
+  const has = (k: string): boolean =>
+    records.some((r) => {
+      const v = own(r, k);
+      return Array.isArray(v) ? v.length > 0 : Boolean(v);
+    });
+  return ['title', ...['summary', 'tags'].filter(has)];
+}
+
 /** The columns and rows a `Table` shows. */
 export function tableOf(p: Props): { columns: string[]; rows: Json[][] } {
   const given = toList(own(p, 'columns')).map(toText);
@@ -372,12 +419,14 @@ export function tableOf(p: Props): { columns: string[]; rows: Json[][] } {
     const records = toList(data)
       .slice(0, MAX_ROWS)
       .map((d) => (isProps(d) ? d : { value: d }));
-    const columns = given.length ? given : Object.keys(records[0] ?? {});
+    const columns = given.length
+      ? given
+      : isFileRecord(records[0])
+        ? fileColumns(records)
+        : Object.keys(records[0] ?? {});
     return {
       columns,
-      rows: records.map((r) =>
-        columns.map((c) => own(r, c) ?? lookup(r, c) ?? null),
-      ),
+      rows: records.map((r) => columns.map((c) => fieldOf(r, c) ?? null)),
     };
   }
   return {

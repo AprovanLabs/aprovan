@@ -30,7 +30,14 @@ import {
   type Props,
 } from './json.js';
 import { blocksOf, type Block, type BlockNode } from './parse.js';
-import { bindingOf, defaults, isKnown, placeholders } from './values.js';
+import { sourcesOf } from './sources.js';
+import {
+  bindingOf,
+  defaults,
+  isKnown,
+  placeholders,
+  rootOf,
+} from './values.js';
 
 /** The props a widget may change, each with the values it accepts. */
 export type Editable = Record<string, Schema>;
@@ -266,10 +273,14 @@ export function updateProps(
   if (node.broken) fail(`This ${node.name} block is broken`);
 
   const values = defaults(doc.state);
+  const sources = sourcesOf(doc);
+  for (const name of Object.keys(sources)) put(values, name, null);
   const bound: [string, Value | null][] = [];
   const direct: Props = {};
   for (const [k, v] of checked(node, props, editable)) {
     const path = bindingOf(own(node.props, k));
+    if (path !== undefined && Object.hasOwn(sources, rootOf(path)))
+      fail(`${k} comes from data.${rootOf(path)} and can't be changed here`);
     if (path !== undefined && own(doc.state, path)?.saved) {
       const clash = bound.find(([n]) => n === path);
       if (clash && !equal(clash[1], v))

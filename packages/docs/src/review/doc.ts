@@ -805,6 +805,7 @@ const META: Record<string, string> = {
   tags: 'the tags',
   links: 'the links',
   state: 'the variables',
+  data: 'the data sources',
   import: 'the imports',
   doc: 'the format version',
 };

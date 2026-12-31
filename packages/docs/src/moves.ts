@@ -66,3 +66,7 @@ export function follower(
     return path + parts.suffix;
   };
 }
+
+/** Where a path ends up after `moves`. */
+export const destination = (moves: Moves): ((path: string) => string) =>
+  movedTo(moves);
