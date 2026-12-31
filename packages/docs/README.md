@@ -259,6 +259,18 @@ Controls bound to saved variables write through `host.files.write`, or through a
 
 A `Host` supplies files and navigation. `Views` adds what the app draws itself: `blocks` by name and `files` for kinds of files. The same views serve documents, decks, and whiteboards. `Overlays` attach a color, a mark, and trailing content to sections. `Saves` in the core keeps autosave and conflicts for open files. `parse(source, { lenient: true })` also reads unquoted lists and `::When` … `::`.
 
+### Edit documents
+
+`@aprovan/docs/edit` is a block editor that loads on demand. Source nobody touched is saved exactly as written.
+
+```tsx
+import { Editor } from '@aprovan/docs/edit';
+
+<Editor path="guide/intro.md" version={{ text, rev }} overlays={overlays} actions={(s) => <Comment on={s} />} />;
+```
+
+It takes the same `overlays` and `marks` as `<Document>`. Host blocks with `insert` appear in the slash menu. `create` and `upload` let people add new files.
+
 ### Draw on whiteboards
 
 `@aprovan/docs/board` shows and edits whiteboards with Excalidraw 0.18.1, an optional peer dependency that loads only when a board is shown. Add `boardAssets()` from `@aprovan/docs/vite` to the Vite config to serve its fonts with the app.
@@ -294,6 +306,7 @@ Cards use the same `Views` as documents. Elements with a `choice` get a control,
 | `/view` | `DocsProvider`, `Document`, `Deck`, `Embed`, `Excerpt`, `FileContent`, `DocScope`, `Nodes`, `BlockContent`, `useDocs`, `useScope`, `useSaver` |
 | `/widgets` | `widgets`, `blockCalls`, `Scheduler`, `Slots`, `Pause` |
 | `/data` | `load`, `loadFrom`, `loadSources`, `query`, `affects`, `snapshot`, `readData`, `select`, `passes`, `natural`, `countWords` |
+| `/edit` | `Editor`, `preloadEditor` |
 | `/board` | `Board`, `BoardPreview`, `boards`, `setBoardAssets` |
 | `/vite` | `boardAssets` |
 | `/board-model` | `parseBoard`, `writeBoard`, `expandBoard`, `shortenBoard`, `patchBoard`, `mergeBoards`, `blockIn`, `embedIn`, `embedFields`, `boardRefs`, `relinkBoard`, `followBoardMoves`, `describeBoard`, `framesOf`, `cardSize`, `boxOf`, `freeSpot`, `choiceIn`, `boardAnswers`, `chooseOnBoard`, `showValue` |

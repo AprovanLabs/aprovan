@@ -16,9 +16,16 @@ const entries = { index: 'src/index.ts', 'board-model': 'src/board/index.ts' };
 const tools = {};
 for (const [name, target] of Object.entries(pkg.exports))
   if (target.import && name !== '.' && name !== './board-model')
-    (name === './vite' ? tools : entries)[name.slice(2)] = target.types
+  {
+    const file = target.types
       .replace('./dist/types/', 'src/')
       .replace('.d.ts', '.ts');
+    (name === './vite' ? tools : entries)[name.slice(2)] = existsSync(
+      join(root, file),
+    )
+      ? file
+      : `${file}x`;
+  }
 
 const { metafile } = await build({
   absWorkingDir: root,
@@ -37,6 +44,13 @@ const { metafile } = await build({
   external: peers.flatMap((p) => [p, `${p}/*`]),
   define: { 'process.env.NODE_ENV': '"production"' },
   minifySyntax: true,
+  // These CommonJS shims require React, which an ES bundle can't.
+  alias: {
+    'use-sync-external-store/shim': './scripts/store-shim.mjs',
+    'use-sync-external-store/shim/with-selector': './scripts/selector-shim.mjs',
+    'use-sync-external-store/shim/index.js': './scripts/store-shim.mjs',
+    'use-sync-external-store/shim/with-selector.js': './scripts/selector-shim.mjs',
+  },
   legalComments: 'none',
   metafile: true,
   logLevel: 'warning',
@@ -49,6 +63,10 @@ if (outside.length)
   throw new Error(
     `The bundle imports ${outside.map((i) => i.path).join(', ')}`,
   );
+for (const f of Object.keys(metafile.outputs))
+  if (/__require\(["']react/.test(readFileSync(join(root, f), 'utf8')))
+    throw new Error(`${f} requires React at run time`);
+
 // The core must load without any peer.
 const needs = (file, seen = new Set()) => {
   if (seen.has(file)) return [];

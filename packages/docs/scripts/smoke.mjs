@@ -20,6 +20,7 @@ try {
     'dist/board-model.js',
     'dist/data.js',
     'dist/view.js',
+    'dist/edit.js',
     'dist/board.js',
     'dist/vite.js',
     'dist/styles.css',
