@@ -120,10 +120,19 @@ box/zolvery/storage.sh test -- docker run --rm \
    box/zolvery/deploy.sh deploy ~/zolvery --storage cloud --yes
    ```
 
-   The host stops the server, saves and uploads a final backup, restores it
-   into DSQL and S3, runs `migrate --yes`, and starts the server. The site is
-   down meanwhile. If any step fails, the host restores that backup locally
+   While the site is still up, the host builds the schema in DSQL, which can
+   take several minutes. It runs `migrate --yes` against an empty scratch
+   volume and then discards that volume. If the build fails, nothing has
+   changed and rerunning the command continues it.
+
+   The host then stops the server, saves and uploads a final backup, restores
+   it into DSQL and S3, runs `migrate --yes`, and starts the server. The site
+   is down meanwhile. If any step fails, the host restores that backup locally
    and starts the server as before.
+
+   `restore` and `migrate` print their progress and have no time limit. A
+   deploy or restore that involves remote storage keeps running on the box if
+   the connection drops. Its output is then in `/srv/zolvery/job.*.log`.
 4. Check sign-in, a move, a published game, and a profile picture, then run
    `deploy.sh backup --yes`.
 
