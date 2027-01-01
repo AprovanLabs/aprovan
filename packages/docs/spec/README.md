@@ -13,6 +13,7 @@ This is a draft. While the specification is at 0.x it may change. Documents writ
 - [Staged decks](slides.md) add a fixed stage, layouts, and themes to decks.
 - [Sheets](sheets.md) describes workbooks with formulas.
 - [Widgets](widgets.md) describes widget definitions, computed outputs, fallbacks, and `Chart`.
+- [Package transfer](packages.md) covers importing and exporting packages as zip files.
 
 ## 1. Files
 
