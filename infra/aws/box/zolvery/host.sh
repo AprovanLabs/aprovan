@@ -97,17 +97,46 @@ cut_short() {
 # from before. Meanwhile remote storage may hold a schema that the configured
 # release can't read, and no server has written anything since. Moves between
 # storages have `moving` for this.
+# The mark's second line records the stopped container and when it last
+# started. Once that differs, a server may have run and the mark is void.
+starts() {
+  local ids id
+  ids="$(app ps -a -q zolvery)" || return 1
+  for id in $ids; do
+    docker inspect -f '{{.Id}} {{.State.StartedAt}} {{.State.Running}}' "$id" || return 1
+  done | sort | paste -sd' ' -
+}
+recorded() { head -n 1 migrating; }
+# 0 while the mark holds, 1 once it is void, 2 when Docker can't say.
+holds() {
+  local now
+  [ -f migrating ] || return 1
+  now="$(starts)" || return 2
+  [ "$now" = "$(sed -n 2p migrating)" ] && [[ " $now " != *" true "* ]]
+}
+# Removes a void mark for good. Call with the lock held.
+settle() {
+  local rc=0
+  [ -f migrating ] || return 0
+  holds || rc=$?
+  [ "$rc" = 1 ] || return 0
+  rm -f migrating
+  echo "zolvery: the server was started or removed since an unfinished deploy, so its backup is no longer offered" >&2
+}
 # Call only once the server is stopped. An earlier mark keeps its backup.
 mark_migrating() {
+  local now
+  settle
   [ ! -f migrating ] || return 0
-  echo "$1" >migrating.new && mv migrating.new migrating
+  now="$(starts)" || return 1
+  printf '%s\n%s\n' "$1" "$now" >migrating.new && mv migrating.new migrating
 }
-# True while that mark holds. A server started by hand since then voids it.
-stranded() {
-  local ids
-  [ -f migrating ] || return 1
-  ids="$(app ps -q --status running --status restarting zolvery)" || return 1
-  [ -z "$ids" ]
+# Warns when the backup about to replace the data isn't the one recorded.
+compare() {
+  local was
+  holds || return 0
+  was="$(recorded)"
+  [ "$1" = "$was" ] || echo "zolvery: WARNING: restoring $1, but the unfinished deploy recorded $was as the backup from before it" >&2
 }
 # Starts the server. It may write new data from here on.
 launch() { rm -f migrating && app up -d "$@"; }
@@ -428,6 +457,10 @@ case "${1:-}" in
     undo() { for f in $kept; do if [ -f "previous/$f" ]; then cp -p "previous/$f" "$f"; else rm -f "$f"; fi; done; }
 
     saved="" escape=0
+    chosen="$(cat "$in/restore.name" 2>/dev/null || echo NAME)"
+    # Before anything here stops a server that someone started by hand.
+    settle
+    [ ! -f "$in/restore.tar.gz" ] || compare "$chosen"
     VIA="$(live)"
     if [ -f moving ]; then
       # Only an explicit restore gets here. What is there now is incomplete.
@@ -439,10 +472,10 @@ case "${1:-}" in
       # After an unfinished deploy the server stays stopped, so the way out stays open.
       resume() { [ "$move" = 0 ] || [ -f migrating ] || launch --wait --wait-timeout 120 || true; die "$1"; }
       stuck="could not back up the current data, so nothing changed"
-      [ ! -f migrating ] || stuck="$stuck. An earlier deploy did not finish. Deploy with --restore $(cat migrating)"
+      ! holds || stuck="$stuck. An earlier deploy did not finish. Deploy with --restore $(recorded)"
       if [ "$was" = cloud ] && [ -f "$in/restore.tar.gz" ] && ! saved="$(save "$old")"; then
         # Leaving broken remote storage, or finishing a restore or deploy cut short, must stay possible.
-        [ "$want" = local ] || cut_short || stranded || resume "$stuck"
+        [ "$want" = local ] || cut_short || holds || resume "$stuck"
         echo "zolvery: could not back up remote storage. Continuing with the chosen backup" >&2
         saved="" escape=1
       else
@@ -485,7 +518,6 @@ case "${1:-}" in
     (vet compose.yml) || { back; exit 1; }
 
     VIA="$(live)"
-    chosen="$(cat "$in/restore.name" 2>/dev/null || echo NAME)"
     within=0
     [ "$was" != cloud ] || [ "$move" = 1 ] || within=1
     point=${saved##*/}
@@ -559,7 +591,7 @@ case "${1:-}" in
     edge up -d --force-recreate
     ;;
 
-  prune) lock; prune; [ "$uncleared" = 0 ] ;;
+  prune) lock; settle; prune; [ "$uncleared" = 0 ] ;;
 
   backup)
     lock
@@ -586,6 +618,8 @@ case "${1:-}" in
     [ "${3:-}" = --yes ] || exit 0
     [ ! -f moving ] || die "a move between storages was interrupted. Use deploy --storage --restore"
     VIA="$(live)"
+    settle
+    compare "$(cat "$2/restore.name" 2>/dev/null || echo NAME)"
     app stop
     if docker volume inspect zolvery_data >/dev/null 2>&1 && ! save "$img" >/dev/null; then
       echo "zolvery: the current data could not be saved" >&2
@@ -602,7 +636,13 @@ case "${1:-}" in
     echo "Image: $(image)"
     echo "Storage: $(mode)"
     [ ! -f moving ] || echo "A move between storages was INTERRUPTED. Deploy with --storage and --restore $(cat moving)"
-    [ ! -f migrating ] || echo "A deploy stopped the server to change remote storage and has NOT started it again. If no deploy is running, deploy with --restore $(cat migrating)"
+    if [ -f migrating ]; then
+      # Leave a mark alone while an operation holds the lock.
+      (exec 8>.lock; ! flock -n 8 || settle) 2>/dev/null || true
+      rc=0; holds || rc=$?
+      [ "$rc" != 0 ] || echo "A deploy stopped the server to change remote storage and has NOT started it again. If no deploy is running, deploy with --restore $(recorded)"
+      [ "$rc" != 2 ] || echo "Could not check whether an unfinished deploy's backup still applies"
+    fi
     [ ! -f leftover.at ] || echo "A copy remains in remote storage until $(date -u -d "@$(($(cat leftover.at) + LEFT_DAYS * 86400))" '+%F %R UTC')"
     if [ -n "$(setting zolvery.env OPENROUTER_API_KEY)" ]; then echo "AI game building: on"; else echo "AI game building: off"; fi
     docker ps -a --filter name=^zolvery --format '{{.Names}} {{.Status}}'
