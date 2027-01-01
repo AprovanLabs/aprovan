@@ -332,12 +332,15 @@ vet() {
     ))' >/dev/null || die "compose.yml or zolvery.env breaks the tenant's limits (one service, 200 MB, 0.5 CPU, ORIGIN=https://$DOMAIN, FRAME_ORIGIN empty or https://frames.$DOMAIN)"
 }
 
-# Sets OPENROUTER_API_KEY in zolvery.env, or removes it when empty.
-set_ai() {
+# The single-line keys deploy.sh manages: the flag and file name, then the setting.
+PLAIN_KEYS="ai:OPENROUTER_API_KEY flags:POSTHOG_SECRET_KEY"
+plain_label() { if [ "$1" = ai ]; then echo "AI game building"; else echo "Feature flag reading"; fi; }
+# Sets key $2 in zolvery.env to $3, or removes it when empty.
+set_plain() {
   local f=$1
   # awk ends every line, even when the file's last one has no newline.
-  { awk '!/^[[:space:]]*(export[[:space:]]+)?OPENROUTER_API_KEY[[:space:]]*[=:]/' "$f"
-    [ -z "$2" ] || printf 'OPENROUTER_API_KEY=%s\n' "$2"; } >"$f.new"
+  { awk -v re="^[[:space:]]*(export[[:space:]]+)?$2[[:space:]]*[=:]" '$0 !~ re' "$f"
+    [ -z "$3" ] || printf '%s=%s\n' "$2" "$3"; } >"$f.new"
   mv "$f.new" "$f"
 }
 
@@ -538,15 +541,18 @@ case "${1:-}" in
     fi
     [ ! -f "$in/zolvery.env" ] || install -m 600 "$in/zolvery.env" zolvery.env
     [ -f zolvery.env ] || { back; die "the first deploy needs --env FILE"; }
-    # The AI key changes only when asked, even if --env replaces the other settings.
-    if [ -f "$in/ai" ]; then
-      ai="$(cat "$in/ai")"
-      [[ "$ai" =~ ^[A-Za-z0-9_-]{0,200}$ ]] || { back; die "bad AI key"; }
-      set_ai zolvery.env "$ai"
-    elif [ -f "$in/zolvery.env" ]; then
-      ai="$(setting previous/zolvery.env OPENROUTER_API_KEY)"
-      [ -z "$ai" ] || set_ai zolvery.env "$ai"
-    fi
+    # These keys change only when asked, even if --env replaces the other settings.
+    for k in $PLAIN_KEYS; do
+      if [ -f "$in/${k%%:*}" ]; then
+        key="$(cat "$in/${k%%:*}")"
+        [[ "$key" =~ ^[A-Za-z0-9_-]{0,200}$ ]] || { back; die "bad ${k#*:}"; }
+        [ "${k%%:*}" != flags ] || [[ -z "$key" || "$key" == phs_* ]] || { back; die "bad ${k#*:}"; }
+        set_plain zolvery.env "${k#*:}" "$key"
+      elif [ -f "$in/zolvery.env" ]; then
+        key="$(setting previous/zolvery.env "${k#*:}")"
+        [ -z "$key" ] || set_plain zolvery.env "${k#*:}" "$key"
+      fi
+    done
     # The same holds for the Apple keys.
     for k in $APPLE_KEYS; do
       if [ -f "$in/${k%%:*}" ]; then
@@ -593,11 +599,12 @@ case "${1:-}" in
       [ ! -f previous/zolvery.env ] || set_storage previous/zolvery.env ""
       [ "$want" = cloud ] || [ ! -f leftover.at ] || [ "$move" = 0 ] || echo "Back on local storage. The copy in remote storage is removed in $LEFT_DAYS days"
       [ ! -f "$in/host.sh" ] || { install -m 700 "$in/host.sh" host.sh.new && mv host.sh.new host.sh; }
-      if [ -f "$in/ai" ]; then
+      for k in $PLAIN_KEYS; do
+        [ -f "$in/${k%%:*}" ] || continue
         # No earlier key stays behind on the box.
-        [ ! -f previous/zolvery.env ] || set_ai previous/zolvery.env ""
-        if [ -n "$ai" ]; then echo "AI game building is on"; else echo "AI game building is off"; fi
-      fi
+        [ ! -f previous/zolvery.env ] || set_plain previous/zolvery.env "${k#*:}" ""
+        if [ -s "$in/${k%%:*}" ]; then echo "$(plain_label "${k%%:*}") is on"; else echo "$(plain_label "${k%%:*}") is off"; fi
+      done
       for k in $APPLE_KEYS; do
         [ -f "$in/${k%%:*}" ] || continue
         [ ! -f previous/zolvery.env ] || set_apple previous/zolvery.env "${k#*:}" ""
@@ -698,7 +705,9 @@ case "${1:-}" in
       [ "$rc" != 2 ] || echo "Could not check whether an unfinished deploy's backup still applies"
     fi
     [ ! -f leftover.at ] || echo "A copy remains in remote storage until $(date -u -d "@$(($(cat leftover.at) + LEFT_DAYS * 86400))" '+%F %R UTC')"
-    if [ -n "$(setting zolvery.env OPENROUTER_API_KEY)" ]; then echo "AI game building: on"; else echo "AI game building: off"; fi
+    for k in $PLAIN_KEYS; do
+      if [ -n "$(setting zolvery.env "${k#*:}")" ]; then echo "$(plain_label "${k%%:*}"): on"; else echo "$(plain_label "${k%%:*}"): off"; fi
+    done
     for k in $APPLE_KEYS; do
       if [ -n "$(setting zolvery.env "${k#*:}_KEY_ID")" ]; then echo "$(apple_label "${k#*:}"): on"; else echo "$(apple_label "${k#*:}"): off"; fi
     done

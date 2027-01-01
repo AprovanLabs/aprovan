@@ -191,6 +191,38 @@ key on while any player has an Apple identity, so that deleting their account
 still ends it. `--apple-signin off` removes the key and is refused while
 `SIGN_IN_PROVIDERS` includes `apple`.
 
+## Feature flags
+
+Zolvery reads its [feature flags](../../../../docs/feature-flags.md) from
+PostHog once a deploy gives it a key. Without one, every flag is off.
+
+1. Create a project secret API key in PostHog labeled `zolvery-production`,
+   with the **Local feature flag evaluation** preset. It starts with `phs_`.
+   The public `phc_` project token doesn't work.
+2. Store it like the AI key:
+
+   ```bash
+   (printf 'PostHog key: '; read -rs K; echo; printf %s "$K" |
+     aws ssm put-parameter --region REGION --type SecureString --tier Standard \
+       --value file:///dev/stdin --name /aprovan/prd/zolvery/posthog-secret-key) # pragma: allowlist secret
+   ```
+
+3. Deploy the commit that is running, or a newer one:
+
+   ```bash
+   box/zolvery/deploy.sh deploy ~/zolvery --flags on --yes
+   ```
+
+`deploy` checks that PostHog accepts the key, lists the `zolvery-` flags
+enabled there, and sets `POSTHOG_SECRET_KEY` in `zolvery.env` on the box.
+`POSTHOG_HOST` stays unset, so the server uses `us.i.posthog.com`, which it
+reaches on port 443. Flags enabled in PostHog take effect within a minute.
+`/moderation/settings` shows when the server last read them.
+
+The key is kept, replaced, and removed like the AI key. `--env` files must
+leave `POSTHOG_SECRET_KEY` and `POSTHOG_HOST` out. `--flags off` removes the
+key, which turns every flag off. If a key leaks, delete it in PostHog.
+
 ## Backups
 
 The timer `zolvery-backup.timer` runs daily at 07:30 UTC. It takes a backup

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Hosts Zolvery on the shared box. See README.md. Changes need --yes.
 #   deploy.sh setup [--yes]                        Tenant, backup bucket and key, proxy, timer
-#   deploy.sh deploy CHECKOUT [--env FILE] [--ai on|off] [--apns on|off] [--apple-signin on|off] [--restore NAME] [--yes]
+#   deploy.sh deploy CHECKOUT [--env FILE] [--ai on|off] [--apns on|off] [--apple-signin on|off] [--flags on|off] [--restore NAME] [--yes]
 #                                                  Build and roll out a Zolvery checkout
 #     --storage cloud|local                        Move its data to or from DSQL and S3
 #   deploy.sh serve [--yes]                        Start the proxy once DNS points here
@@ -17,6 +17,7 @@ STACK=prd-use2-zolvery-backups
 DOMAIN=zolvery.com
 IP_NAME=prd-use2-box-ip
 AI_PARAM=/aprovan/prd/zolvery/open-router-api-key # pragma: allowlist secret
+FLAGS_PARAM=/aprovan/prd/zolvery/posthog-secret-key # pragma: allowlist secret
 # Outside the prefix the website deploy role can read.
 # Each Apple key is NAME-key-id and NAME-private-key here.
 APPLE_PARAMS=/zolvery-secrets/prd
@@ -24,7 +25,7 @@ APPLE_SIGNIN_CLIENT=app.aprovan.zolvery.signin # pragma: allowlist secret
 die() { echo "zolvery: $*" >&2; exit 1; }
 usage() { sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
 
-yes=0 envfile="" from="" ai="" apns="" apple="" storage="" args=()
+yes=0 envfile="" from="" ai="" apns="" apple="" flags="" storage="" args=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --yes) yes=1 ;;
@@ -32,6 +33,7 @@ while [ $# -gt 0 ]; do
     --ai) ai="${2:-}"; [[ "$ai" =~ ^(on|off)$ ]] || die "--ai needs on or off"; shift ;;
     --apns) apns="${2:-}"; [[ "$apns" =~ ^(on|off)$ ]] || die "--apns needs on or off"; shift ;;
     --apple-signin) apple="${2:-}"; [[ "$apple" =~ ^(on|off)$ ]] || die "--apple-signin needs on or off"; shift ;;
+    --flags) flags="${2:-}"; [[ "$flags" =~ ^(on|off)$ ]] || die "--flags needs on or off"; shift ;;
     --storage) storage="${2:-}"; [[ "$storage" =~ ^(cloud|local)$ ]] || die "--storage needs cloud or local"; shift ;;
     --restore) from="${2:?--restore needs a backup name}"; shift ;;
     *) args+=("$1") ;;
@@ -44,6 +46,7 @@ cmd="${1:-}"
 [ -z "$ai" ] || [ "$cmd" = deploy ] || die "--ai goes with deploy"
 [ -z "$apns" ] || [ "$cmd" = deploy ] || die "--apns goes with deploy"
 [ -z "$apple" ] || [ "$cmd" = deploy ] || die "--apple-signin goes with deploy"
+[ -z "$flags" ] || [ "$cmd" = deploy ] || die "--flags goes with deploy"
 [ -z "$storage" ] || [ "$cmd" = deploy ] || die "--storage goes with deploy"
 
 umask 077
@@ -123,6 +126,25 @@ ai_key() {
   echo "OpenRouter accepts the key. Its credit limit is $limit."
   printf '%s\n' "$key" >"$TMP/in/ai"
 }
+# Reads the PostHog key into $TMP/in/flags once PostHog accepts it.
+flags_key() {
+  local key code on
+  key="$(secret "$FLAGS_PARAM")" || die "could not read $FLAGS_PARAM"
+  [[ "$key" != phc_* ]] ||
+    die "$FLAGS_PARAM holds a public phc_ project token. Store a phs_ project secret API key there"
+  [[ "$key" =~ ^phs_[A-Za-z0-9_-]{16,196}$ ]] ||
+    die "$FLAGS_PARAM is not a PostHog project secret API key starting with phs_"
+  code="$(printf 'header = "Authorization: Bearer %s"\n' "$key" |
+    curl -q -sS -K - --max-time 20 -o "$TMP/flags.json" -w '%{http_code}' https://us.i.posthog.com/flags/definitions)" ||
+    die "could not reach PostHog"
+  [ "$code" = 200 ] || die "PostHog refused the key in $FLAGS_PARAM ($code)"
+  on="$(jq -er '.flags | select(type == "array")
+    | map(select(.active != false and .deleted != true) | .key | strings | select(startswith("zolvery-")))
+    | join(", ")' "$TMP/flags.json" 2>/dev/null)" || die "PostHog sent no list of flags"
+  rm -f "$TMP/flags.json"
+  echo "PostHog accepts the key. Zolvery flags enabled there: ${on:-none}."
+  printf '%s\n' "$key" >"$TMP/in/flags"
+}
 # Reads Apple key $1 into $TMP/in/$1 as the settings Zolvery takes under prefix $2.
 apple_key() {
   local id raw key ids="$APPLE_PARAMS/$1-key-id" keys="$APPLE_PARAMS/$1-private-key"
@@ -186,7 +208,7 @@ case "$cmd" in
     ;;
 
   deploy)
-    src="${1:?usage: deploy CHECKOUT [--env FILE] [--ai on|off] [--apns on|off] [--apple-signin on|off] [--yes]}"
+    src="${1:?usage: deploy CHECKOUT [--env FILE] [--ai on|off] [--apns on|off] [--apple-signin on|off] [--flags on|off] [--yes]}"
     [ -f "$src/deploy/Dockerfile" ] || die "$src is not a Zolvery checkout"
     [ -z "$(git -C "$src" status --porcelain)" ] || die "$src has uncommitted changes"
     tag="zolvery:$(git -C "$src" rev-parse --short=12 HEAD)"
@@ -206,6 +228,10 @@ case "$cmd" in
         die "leave APNS_KEY_ID and APNS_PRIVATE_KEY out of $envfile. Use --apns on or --apns off"
       ! grep -Eq '^[[:space:]]*(export[[:space:]]+)?APPLE_SIGNIN_(CLIENT_ID|KEY_ID|PRIVATE_KEY)[[:space:]]*[=:][[:space:]]*[^[:space:]]' "$envfile" ||
         die "leave the APPLE_SIGNIN_ settings out of $envfile. Use --apple-signin on or --apple-signin off"
+      ! grep -Eq '^[[:space:]]*(export[[:space:]]+)?POSTHOG_SECRET_KEY[[:space:]]*[=:][[:space:]]*[^[:space:]]' "$envfile" ||
+        die "leave POSTHOG_SECRET_KEY out of $envfile. Use --flags on or --flags off"
+      ! grep -Eq '^[[:space:]]*(export[[:space:]]+)?POSTHOG_HOST[[:space:]]*[=:][[:space:]]*[^[:space:]]' "$envfile" ||
+        die "leave POSTHOG_HOST out of $envfile. The key is checked against the default host"
       managed="$(sed -n 's/^\([A-Z0-9_]*\)=.*/\1/p' "$HERE/storage.env" | paste -sd'|' -)"
       ! grep -Eq "^[[:space:]]*(export[[:space:]]+)?($managed|ZOLVERY_DSQL_[A-Z_]*|ZOLVERY_S3_[A-Z_]*|AWS_[A-Z_]*)[[:space:]]*[=:][[:space:]]*[^[:space:]]" "$envfile" ||
         die "leave storage settings and AWS keys out of $envfile. Use --storage cloud or --storage local"
@@ -218,12 +244,20 @@ case "$cmd" in
     esac
     apple_plan apns APNS "$apns" "iPhone notifications"
     apple_plan apple-signin APPLE_SIGNIN "$apple" "Sign in with Apple"
+    case "$flags" in
+      on)
+        grep -rqs POSTHOG_SECRET_KEY "$src/apps/server/src" || die "$tag predates POSTHOG_SECRET_KEY"
+        stored "$FLAGS_PARAM"; note="$note, turning on feature flags with the key in $FLAGS_PARAM"
+        ;;
+      off) : >"$TMP/in/flags"; note="$note, turning off feature flags" ;;
+    esac
     case "$storage" in
       cloud) "$HERE/storage.sh" env >/dev/null; note="$note, keeping its data in Aurora DSQL and S3 (moved there if it is local)" ;;
       local) note="$note, keeping its data on the box (moved back if it is remote)" ;;
     esac
     approve "Build $tag here and roll it out on the box$note${from:+, replacing its data with $from}."
     [ "$ai" != on ] || ai_key
+    [ "$flags" != on ] || flags_key
     [ "$apns" != on ] || apple_key apns APNS
     if [ "$apple" = on ]; then
       apple_key apple-signin APPLE_SIGNIN
