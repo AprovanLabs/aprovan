@@ -17,10 +17,8 @@ const PREFIX = new RegExp(`^/aprovan/${ENV}/[a-z][a-z0-9]*$`);
 const KEPT = new Set([
   "aprovan-glb-billing",
   "Lahilo-Production",
-  "prd-use2-zolvery",
   "prd-use2-zolvery-backups",
   "prd-use2-zolvery-storage",
-  "test-use2-zolvery",
   "test-use2-zolvery-storage",
   "zolvery-storage-test",
   "zolvery-storage-test-budget",

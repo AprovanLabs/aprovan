@@ -34,7 +34,9 @@ Resources:
       # schedule. Recovery history here would be a second copy of deleted data.
       RecoveryPeriodInDays: 0
       Tags:
-        - { Key: Name, Value: prd-use2-zolvery }
+        - { Key: Name, Value: zolvery-prd-use2-storage }
+        - { Key: project, Value: zolvery }
+        - { Key: environment, Value: prd }
         - { Key: app, Value: zolvery }
 
   # Unversioned, so a deleted file is gone at once. Backups hold their own copy.
