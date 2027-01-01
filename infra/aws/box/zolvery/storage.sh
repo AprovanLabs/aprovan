@@ -15,6 +15,8 @@ REGION=us-east-2 # pragma: allowlist secret
 STACK=prd-use2-zolvery-storage
 TEST_STACK=test-use2-zolvery-storage
 IP_NAME=prd-use2-box-ip
+# The Cognito pool `zolvery-players`. Accounts are tied to it, so it is fixed.
+POOL=${REGION}_xu3V9tzku
 KEY_PARAM=/aprovan/prd/zolvery/storage-key # pragma: allowlist secret
 ROLE=zolvery
 SCHEMA=zolvery
@@ -99,8 +101,11 @@ case "$cmd" in
   setup)
     ip="$(aws lightsail get-static-ip --static-ip-name "$IP_NAME" --output json | jq -er '.staticIp | select(.isAttached) | .ipAddress')" ||
       die "the static IP $IP_NAME is not attached"
-    approve "Create or update stack $STACK: a DSQL cluster and a private bucket, usable from $ip only."
-    stack "$STACK" storage.yml CAPABILITY_IAM "SourceCidr=$ip/32"
+    name="$(aws cognito-idp describe-user-pool --user-pool-id "$POOL" --query UserPool.Name --output text)" ||
+      die "could not find the user pool $POOL"
+    [ "$name" = zolvery-players ] || die "$POOL is not the zolvery-players pool"
+    approve "Create or update stack $STACK: a DSQL cluster and a private bucket, usable from $ip only, and let the server remove users of the pool $POOL."
+    stack "$STACK" storage.yml CAPABILITY_IAM "SourceCidr=$ip/32" "UserPool=$POOL"
     o="$(outputs "$STACK")"
     admin grant "$(get Endpoint)" "$(get ServerArn)" "$ROLE" "$SCHEMA"
     echo "Ready: $(get Endpoint), s3://$(get Bucket)"

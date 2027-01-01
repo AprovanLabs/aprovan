@@ -26,7 +26,8 @@ connect to DSQL as admin.
 - One IAM user. Its key works only from the box's static IPv4 address and
   allows `dsql:DbConnect` on that cluster, `s3:ListBucket` on that bucket, and
   `s3:GetObject`, `s3:PutObject`, and `s3:DeleteObject` on its objects. It
-  also allows the [report emails](#report-emails).
+  also allows the [report emails](#report-emails) and
+  [removing sign-in users](#removing-sign-in-users).
 - The alarm `zolvery-storage-usage`, which emails the account's billing alert
   topic when the cluster uses more than 40,000 DPU in 24 hours, about $10 a
   month. It never cuts the site off.
@@ -223,6 +224,20 @@ To send elsewhere, change `ses:Recipients` in `storage.yml` and run
 `storage.sh setup --yes` first. Confirm that the address receives mail, because
 SES drops later mail to an address that bounced. On local storage the key is
 absent, so the server starts with email off. Validation storage can't send.
+
+## Removing sign-in users
+
+With `COGNITO_ADMIN_DELETE=1`, set through `--env`, Zolvery removes the Cognito
+users that deleted accounts left behind, such as suspended accounts deleted
+after 30 days. The server's key may call `cognito-idp:ListUsers` and
+`cognito-idp:AdminDeleteUser` on the `zolvery-players` pool only.
+
+IAM can't limit those calls to particular users, so whoever holds the key on
+the box can list and delete every user of that pool. Cognito keeps no copy of
+deleted users. To withdraw the permission, remove the statement from
+`storage.yml` and run `storage.sh setup --yes`. On local storage the key is
+absent and removals wait until the data is back on remote storage. Validation
+storage has no such permission.
 
 ## Rotate the key
 

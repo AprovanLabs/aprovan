@@ -6,6 +6,10 @@ Parameters:
     Type: String
     AllowedPattern: '^(\d{1,3}\.){3}\d{1,3}/32$'
     Description: The box's static address.
+  UserPool:
+    Type: String
+    AllowedPattern: '^[a-z0-9-]+_[0-9A-Za-z]+$'
+    Description: The Cognito user pool whose users the server may remove.
   AlertTopic:
     Type: String
     Default: ''
@@ -69,8 +73,8 @@ Resources:
             Condition: { Bool: { 'aws:SecureTransport': 'false' } }
 
   # The server's key. It connects to this cluster as the `zolvery` database
-  # role, uses objects in this bucket, and sends email to one address, from
-  # the box alone.
+  # role, uses objects in this bucket, sends email to one address, and removes
+  # sign-in users of deleted accounts, from the box alone.
   Server:
     Type: AWS::IAM::User
     Properties:
@@ -103,6 +107,12 @@ Resources:
                   # ForAllValues alone would allow a request without recipients.
                   'Null': { 'ses:Recipients': 'false' }
                   IpAddress: { 'aws:SourceIp': !Ref SourceCidr }
+              # Removes users left by deleted accounts. IAM can't narrow this
+              # to particular users of the pool.
+              - Effect: Allow
+                Action: [cognito-idp:ListUsers, cognito-idp:AdminDeleteUser]
+                Resource: !Sub 'arn:aws:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/${UserPool}'
+                Condition: { IpAddress: { 'aws:SourceIp': !Ref SourceCidr } }
 
   # DSQL has no spending cap. This only warns; it never cuts off the live site.
   Usage:

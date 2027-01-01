@@ -295,7 +295,8 @@ An empty volume has no record of deletions.
 
 If Cognito fails while a player deletes their account, the Cognito user
 remains and the record lists it. The file is absent when there is nothing
-recorded.
+recorded. With `COGNITO_ADMIN_DELETE=1` the server removes these users itself
+within about ten minutes; see [STORAGE.md](STORAGE.md#removing-sign-in-users).
 
 ```bash
 docker exec zolvery-zolvery-1 cat /data/deletions.jsonl |
