@@ -1,4 +1,4 @@
-import { own, type Json } from './json.js';
+import { isProps, own, type Json } from './json.js';
 import type { Span } from './markdown.js';
 import {
   isBlock,
@@ -56,6 +56,13 @@ export function sections(doc: Doc): Section[] {
 export function anchor(doc: Doc, hash: string): Span | undefined {
   const s = sections(doc).find((x) => x.id === hash);
   if (s) return { start: s.start, end: s.end };
+  // A Slide block's id names its whole slide.
+  if (isProps(own(doc.meta, 'deck'))) {
+    const slide = slides(doc).find((x) =>
+      x.nodes.some((n) => isBlock(n) && n.name === 'Slide' && n.id === hash),
+    );
+    if (slide) return { start: slide.start, end: slide.end };
+  }
   let hit: Span | undefined;
   walk(doc.children, (n) => {
     if (!hit && isBlock(n) && n.id === hash)

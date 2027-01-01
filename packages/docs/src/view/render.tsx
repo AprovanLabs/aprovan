@@ -7,6 +7,7 @@ import {
   useContext,
   useMemo,
   useRef,
+  useState,
   type CSSProperties,
   type ReactNode,
 } from 'react';
@@ -19,7 +20,7 @@ import {
   propsOf,
   tableOf,
 } from '../blocks.js';
-import { readEditable, updateProps, type Editable } from '../editable.js';
+import { readEditable, routeIn, updateProps, type Editable } from '../editable.js';
 import { isMedia } from '../files.js';
 import type { Span } from '../markdown.js';
 import { equal, own, type Json, type Props } from '../json.js';
@@ -35,6 +36,7 @@ import {
   type Node,
 } from '../parse.js';
 import {
+  bindingOf,
   format,
   fill,
   lookup,
@@ -44,6 +46,7 @@ import {
 } from '../values.js';
 import {
   kindIn,
+  titleOf,
   useDocs,
   type BlockProps,
   type BlockView,
@@ -52,10 +55,10 @@ import {
 import { refBinding } from '../sources.js';
 import { importedFile } from '../pack/manifest.js';
 import { BUILTIN_BLOCKS } from './builtin.js';
-import { readsAny, Seated, useWidgetContext, type Seating } from './placed.js';
+import { readsAny, Seated, Staging, useWidgetContext, type Seating } from './placed.js';
 import { CONTROL_VIEWS, readable } from './controls.js';
 import { boundPath, DataProblems, grantedPath, recordPath } from './data.js';
-import { Embed } from './embed.js';
+import { Embed, viewFor } from './embed.js';
 import { hiddenIn, isNote, isQuiet, outlineOf, partOf } from './outline.js';
 import {
   CodeBlock,
@@ -420,16 +423,50 @@ function seat(
 const coreView = (name: string): ((p: Inner) => ReactNode) | undefined =>
   own(CORE, name) ?? (own(BUILTIN_BLOCKS, name) as ((p: Inner) => ReactNode) | undefined);
 
+/** Keeps what a widget changes for as long as the presentation lasts. */
+function useHeld(s: Scope, node: BlockNode, on: boolean): [BlockNode, Update | undefined] {
+  const [held, setHeld] = useState<Props | null>(null);
+  const latest = useRef({ s, node });
+  latest.current = { s, node };
+  useEffect(() => {
+    if (!on) setHeld(null);
+  }, [on]);
+  const update = useMemo<Update | undefined>(
+    () =>
+      on
+        ? async (props, editable) => {
+            const allowed = readEditable(editable);
+            if (!allowed) throw new Error("This widget's editable declaration can't be used");
+            const { s, node } = latest.current;
+            const r = routeIn(s.path || 'deck.slides.md', s.doc.source, node, props, allowed, { present: true });
+            const kept: Props = {};
+            for (const [k, v] of Object.entries(r.held)) {
+              const bound = bindingOf(own(node.props, k));
+              if (bound !== undefined && own(s.doc.state, bound)) s.set(bound, v);
+              else kept[k] = v;
+            }
+            if (Object.keys(kept).length) setHeld((h) => ({ ...h, ...kept }));
+          }
+        : undefined,
+    [on],
+  );
+  const shown = useMemo(() => (on && held ? { ...node, props: { ...node.props, ...held } } : node), [on, held, node]);
+  return [shown, update];
+}
+
 function Placed({ node, doc }: { node: BlockNode; doc: Doc }): ReactNode {
   const context = useWidgetContext();
+  const staging = useContext(Staging);
   const s = useScope();
   const extra = s.docs.views.blocks;
   const refs = s.data?.refs;
+  const [shown, hold] = useHeld(s, node, staging === 'present');
   const props = useMemo(
-    () => propsOf(node, s.values, extra, refs),
-    [node, s.values, extra, refs],
+    () => propsOf(shown, s.values, extra, refs),
+    [shown, s.values, extra, refs],
   );
-  const update = useUpdate(s, node, doc);
+  const saved = useUpdate(s, node, doc);
+  const update = staging === 'present' ? hold : staging === 'still' ? undefined : saved;
   const over = useContext(Overlaid);
   if (node.broken) {
     const why = doc.problems.find(
@@ -447,6 +484,16 @@ function Placed({ node, doc }: { node: BlockNode; doc: Doc }): ReactNode {
     ? coreView(node.name)
     : extra && own(extra, node.name)?.render;
   const from = view ? undefined : imported(s, node.name);
+  if (staging === 'still' && (from || node.name === 'Embed')) {
+    const of = from ?? (str(own(props, 'of')) || node.label || '');
+    const file = of ? s.docs.locate(s.path, of, 'embed')?.file : undefined;
+    if (file && viewFor(s.docs, file)?.live)
+      return (
+        <div className="embed st-still">
+          {body ?? <span>{titleOf(file)}</span>}
+        </div>
+      );
+  }
   if (from)
     return seat(
       s,

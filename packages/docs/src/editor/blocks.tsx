@@ -9,6 +9,7 @@ import {
 import { ArrowDown, ArrowUp, GripVertical, Pencil, Trash2 } from 'lucide-react';
 import {
   useCallback,
+  useContext,
   useMemo,
   useRef,
   useState,
@@ -218,11 +219,12 @@ function RawView(props: ReactNodeViewProps): ReactNode {
     () => read(source).children.every(isQuiet),
     [read, source],
   );
-  const here = useRef({ props, read });
-  here.current = { props, read };
+  const outer = useContext(PieceAt);
+  const here = useRef({ props, read, outer });
+  here.current = { props, read, outer };
   const at = useCallback((like: (b: BlockNode) => boolean): number => {
-    const { props, read } = here.current;
-    let n = 0;
+    const { props, read, outer } = here.current;
+    let n = outer?.(like) ?? 0;
     props.editor.state.doc.nodesBetween(0, props.getPos() ?? 0, (x) => {
       if (x.type.name !== 'raw') return;
       const text = String(x.attrs.source);

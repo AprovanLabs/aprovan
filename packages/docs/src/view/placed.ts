@@ -1,17 +1,10 @@
 // What a placed block knows about its surroundings.
 import { createContext, createElement, useContext, useMemo, type ReactNode } from 'react';
+import type { Theme } from '../deck/theme.js';
 import { isProps, type Json, type Props } from '../json.js';
 import { bindingOf, placeholders, rootOf } from '../values.js';
 
-export interface Theme {
-  scheme: 'light' | 'dark';
-  background: string;
-  text: string;
-  muted: string;
-  accent: string;
-  font: string;
-  headingFont: string;
-}
+export type { Theme };
 
 export const LIGHT: Theme = {
   scheme: 'light',
@@ -81,3 +74,9 @@ export function readsAny(v: Json, names: ReadonlySet<string>): boolean {
   if (Array.isArray(v)) return v.some((x) => readsAny(x, names));
   return isProps(v) && Object.values(v).some((x) => readsAny(x, names));
 }
+
+/**
+ * How blocks drawn here behave beyond their context. `present` keeps widget
+ * changes for the session. `still` stands in for widgets in thumbnails.
+ */
+export const Staging = createContext<'present' | 'still' | null>(null);

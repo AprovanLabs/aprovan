@@ -1,4 +1,5 @@
 // The references a document holds, and rewriting them in place.
+import { deckRefs, notRef } from './deck/blocks.js';
 import { defOf, formatOf, type BlockDefs } from './blocks.js';
 import {
   applyEdits,
@@ -93,6 +94,10 @@ function held(doc: Doc, { blocks }: RefOptions): Held[] {
       out.push({ ref, kind: 'data', key, ...(at ?? whole), at });
       return undefined;
     });
+    for (const [key, ref] of deckRefs(own(doc.meta, 'deck'))) {
+      const at = find(ref, keyAt('deck'));
+      out.push({ ref, kind: 'prop', key: `deck.${key}`, ...(at ?? doc.head), at });
+    }
   }
   walk(doc.children, (n) => {
     if (isBlock(n)) {
@@ -102,7 +107,7 @@ function held(doc: Doc, { blocks }: RefOptions): Held[] {
       for (const [key, v] of Object.entries(n.props)) {
         if (formatOf(def, key) !== 'ref' || typeof v !== 'string' || !v.trim())
           continue;
-        if (refBinding(v)) continue;
+        if (refBinding(v) || notRef(n.name, key, v)) continue;
         const r: Held = {
           ref: v,
           kind: n.name === 'Embed' ? 'embed' : 'prop',
@@ -239,6 +244,9 @@ export function relink(
     else if (r.kind === 'import') {
       imports[r.key!] = v;
       meta['import'] = imports;
+    } else if (!r.node && r.kind === 'prop' && r.key?.startsWith('deck.')) {
+      const deck = (meta['deck'] ?? own(doc.meta, 'deck')) as Record<string, Json>;
+      meta['deck'] = { ...deck, [r.key.slice(5)]: v };
     } else if (r.node) {
       const k = index.get(r.node)!;
       perBlock.set(k, { ...perBlock.get(k), [r.key!]: v });

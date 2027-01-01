@@ -1,6 +1,8 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { isStaged } from '../deck/model.js';
 import { describe } from '../outline.js';
+import { StagedDeck } from '../stage/show.js';
 import { useDocs } from './context.js';
 import { hasHeading } from './embed.js';
 import { holdFullscreen } from './fullscreen.js';
@@ -25,6 +27,9 @@ export interface DeckProps extends ScopeProps {
 export function Deck(props: DeckProps): ReactNode {
   const { doc, path, within, editing, values, onValue, writer } =
     props as DeckProps & ScopeProps;
+  const docs = useDocs();
+  const read = typeof doc === 'string' ? docs.read(doc) : 'rev' in doc ? docs.read(doc.text) : doc;
+  if (isStaged(read)) return <StagedDeck {...props} />;
   return (
     <Scoped {...{ doc, path, within, editing, values, onValue, writer }}>
       {(d) => (
