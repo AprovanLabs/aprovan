@@ -69,7 +69,8 @@ Resources:
             Condition: { Bool: { 'aws:SecureTransport': 'false' } }
 
   # The server's key. It connects to this cluster as the `zolvery` database
-  # role and uses objects in this bucket, from the box alone.
+  # role, uses objects in this bucket, and sends email to one address, from
+  # the box alone.
   Server:
     Type: AWS::IAM::User
     Properties:
@@ -91,6 +92,17 @@ Resources:
                 Action: s3:ListBucket
                 Resource: !GetAtt Files.Arn
                 Condition: { IpAddress: { 'aws:SourceIp': !Ref SourceCidr } }
+              # Alerts about moderation reports. The identity has no default
+              # configuration set; adding one would need a grant for it here.
+              - Effect: Allow
+                Action: ses:SendEmail
+                Resource: !Sub 'arn:aws:ses:${AWS::Region}:${AWS::AccountId}:identity/zolvery.com'
+                Condition:
+                  StringEquals: { 'ses:FromAddress': no-reply@zolvery.com }
+                  'ForAllValues:StringEquals': { 'ses:Recipients': [help@aprovan.com] } # pragma: allowlist secret
+                  # ForAllValues alone would allow a request without recipients.
+                  'Null': { 'ses:Recipients': 'false' }
+                  IpAddress: { 'aws:SourceIp': !Ref SourceCidr }
 
   # DSQL has no spending cap. This only warns; it never cuts off the live site.
   Usage:
