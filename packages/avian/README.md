@@ -168,6 +168,28 @@ await home.close();
 
 `home.avian` implements the `@utdk/agent` driver. `@aprovan/avian/core` exports `createAvian({ tools, store, program })` for hosts that bring their own tools.
 
+## Running in a container
+
+```bash
+cd packages/avian/deploy
+cp avian.env.example avian.env
+docker compose up -d --build
+docker compose exec -e AVIAN_KEY avian avian connect openrouter
+docker compose exec avian cat /data/token
+```
+
+Data lives in the `data` volume. To run beside a self-hosted Aprovan Workspace on the same machine, add the override:
+
+```bash
+docker compose -f compose.yml -f compose.workspace.yml up -d
+```
+
+Workspace then reaches Avian at `http://avian:4100`, and Avian may reach Workspace at `http://coordinator:4310`.
+
+Without Docker, unpack a release tarball and run `node avian/bin/avian.mjs serve`.
+
 ## Development
 
 `pnpm turbo run test --filter @aprovan/avian` builds and tests offline.
+
+`pnpm --filter @aprovan/avian release` is a dry run that builds the tarball and the container image. Add `--yes` on `main` to publish them.

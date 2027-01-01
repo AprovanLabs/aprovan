@@ -1,0 +1,17 @@
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig.json
+!turbo.json
+!config/tsconfig
+!packages/native
+!packages/rules-sandbox
+!packages/avian
+**/node_modules
+**/dist
+**/.turbo
+**/.staging
+**/.lock
+packages/avian/out
+**/.env
