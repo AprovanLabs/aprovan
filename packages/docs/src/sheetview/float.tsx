@@ -56,7 +56,7 @@ export const Float = memo(function Float({ w, layout, editable, onMove, onEdit, 
   return (
     <section className={`sheet-float${now ? ' moving' : ''}${editable ? ' movable' : ''}`} aria-label={name} data-widget={w.id} style={{ left: GUTTER + b.x, top: b.y, width: b.w, height: b.h }}>
       <header onPointerDown={(e) => drag(e, false)} onDoubleClick={() => editable && onEdit(w.id)}>
-        <span className="docs-trunc docs-grow">{name}</span>
+        <span className="docs-trunc docs-grow">{w.block.name === 'Callout' && w.block.props['title'] ? '' : name}</span>
         {editable && (
           <>
             <button type="button" aria-label={`Edit ${name}`} title="Edit" onClick={() => onEdit(w.id)}>
