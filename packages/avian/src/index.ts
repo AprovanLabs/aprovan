@@ -107,6 +107,7 @@ export async function openAvian(o: HomeOptions): Promise<Home> {
       store,
       tools: registry.tools,
       always: ['llm'],
+      byServer: true,
       ...(o.concurrency ? { concurrency: o.concurrency } : {}),
       program: async (name) => {
         for (const from of [programs, SHIPPED]) {

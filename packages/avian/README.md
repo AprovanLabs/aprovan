@@ -17,6 +17,7 @@ Avian needs Node 22.13 or later. The first build fetches and compiles Registry f
 ## Concepts
 
 - A **program** is one TypeScript file that exports an async function. Programs live in `<home>/files/programs/<name>.ts`. The default loop is `default.ts`, and you or a run can change it.
+- A **bot** is a named setup: a program, instructions, a model, and the connections it may use.
 - A **run** executes one program and records every call. When a run waits for an answer or the process stops, it continues by replaying that record.
 - **Tools** are everything a program can reach. Registry holds the credentials and decides what each call may do.
 
@@ -33,7 +34,7 @@ export default async function (input) {
 }
 ```
 
-`input` has `id`, `text`, `messages`, `instructions`, `session`, `metadata`, `files`, `namespaces`, and `maxTurns`.
+`input` has `id`, `text`, `messages`, `instructions`, `session`, `metadata`, `files`, `namespaces`, `maxTurns`, and `bot`.
 
 Every connection appears as `tools.<namespace>.<operation>(args)`. These are built in:
 
@@ -51,11 +52,16 @@ Avian adds a few calls of its own:
 | --- | --- |
 | `tools.avian.find({ q, namespace?, limit? })` | Searches the available tools |
 | `tools.avian.describe({ call })` | Shows a tool's arguments |
-| `tools.avian.call({ call, args })` | Calls a tool by name |
+| `tools.avian.call({ call, args, retry? })` | Calls a tool by name. `retry: { attempts, delay?, backoff? }` tries again after passing failures |
 | `tools.avian.ask({ question, detail?, options? })` | Pauses the run until someone answers |
+| `tools.avian.sleep({ for } \| { until })` | Waits durably, such as `{ for: '2h' }`, and returns the time |
 | `tools.avian.now()` | The current time in milliseconds |
 | `tools.avian.run({ code, input?, timeoutMs? })` | Runs the body of an async function in its own sandbox and returns `{ value, logs? }` or `{ error, logs? }` |
 | `tools.avian.run({ program, input? })` | Runs another program inside this run and returns its result |
+
+With `returnAsk: true`, a question asked inside `tools.avian.run` ends that code and comes back as `{ asked }`. A program run this way returns `{ value }` otherwise.
+
+A sleeping run holds no resources and shows as `queued` with `meta.wakeAt`. It continues while `avian serve` is running.
 
 Inside a program, `Date` stays at the run's start and `Math.random` is seeded, so a replay follows the same path. A failed call throws an error with `code` and `status`.
 
@@ -64,6 +70,26 @@ If Avian stops in the middle of a call, it repeats reads, model calls, and idemp
 ## The default loop
 
 `programs/default.ts` gives the model one tool, `run`, which takes TypeScript. The loop runs that code, returns the outcome, and repeats until the model answers in plain text. Runs that share a `session` remember their recent turns. Long outcomes and long histories are trimmed.
+
+## Bots
+
+```bash
+avian bots set planner --about "Plans launches" --instructions @planner.md --uses vfs,keyvalue
+avian run "Plan the launch" --bot planner
+```
+
+`uses` limits a bot to the connections named. The model is always included, and Registry enforces the limit. Over HTTP, pass `providerOptions: { bot: "planner" }`.
+
+## Aprovan Workspace
+
+The `workspace` program does tasks assigned in Aprovan Workspace over its MCP server. It picks the task up, hands the work to the default loop, and reports the reply as the result. A question goes on the task and ends the run. The answer arrives in a later run of the same session.
+
+A run that is lent an MCP server named `workspace` and names no program or bot uses this program. To give Avian standing access, connect once:
+
+```bash
+avian connect workspace --mcp https://workspace.example.com/mcp --access all
+avian run "Check for work" --program workspace
+```
 
 ## Spending
 
@@ -86,7 +112,7 @@ avian connections
 avian disconnect github
 ```
 
-Services are read-only unless you pass `--access all`. Keys are stored encrypted. Avian creates the encryption key in `<home>/secret` unless `CREDENTIALS_CIPHER_SECRET` is set.
+Services are read-only unless you pass `--access all`. Connecting an MCP server without a key opens its OAuth sign-in. If your browser is on another machine, paste the address it lands on back into the terminal. Keys are stored encrypted. Avian creates the encryption key in `<home>/secret` unless `CREDENTIALS_CIPHER_SECRET` is set.
 
 ## HTTP API
 
@@ -105,6 +131,7 @@ The API speaks the `@utdk/agent/remote` contract, so `createRemoteAgentClient` f
 | `GET /runs/:id/events` | Server-sent events: `turn` for each step and `run` for each change of state |
 | `POST /runs/:id/cancel` | Cancels a run |
 | `POST /runs/:id/results` | Answers what a run waits for, with `{ results: [{ id, result }] }` |
+| `GET /bots`, `GET`, `PUT`, `DELETE /bots/:name` | Manages bots |
 | `GET /usage` | Today's spending and limits |
 | `GET /health` | Liveness, without a token |
 

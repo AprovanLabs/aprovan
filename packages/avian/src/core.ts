@@ -2,6 +2,7 @@
 // makes. A run that waits, or whose process stopped, continues by replaying
 // that journal.
 import { createHash, randomBytes } from 'node:crypto';
+import { setTimeout as pause } from 'node:timers/promises';
 import { toToolError } from '@aprovan/registry-server';
 import {
   AgentError,
@@ -34,6 +35,7 @@ import {
   type ToolDescriptor,
   type ToolError,
 } from '@utdk/protocol';
+import { NAME, openBots, type Bot, type Bots } from './bots.js';
 import {
   compile,
   compileBody,
@@ -43,8 +45,17 @@ import {
   type Sandbox,
 } from './sandbox.js';
 import type { Store } from './store.js';
+import {
+  gap,
+  INLINE_MS,
+  passing,
+  retryOf,
+  wakeAt,
+  type Retry,
+} from './wait.js';
 
 export { openStore, type Store } from './store.js';
+export type { Bot, Bots } from './bots.js';
 export { compile, type Execution, type Sandbox } from './sandbox.js';
 
 export type Args = Record<string, any>;
@@ -57,11 +68,13 @@ export interface CallOptions {
   /** The same for every attempt of one step. */
   key: string;
   signal: AbortSignal;
+  /** The only connections this run may use. Absent means all. */
+  uses?: string[];
 }
 
 /** Everything a program can reach. Whoever implements it decides access. */
 export interface Tools {
-  list(run: string): Promise<ToolDescriptor[]>;
+  list(run: string, uses?: string[]): Promise<ToolDescriptor[]>;
   call(
     namespace: string,
     operation: string,
@@ -94,11 +107,17 @@ export interface AvianOptions {
   sandbox?: Sandbox;
   /** Namespaces programs can always address, so a missing one explains itself. */
   always?: string[];
+  /**
+   * Whether a run that names no program or bot takes the program named
+   * after an MCP server lent to it.
+   */
+  byServer?: boolean;
   /** Called once a run has ended. */
   ended?(run: AgentRun): void | Promise<void>;
 }
 
 export interface Avian extends AgentDriver {
+  bots: Bots;
   /** Newest first, without turns. */
   list(o?: { limit?: number; status?: AgentRunStatus }): Promise<AgentRun[]>;
   submitToolResults(a: {
@@ -132,7 +151,7 @@ export const CAPABILITIES: AgentCapabilities = {
   modelSelectable: true,
 };
 
-export const PROGRAM_NAME = /^[a-z0-9][a-z0-9_-]{0,59}$/u;
+export const PROGRAM_NAME = NAME;
 const CHAT = 'llm.createChatCompletion';
 const MAX_STEPS = 5000;
 const MAX_TURNS_SHOWN = 200;
@@ -140,6 +159,7 @@ const MAX_TURN_TEXT = 2000;
 const MAX_LOGS = 100;
 const MAX_RESTARTS = 5;
 const MAX_DEPTH = 3;
+const QUIET = new Set(['avian.now', 'avian.run', 'avian.sleep']);
 const MAX_CODE_LOGS = 8000;
 const IDEMPOTENT = /^idempotency[-_]?key$/iu;
 // Writes whose repetition changes nothing.
@@ -163,6 +183,10 @@ interface Step {
   open?: boolean;
   /** For `avian.run`, the step after those its code made. */
   end?: number;
+  /** When a wait ends. */
+  until?: number;
+  /** Failed attempts of a retried call. */
+  tried?: number;
 }
 
 interface Saved {
@@ -179,10 +203,14 @@ interface Saved {
   background?: boolean;
   /** The step a paused run waits on. */
   waits?: Pick<Step, 'call' | 'via'>;
+  /** When a sleeping run continues. */
+  wake?: number;
+  uses?: string[];
 }
 
 type Halt =
   | { why: 'wait'; at: number; name: string; args: Args; step: Step }
+  | { why: 'sleep'; until: number }
   | { why: 'limit'; reason: AgentStopReason; message: string }
   | { why: 'cancel' | 'close' };
 
@@ -241,7 +269,7 @@ class Tally {
   add(s: Step): void {
     const index = this.steps++;
     const call = s.via ?? s.call;
-    if (call === 'avian.now' || call === 'avian.run') return;
+    if (QUIET.has(call)) return;
     let turn: AgentTurn;
     if (call === CHAT) {
       const u = isObj(s.data) && isObj(s.data.usage) ? s.data.usage : {};
@@ -325,6 +353,14 @@ function given(tools: AgentToolDescriptor[] = []): ToolDescriptor[] {
   });
 }
 
+/** Where a call comes from inside a run. */
+interface Frame {
+  depth: number;
+  over?: AbortSignal;
+  /** Ends the frame that takes questions back. */
+  handBack?(question: Args): void;
+}
+
 /** Finds tools by the names programs use. */
 function directory(namespaces: string[], known: ToolDescriptor[]) {
   const names: [string, string][] = namespaces
@@ -359,6 +395,8 @@ export function createAvian(o: AvianOptions): Avian {
   const capabilities = { ...CAPABILITIES, mcp: Boolean(tools.lend) };
   const starting = new Map<string, Promise<string>>();
   const watchers = new Map<string, Set<(c: Change) => void>>();
+  const timers = new Map<string, NodeJS.Timeout>();
+  const bots = openBots(store);
   let closed = false;
 
   const tell = (id: string, c: () => Change): void => {
@@ -399,6 +437,7 @@ export function createAvian(o: AvianOptions): Avian {
   ): void => {
     const { pending: _p, ...run } = s.run;
     delete s.waits;
+    awake(s);
     s.run = {
       ...run,
       ...more,
@@ -412,6 +451,34 @@ export function createAvian(o: AvianOptions): Avian {
       void Promise.resolve()
         .then(() => o.ended!(s.run))
         .catch((e) => console.error(`avian: after run ${s.run.id}:`, said(e)));
+  };
+
+  function awake(s: Saved): void {
+    clearTimeout(timers.get(s.run.id));
+    timers.delete(s.run.id);
+    if (s.wake === undefined) return;
+    delete s.wake;
+    const { wakeAt: _w, ...meta } = s.run.meta ?? {};
+    s.run = { ...s.run, meta };
+  }
+
+  const alarm = (id: string, until: number): void => {
+    clearTimeout(timers.get(id));
+    const left = until - Date.now();
+    const timer = setTimeout(
+      () => {
+        timers.delete(id);
+        if (closed) return;
+        if (Date.now() < until) return alarm(id, until);
+        const s = load(id);
+        if (!s || s.wake === undefined || live.has(id)) return;
+        awake(s);
+        save(s);
+        go(s);
+      },
+      Math.max(0, Math.min(left, 2 ** 31 - 1)),
+    );
+    timers.set(id, timer.unref());
   };
 
   const halt = (l: Live, why: Halt): void => {
@@ -448,7 +515,7 @@ export function createAvian(o: AvianOptions): Avian {
       const theirs = given(args.tools);
       const lent = new Set(theirs.map((t) => t.namespace));
       const known = [
-        ...(await tools.list(id)).filter((t) => !lent.has(t.namespace)),
+        ...(await tools.list(id, s.uses)).filter((t) => !lent.has(t.namespace)),
         ...theirs,
       ];
       if (!s.namespaces) {
@@ -477,12 +544,25 @@ export function createAvian(o: AvianOptions): Avian {
         n: number,
         step: Step,
         a: Args,
-        depth: number,
+        outer: Frame,
       ): Promise<unknown> => {
         const over = new AbortController();
+        let asked: Args | undefined;
+        const handBack =
+          a.returnAsk === true
+            ? (q: Args) => {
+                asked = q;
+                over.abort();
+              }
+            : outer.handBack;
+        const inner: Frame = {
+          depth: outer.depth + 1,
+          over: over.signal,
+          ...(handBack ? { handBack } : {}),
+        };
         let outcome: Partial<Step>;
         try {
-          if (depth >= MAX_DEPTH)
+          if (outer.depth >= MAX_DEPTH)
             throw new AgentError('Code is nested too deeply', 400);
           if (typeof a.code === 'string') {
             const source = await compileBody(a.code);
@@ -498,7 +578,7 @@ export function createAvian(o: AvianOptions): Avian {
                 name: 'code',
                 input: a.input ?? null,
                 namespaces: ['avian', ...spaces],
-                dispatch: dispatcher(depth + 1, over.signal),
+                dispatch: dispatcher(inner),
                 signal: AbortSignal.any([signal, over.signal]),
                 timeoutMs: Math.max(1, own ? Math.min(own, left) : left),
                 log: (level, text) => {
@@ -511,10 +591,13 @@ export function createAvian(o: AvianOptions): Avian {
               result = { value: value ?? null };
             } catch (e) {
               const late = (e as { status?: number })?.status === 504;
-              if (late && !(own && own < left)) throw e;
-              result = {
-                error: late ? 'The code took too long' : said(e),
-              };
+              if (asked) result = { asked };
+              else {
+                if (late && !(own && own < left)) throw e;
+                result = {
+                  error: late ? 'The code took too long' : said(e),
+                };
+              }
             }
             outcome = {
               data: { ...result, ...(lines.length ? { logs: lines } : {}) },
@@ -532,12 +615,22 @@ export function createAvian(o: AvianOptions): Avian {
               name: a.program,
               input: a.input ?? null,
               namespaces: ['avian', ...spaces],
-              dispatch: dispatcher(depth + 1, over.signal),
+              dispatch: dispatcher(inner),
               signal: AbortSignal.any([signal, over.signal]),
               timeoutMs: Math.max(1, budget - (Date.now() - began)),
               log: keepLog,
+            }).catch((e) => {
+              if (!asked) throw e;
+              return null;
             });
-            outcome = { data: data ?? null };
+            outcome = {
+              data:
+                a.returnAsk !== true
+                  ? (data ?? null)
+                  : asked
+                    ? { asked }
+                    : { value: data ?? null },
+            };
           }
         } catch (e) {
           if ((e as { status?: number })?.status === 504 && !l.halt)
@@ -546,7 +639,8 @@ export function createAvian(o: AvianOptions): Avian {
         } finally {
           over.abort();
         }
-        if (signal.aborted) throw refusal(fail('Stopped', 499));
+        if (signal.aborted || outer.over?.aborted)
+          throw refusal(fail('Stopped', 499));
         const done = { ...step, ...outcome, end: at };
         record(id, n, done);
         tally.add(done);
@@ -554,13 +648,14 @@ export function createAvian(o: AvianOptions): Avian {
       };
 
       const dispatcher =
-        (depth: number, over?: AbortSignal) =>
+        (frame: Frame) =>
         async (
           ns: string,
           op: string,
           given: unknown[],
           profile?: string,
         ): Promise<unknown> => {
+          const { over } = frame;
           if (signal.aborted || over?.aborted)
             throw refusal(fail('Stopped', 499));
           const call = `${ns}.${op}`;
@@ -576,13 +671,31 @@ export function createAvian(o: AvianOptions): Avian {
             for (; at < (before.end ?? 0); at++) tally.add(past[at]!);
             return answer(before);
           }
-          replaying = false;
+          if (!(before && call === 'avian.run')) replaying = false;
           if (n >= MAX_STEPS)
             limit('max_tool_calls', `A run makes at most ${MAX_STEPS} calls`);
 
           const a = isObj(given[0]) ? given[0] : {};
           const step: Step = { call, at: now() };
-          if (call === 'avian.run') return within(n, step, a, depth);
+          if (call === 'avian.run') return within(n, step, a, frame);
+          const mine = over ? AbortSignal.any([signal, over]) : signal;
+          /** Waits here briefly, or parks the run. */
+          const wait = async (until: number, tried?: number): Promise<void> => {
+            const left = until - Date.now();
+            if (left <= 0) return;
+            if (left > INLINE_MS) {
+              record(id, n, {
+                ...step,
+                open: true,
+                until,
+                ...(tried ? { tried } : {}),
+              });
+              stop({ why: 'sleep', until });
+            }
+            await pause(left, undefined, { signal: mine }).catch(() => {
+              throw refusal(fail('Stopped', 499));
+            });
+          };
           const keep = (more: Partial<Step>): unknown => {
             if (over?.aborted && !signal.aborted)
               throw refusal(fail('Stopped', 499));
@@ -598,10 +711,12 @@ export function createAvian(o: AvianOptions): Avian {
           // Which tool this step reaches, if any.
           let target: [string, string] | undefined;
           let input = a;
+          let retry: Retry | undefined;
           if (ns !== 'avian') target = [ns, op];
           else if (op === 'call') {
             try {
               target = dir.split(a.call);
+              if (a.retry !== undefined) retry = retryOf(a.retry);
             } catch (e) {
               return keep({ error: toToolError(e) });
             }
@@ -613,21 +728,33 @@ export function createAvian(o: AvianOptions): Avian {
           if (call === 'avian.ask') {
             if (typeof a.question !== 'string' || !a.question.trim())
               return keep({ error: fail('ask needs { question }') });
-            stop({
-              why: 'wait',
-              at: n,
-              name: 'ask',
-              step,
-              args: {
-                question: a.question.slice(0, 4000),
-                ...(typeof a.detail === 'string'
-                  ? { detail: a.detail.slice(0, 8000) }
-                  : {}),
-                ...(Array.isArray(a.options)
-                  ? { options: a.options.slice(0, 20).map(String) }
-                  : {}),
-              },
-            });
+            const question = {
+              question: a.question.slice(0, 4000),
+              ...(typeof a.detail === 'string'
+                ? { detail: a.detail.slice(0, 8000) }
+                : {}),
+              ...(Array.isArray(a.options)
+                ? { options: a.options.slice(0, 20).map(String) }
+                : {}),
+              ...(typeof a.ref === 'string'
+                ? { ref: a.ref.slice(0, 1000) }
+                : {}),
+            };
+            if (frame.handBack) {
+              frame.handBack(question);
+              throw refusal(fail('Stopped', 499));
+            }
+            stop({ why: 'wait', at: n, name: 'ask', step, args: question });
+          }
+          if (call === 'avian.sleep') {
+            let until: number;
+            try {
+              until = before?.until ?? wakeAt(a, Date.now());
+            } catch (e) {
+              return keep({ error: toToolError(e) });
+            }
+            await wait(until);
+            return keep({ data: Date.now() });
           }
           if (name === CHAT) {
             if (tally.usage.turns >= maxTurns(args))
@@ -656,64 +783,81 @@ export function createAvian(o: AvianOptions): Avian {
             (REPEATABLE.has(name) && input.ifMatch === undefined) ||
             (isObj(props) &&
               Object.keys(props).some((k) => IDEMPOTENT.test(k)));
-          if (before?.open && !safe)
+          if (before?.open && before.until === undefined && !safe)
             return keep({
               error: toolError(
                 'unavailable',
                 `Avian stopped during ${name}, so whether it happened is unknown. Check before trying again.`,
               ),
             });
-          if (!safe) record(id, n, { ...step, open: true });
+          let tried = before?.tried ?? 0;
+          if (before?.until !== undefined) await wait(before.until, tried);
 
           const started = Date.now();
           let outcome: Partial<Step>;
-          try {
-            let data: unknown;
-            if (target)
-              data = await tools.call(target[0], target[1], input, {
-                run: id,
-                key: `${id}-${n}`,
-                signal: over ? AbortSignal.any([signal, over]) : signal,
-                ...(profile && ns !== 'avian' ? { profile } : {}),
-              });
-            else if (op === 'now') data = Date.now();
-            else if (op === 'find') {
-              const most = Math.min(count(a.limit) || 10, 50);
-              const q = String(a.q ?? '');
-              const only = typeof a.namespace === 'string' ? a.namespace : '';
-              const space = only
-                ? (spaces.find(
-                    (x) => x === only || deriveToolsPath(x) === only,
-                  ) ?? only)
-                : undefined;
-              const hits = q.trim()
-                ? searchTools(known, q, space, most)
-                : known
-                    .filter((k) => !space || k.namespace === space)
-                    .slice(0, most);
-              data = hits.map((k) => ({
-                call: dir.path(k),
-                summary: k.summary,
-                effect: k.effect,
-              }));
-            } else if (op === 'describe') {
-              const k = dir.get(...dir.split(a.call));
-              if (!k) throw new AgentError(`No tool ${String(a.call)}`, 404);
-              data = {
-                call: dir.path(k),
-                summary: (k.description ?? k.summary).slice(0, 2000),
-                effect: k.effect,
-                input: compactSchema(k.inputSchema),
-              };
-            } else throw new AgentError(`No ${call}`, 404);
-            outcome = { data: JSON.parse(JSON.stringify(data ?? null)) };
-          } catch (e) {
-            if (e instanceof Spent) limit('error', e.message);
-            outcome = { error: toToolError(e) };
+          for (;;) {
+            if (!safe) record(id, n, { ...step, open: true, tried });
+            try {
+              let data: unknown;
+              if (target)
+                data = await tools.call(target[0], target[1], input, {
+                  run: id,
+                  key: `${id}-${n}`,
+                  signal: mine,
+                  ...(s.uses ? { uses: s.uses } : {}),
+                  ...(profile && ns !== 'avian' ? { profile } : {}),
+                });
+              else if (op === 'now') data = Date.now();
+              else if (op === 'find') {
+                const most = Math.min(count(a.limit) || 10, 50);
+                const q = String(a.q ?? '');
+                const only = typeof a.namespace === 'string' ? a.namespace : '';
+                const space = only
+                  ? (spaces.find(
+                      (x) => x === only || deriveToolsPath(x) === only,
+                    ) ?? only)
+                  : undefined;
+                const hits = q.trim()
+                  ? searchTools(known, q, space, most)
+                  : known
+                      .filter((k) => !space || k.namespace === space)
+                      .slice(0, most);
+                data = hits.map((k) => ({
+                  call: dir.path(k),
+                  summary: k.summary,
+                  effect: k.effect,
+                }));
+              } else if (op === 'describe') {
+                const k = dir.get(...dir.split(a.call));
+                if (!k) throw new AgentError(`No tool ${String(a.call)}`, 404);
+                data = {
+                  call: dir.path(k),
+                  summary: (k.description ?? k.summary).slice(0, 2000),
+                  effect: k.effect,
+                  input: compactSchema(k.inputSchema),
+                };
+              } else throw new AgentError(`No ${call}`, 404);
+              outcome = { data: JSON.parse(JSON.stringify(data ?? null)) };
+            } catch (e) {
+              if (e instanceof Spent) limit('error', e.message);
+              outcome = { error: toToolError(e) };
+            }
+            // An interrupted call stays open for the next attempt to settle.
+            if (signal.aborted && (outcome.error || l.halt?.why !== 'close'))
+              throw refusal(fail('Stopped', 499));
+            if (
+              !retry ||
+              !outcome.error ||
+              ++tried >= retry.attempts ||
+              !passing(outcome.error)
+            )
+              break;
+            await wait(
+              Date.now() +
+                Math.max(gap(retry, tried), count(outcome.error.retryAfterMs)),
+              tried,
+            );
           }
-          // An interrupted call stays open for the next attempt to settle.
-          if (signal.aborted && (outcome.error || l.halt?.why !== 'close'))
-            throw refusal(fail('Stopped', 499));
           return keep({ ...outcome, ms: Date.now() - started });
         };
 
@@ -733,9 +877,10 @@ export function createAvian(o: AvianOptions): Avian {
           files: args.files ?? [],
           namespaces: spaces.map(deriveToolsPath),
           maxTurns: maxTurns(args),
+          bot: s.run.meta?.bot ?? null,
         },
         namespaces: ['avian', ...spaces],
-        dispatch: dispatcher(0),
+        dispatch: dispatcher({ depth: 0 }),
         signal,
         timeoutMs: Math.max(1, budget),
         log: keepLog,
@@ -772,6 +917,16 @@ export function createAvian(o: AvianOptions): Avian {
         ...(h.step.via ? { via: h.step.via } : {}),
       };
       save(s);
+    } else if (h.why === 'sleep') {
+      s.wake = h.until;
+      s.run = {
+        ...s.run,
+        status: 'queued',
+        meta: { ...s.run.meta, wakeAt: new Date(h.until).toISOString() },
+      };
+      save(s);
+      // The timer fires after this execution has let go of the run.
+      alarm(id, Math.max(h.until, Date.now() + 1));
     } else if (h.why === 'limit')
       finish(s, 'failed', h.reason, { error: { message: h.message } });
     else if (h.why === 'cancel') finish(s, 'cancelled', 'cancelled');
@@ -839,7 +994,21 @@ export function createAvian(o: AvianOptions): Avian {
     for (const k of ['limits', 'metadata', 'providerOptions'] as const)
       if (args[k] !== undefined && !isObj(args[k]))
         throw new AgentError(`${k} must be an object`, 400);
-    const program = args.providerOptions?.program ?? 'default';
+    const named = args.providerOptions?.bot;
+    let bot: Bot | undefined;
+    if (named !== undefined) {
+      bot = bots.get(named as string);
+      if (!bot)
+        throw new AgentError(`No bot ${String(named).slice(0, 60)}`, 404);
+    }
+    let program = args.providerOptions?.program ?? bot?.program;
+    if (program === undefined && o.byServer)
+      for (const m of args.mcp ?? [])
+        if (PROGRAM_NAME.test(m.name) && (await o.program(m.name))) {
+          program = m.name;
+          break;
+        }
+    program ??= 'default';
     if (typeof program !== 'string' || !PROGRAM_NAME.test(program))
       throw new AgentError('That is not a program name', 400);
     const text = await o.program(program);
@@ -854,7 +1023,7 @@ export function createAvian(o: AvianOptions): Avian {
       const taken = new Set(
         [
           ...(o.always ?? []),
-          ...(await tools.list(id)).map((t) => t.namespace),
+          ...(await tools.list(id, bot?.uses)).map((t) => t.namespace),
         ].map(deriveGlobalAlias),
       );
       const clash = theirs.find((t) =>
@@ -865,8 +1034,11 @@ export function createAvian(o: AvianOptions): Avian {
     }
     if (args.mcp?.length) await tools.lend!(id, args.mcp);
     // Only what Avian uses is kept. Lent tokens stay with the tools.
-    const { input, instructions, model, limits, session, metadata, files } =
-      args;
+    const { input, limits, session, metadata, files } = args;
+    const model = args.model ?? bot?.model;
+    const instructions =
+      [bot?.instructions, args.instructions].filter(Boolean).join('\n\n') ||
+      undefined;
     const s: Saved = {
       run: {
         id,
@@ -874,6 +1046,7 @@ export function createAvian(o: AvianOptions): Avian {
         startedAt: now(),
         meta: {
           program,
+          ...(bot ? { bot: bot.name } : {}),
           ...(session ? { session } : {}),
           ...(metadata ? { metadata } : {}),
         },
@@ -893,6 +1066,7 @@ export function createAvian(o: AvianOptions): Avian {
       spent: 0,
       restarts: 0,
       ...(key ? { key } : {}),
+      ...(bot?.uses ? { uses: bot.uses } : {}),
       ...(args.background ? { background: true } : {}),
     };
     store.together(() => {
@@ -905,6 +1079,7 @@ export function createAvian(o: AvianOptions): Avian {
 
   return {
     capabilities,
+    bots,
     run: async (args) => {
       if (!isObj(args)) throw new AgentError('run requires { input }', 400);
       validateRunArgs(args);
@@ -1010,6 +1185,15 @@ export function createAvian(o: AvianOptions): Avian {
         const s = load(id);
         if (!s || live.has(id)) continue;
         if (s.run.status !== 'running' && s.run.status !== 'queued') continue;
+        if (s.wake !== undefined) {
+          if (s.wake > Date.now()) {
+            alarm(id, s.wake);
+            left.push(id);
+            continue;
+          }
+          awake(s);
+          save(s);
+        }
         if (s.run.status === 'running' && ++s.restarts > MAX_RESTARTS) {
           finish(s, 'failed', 'error', {
             error: { message: 'Avian kept stopping during this run' },
@@ -1044,6 +1228,8 @@ export function createAvian(o: AvianOptions): Avian {
     },
     close: async () => {
       closed = true;
+      for (const t of timers.values()) clearTimeout(t);
+      timers.clear();
       for (const l of waiting.splice(0)) {
         live.delete(l.saved.run.id);
         l.release();

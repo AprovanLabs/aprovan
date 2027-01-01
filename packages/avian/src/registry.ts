@@ -52,10 +52,15 @@ export interface Registry {
   list(): Promise<Connection[]>;
   /** Adds a connection, replacing one of the same name. */
   connect(input: ConnectInput): Promise<Connection>;
-  connectServer(input: ServerInput): Promise<Connection>;
+  /** Connects an MCP server, or returns where a person signs in to it. */
+  connectServer(input: ServerInput): Promise<Connection | { signIn: string }>;
+  /** Finishes a sign-in with the address the browser was sent to. */
+  finishSignIn(returned: string): Promise<Connection>;
   disconnect(ref: string): Promise<Connection>;
   /** Ends what one run held. */
   release(run: string): Promise<void>;
+  /** The connection a name stands for. */
+  find(ref: string): Promise<Connection>;
   /** Runs still holding lent access. */
   holding(): string[];
   close(): Promise<void>;
@@ -76,6 +81,9 @@ export function secretIn(file: string): string {
     });
   return readFileSync(file, 'utf8').trim();
 }
+
+/** Where browsers return after signing in to an MCP server. */
+export const SIGN_IN_RETURN = 'http://127.0.0.1:4101/callback';
 
 const caller = (run: string): Caller => ({ id: `run:${run}`, member: true });
 
@@ -172,6 +180,7 @@ export async function openRegistry(o: {
           : undefined,
     },
     ...(o.outbound ? { outbound: o.outbound } : {}),
+    callbackUrl: SIGN_IN_RETURN,
   });
   const t = registry.tenant('avian');
   const builtIn = new Set<string>();
@@ -193,7 +202,14 @@ export async function openRegistry(o: {
     o.store.get<Lent>('lent', run);
   const lender = (run: string): TenantConnections =>
     registry.tenant(`run-${run}`);
+  const narrowed = new Set<string>();
+  const binding = randomBytes(24).toString('base64url');
   const release = async (run: string): Promise<void> => {
+    narrowed.delete(run);
+    if (o.store.get('narrowed', run)) {
+      await t.revoke(caller(run).id);
+      o.store.drop('narrowed', run);
+    }
     await local.release(caller(run).id);
     if (!lentTo(run)) return;
     await lender(run).forget();
@@ -219,8 +235,32 @@ export async function openRegistry(o: {
     return hits[0];
   };
 
+  /**
+   * Who a run calls as. A narrowed run holds grants of its own, one per
+   * connection, because several connections share a provider.
+   */
+  const who = async (run: string, uses?: string[]): Promise<Caller> => {
+    if (!uses) return caller(run);
+    const { id } = caller(run);
+    if (!narrowed.has(run)) {
+      const grants: Record<string, Access> = {};
+      for (const c of await t.list())
+        if (c.namespace === 'llm') grants[c.id] = c.access;
+      for (const ref of uses) {
+        // A connection removed since the bot was set up drops out.
+        const c = await find(ref).catch(() => undefined);
+        if (c) grants[c.id] = c.access;
+      }
+      o.store.put('narrowed', run, true);
+      await t.setGrants(id, grants);
+      narrowed.add(run);
+    }
+    return { id, member: false };
+  };
+
   return {
     connections: t,
+    find,
     tools: {
       lend: async (run, servers: AgentMcpServer[]) => {
         const lent: Lent = {};
@@ -267,15 +307,16 @@ export async function openRegistry(o: {
           throw e;
         }
       },
-      list: async (run) => {
-        const who = caller(run);
+      list: async (run, uses) => {
+        const me = await who(run, uses);
         const lent = Object.keys(lentTo(run) ?? {});
-        const { connections } = await t.reachable(who);
+        const { connections } = await t.reachable(me);
         const out: ToolDescriptor[] = [];
         for (const ns of new Set(connections.map((c) => c.namespace)))
           if (!lent.includes(ns))
-            out.push(...(await t.tools(ns, who).catch(() => [])));
-        for (const ns of lent) out.push(...(await lender(run).tools(ns, who)));
+            out.push(...(await t.tools(ns, me).catch(() => [])));
+        for (const ns of lent)
+          out.push(...(await lender(run).tools(ns, caller(run))));
         return out;
       },
       call: async (ns, op, args, c) => {
@@ -296,7 +337,7 @@ export async function openRegistry(o: {
         let data: unknown;
         try {
           ({ data } = await (lent ? lender(c.run) : t).call(
-            caller(c.run),
+            lent ? caller(c.run) : await who(c.run, c.uses),
             ns,
             op,
             sent,
@@ -346,9 +387,31 @@ export async function openRegistry(o: {
       return t.add(add);
     },
     connectServer: async (input) => {
-      const made = await t.servers.add({ access: 'read', ...input });
-      if ('url' in made) throw new AgentError('This server needs a token', 400);
-      return made;
+      const made = await t.servers.add({
+        access: 'read',
+        ...input,
+        ...(input.token ? {} : { binding }),
+      });
+      return 'url' in made ? { signIn: made.url } : made;
+    },
+    finishSignIn: async (returned) => {
+      let q: URLSearchParams;
+      try {
+        q = new URL(returned.trim()).searchParams;
+      } catch {
+        throw new AgentError('That is not the address you were sent to', 400);
+      }
+      const get = (k: string, as = k) => (q.get(k) ? { [as]: q.get(k)! } : {});
+      return (
+        await t.finishOAuth({
+          binding,
+          state: q.get('state') ?? '',
+          ...get('code'),
+          ...get('error'),
+          ...get('error_description', 'errorDescription'),
+          ...get('iss'),
+        })
+      ).connection;
     },
     disconnect: async (ref) => {
       const c = await find(ref);
@@ -358,7 +421,9 @@ export async function openRegistry(o: {
       return c;
     },
     release,
-    holding: () => o.store.keys('lent'),
+    holding: () => [
+      ...new Set([...o.store.keys('lent'), ...o.store.keys('narrowed')]),
+    ],
     close: async () => {
       local.close();
       await registry.close();
