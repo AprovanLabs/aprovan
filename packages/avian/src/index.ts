@@ -11,14 +11,15 @@ import {
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
-import { AgentError } from '@utdk/agent';
+import { AgentError, isTerminal } from '@utdk/agent';
 import { createAvian, PROGRAM_NAME, type Avian } from './core.js';
-import { openRegistry, type Registry } from './registry.js';
+import { openRegistry, outboundFor, type Registry } from './registry.js';
 import { openStore, type Store } from './store.js';
 import type { OutboundOptions } from '@aprovan/registry-server';
 
 export * from './core.js';
 export * from './registry.js';
+export * from './server.js';
 
 export interface Home {
   dir: string;
@@ -35,6 +36,8 @@ export interface HomeOptions {
   concurrency?: number;
   /** Days finished runs are kept. Default 30. */
   keepDays?: number;
+  /** Private origins MCP servers may be reached at, such as http://workspace:8080. */
+  privateOrigins?: string[];
   outbound?: OutboundOptions;
 }
 
@@ -87,10 +90,11 @@ export async function openAvian(o: HomeOptions): Promise<Home> {
   try {
     const programs = join(dir, 'files', 'programs');
     seed(programs, store);
+    const outbound = o.outbound ?? (await outboundFor(o.privateOrigins ?? []));
     const registry = await openRegistry({
       dir,
       store,
-      ...(o.outbound ? { outbound: o.outbound } : {}),
+      ...(outbound ? { outbound } : {}),
     });
     const avian = createAvian({
       store,
@@ -107,6 +111,11 @@ export async function openAvian(o: HomeOptions): Promise<Home> {
       ended: (run) => registry.release(run.id),
     });
     avian.prune(o.keepDays ?? 30);
+    // A crash can leave lent access behind.
+    for (const id of registry.holding()) {
+      const run = await avian.get({ id });
+      if (!run || isTerminal(run.status)) await registry.release(id);
+    }
     return {
       dir,
       avian,

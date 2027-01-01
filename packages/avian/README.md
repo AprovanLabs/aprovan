@@ -20,7 +20,7 @@ Avian needs Node 22.13 or later. The first build fetches and compiles Registry f
 - A **run** executes one program and records every call. When a run waits for an answer or the process stops, it continues by replaying that record.
 - **Tools** are everything a program can reach. Registry holds the credentials and decides what each call may do.
 
-`<home>` is `$AVIAN_HOME` or `~/.avian`. One process uses a home at a time.
+`<home>` is `$AVIAN_HOME` or `~/.avian`. One process uses a home at a time. While `avian serve` runs, other commands on the same machine go through it.
 
 ## Writing programs
 
@@ -70,6 +70,31 @@ avian disconnect github
 ```
 
 Services are read-only unless you pass `--access all`. Keys are stored encrypted. Avian creates the encryption key in `<home>/secret` unless `CREDENTIALS_CIPHER_SECRET` is set.
+
+## HTTP API
+
+```bash
+avian serve --port 4100
+```
+
+The API speaks the `@utdk/agent/remote` contract, so `createRemoteAgentClient` from that package drives it. Send the token from `$AVIAN_TOKEN` or `<home>/token` as `Authorization: Bearer <token>`.
+
+| Route | Does |
+| --- | --- |
+| `GET /capabilities` | What Avian supports |
+| `POST /runs` | Starts a run. `background: true` returns at once |
+| `GET /runs?status=&limit=` | Lists recent runs |
+| `GET /runs/:id` | One run with its recent turns |
+| `GET /runs/:id/events` | Server-sent events: `turn` for each step and `run` for each change of state |
+| `POST /runs/:id/cancel` | Cancels a run |
+| `POST /runs/:id/results` | Answers what a run waits for, with `{ results: [{ id, result }] }` |
+| `GET /health` | Liveness, without a token |
+
+`providerOptions.program` picks the program. Repeating an `idempotencyKey` returns the first run. Tools passed in `tools` are run by the caller: the run pauses in `awaiting_tools` until `/results` brings the outcome.
+
+`mcp: [{ name, url, token }]` lends a run access to an MCP server as `tools.mcp.<name>`. Only that run can use it, and Avian deletes it when the run ends. MCP servers must be on public https. To allow a server on your own network, set `AVIAN_PRIVATE_ORIGINS` to its origin, such as `http://workspace:8080`.
+
+Avian listens on `127.0.0.1` unless `--host` or `AVIAN_HOST` says otherwise. Put TLS in front of it before exposing it.
 
 ## Library
 
