@@ -16,10 +16,12 @@ import {
 import { createAgentHandler } from '@utdk/agent/remote';
 import type { Args, Avian, Change } from './core.js';
 import type { Spend } from './spend.js';
+import type { Triggers } from './triggers.js';
 import type { AddressInfo } from 'node:net';
 
 const MAX_BODY = 8_000_000;
 const MAX_STREAMS = 100;
+const MAX_HOOK = 256_000;
 const BEAT_MS = 20_000;
 
 export interface Served {
@@ -36,12 +38,12 @@ const refuse = (status: number, message: string): Response =>
   reply({ error: { message } }, status);
 const digest = (s: string): Buffer => createHash('sha256').update(s).digest();
 
-async function read(req: IncomingMessage): Promise<Buffer> {
+async function read(req: IncomingMessage, max = MAX_BODY): Promise<Buffer> {
   const parts: Buffer[] = [];
   let size = 0;
   for await (const part of req.iterator({ destroyOnReturn: false })) {
     size += (part as Buffer).length;
-    if (size > MAX_BODY) throw new AgentError('The request is too large', 413);
+    if (size > max) throw new AgentError('The request is too large', 413);
     parts.push(part as Buffer);
   }
   return Buffer.concat(parts);
@@ -87,10 +89,16 @@ async function collection(
   return refuse(405, 'Method not allowed');
 }
 
+/** What is served beside runs. */
+export interface Extras {
+  spend?: Spend;
+  triggers?: Triggers;
+}
+
 /** Answers one request. Whoever calls it has authenticated the caller. */
 export function handler(
   avian: Avian,
-  spend?: Spend,
+  more: Extras = {},
 ): (req: Request) => Promise<Response> {
   const agent = createAgentHandler(avian);
   let streams = 0;
@@ -156,10 +164,12 @@ export function handler(
 
   return async (req) => {
     try {
+      const { spend, triggers } = more;
       const url = new URL(req.url);
       const [, kind, name] =
-        /^\/(bots)(?:\/([\w-]+))?$/u.exec(url.pathname) ?? [];
-      if (kind) return await collection(avian.bots, req, name);
+        /^\/(bots|triggers)(?:\/([\w-]+))?$/u.exec(url.pathname) ?? [];
+      if (kind === 'bots') return await collection(avian.bots, req, name);
+      if (kind && triggers) return await collection(triggers, req, name);
       if (req.method === 'GET') {
         if (spend && url.pathname === '/usage') return reply(spend.usage());
         if (url.pathname === '/runs') {
@@ -199,18 +209,34 @@ async function write(res: ServerResponse, r: Response): Promise<void> {
 /** Serves Avian to callers holding `token`. */
 export async function serve(
   avian: Avian,
-  o: { token: string; port?: number; host?: string; spend?: Spend },
+  o: Extras & { token: string; port?: number; host?: string },
 ): Promise<Served> {
   if (o.token.length < 16)
     throw new AgentError('The API token needs at least 16 characters', 400);
   const want = digest(`Bearer ${o.token}`);
-  const answer = handler(avian, o.spend);
+  const answer = handler(avian, o);
 
   const route = async (req: IncomingMessage): Promise<Response> => {
     const url = new URL(req.url ?? '/', 'http://avian');
     const method = req.method ?? 'GET';
     if (method === 'GET' && url.pathname === '/health')
       return reply({ ok: true });
+    const hook = /^\/hooks\/([\w-]{20,64})$/u.exec(url.pathname)?.[1];
+    if (hook && o.triggers && method === 'POST') {
+      const body = (await read(req, MAX_HOOK)).toString('utf8');
+      const key = ['idempotency-key', 'x-github-delivery', 'webhook-id']
+        .map((h) => req.headers[h])
+        .find((v): v is string => typeof v === 'string' && v !== '');
+      try {
+        const run = await o.triggers.receive(hook, body, key);
+        return reply({ run: run.id }, 202);
+      } catch (e) {
+        const status = (e as AgentError).status;
+        return status >= 400 && status < 600
+          ? refuse(status, (e as Error).message)
+          : refuse(500, 'Avian failed');
+      }
+    }
     if (!timingSafeEqual(digest(req.headers.authorization ?? ''), want))
       return refuse(401, 'Send the API token as a Bearer token');
     const headers = new Headers();

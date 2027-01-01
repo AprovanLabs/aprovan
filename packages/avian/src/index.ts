@@ -16,18 +16,21 @@ import { createAvian, PROGRAM_NAME, type Avian } from './core.js';
 import { openRegistry, outboundFor, type Registry } from './registry.js';
 import { openSpend, type Spend, type SpendLimits } from './spend.js';
 import { openStore, type Store } from './store.js';
+import { openTriggers, type Triggers } from './triggers.js';
 import type { OutboundOptions } from '@aprovan/registry-server';
 
 export * from './core.js';
 export * from './registry.js';
 export * from './server.js';
 export * from './spend.js';
+export * from './triggers.js';
 
 export interface Home {
   dir: string;
   avian: Avian;
   registry: Registry;
   spend: Spend;
+  triggers: Triggers;
   store: Store;
   /** Names of the programs that can run. */
   programs(): string[];
@@ -124,8 +127,10 @@ export async function openAvian(o: HomeOptions): Promise<Home> {
       const run = await avian.get({ id });
       if (!run || isTerminal(run.status)) await registry.release(id);
     }
+    const triggers = openTriggers(store, avian);
     return {
       dir,
+      triggers,
       avian,
       registry,
       spend,
@@ -133,6 +138,7 @@ export async function openAvian(o: HomeOptions): Promise<Home> {
       programs: () =>
         [...new Set([...names(SHIPPED), ...names(programs)])].sort(),
       close: async () => {
+        triggers.stop();
         await avian.close();
         await registry.close();
         store.close();
