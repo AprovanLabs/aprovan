@@ -333,20 +333,36 @@ vet() {
 }
 
 # The single-line keys deploy.sh manages: the flag and file name, then the setting.
-PLAIN_KEYS="ai:OPENROUTER_API_KEY flags:POSTHOG_SECRET_KEY metrics:POSTHOG_PROJECT_TOKEN"
+PLAIN_KEYS="ai:OPENROUTER_API_KEY flags:POSTHOG_SECRET_KEY metrics:POSTHOG_PROJECT_TOKEN analytics:ZOLVERY_ANALYTICS"
 plain_label() {
   case "$1" in
     ai) echo "AI game building" ;;
     flags) echo "Feature flag reading" ;;
     metrics) echo "Voice usage reporting" ;;
+    analytics) echo "Website analytics" ;;
   esac
 }
-# How a key must start.
-plain_prefix() {
+# The form a key must have.
+plain_form() {
   case "$1" in
-    flags) echo phs_ ;;
-    metrics) echo phc_ ;;
+    flags) echo '^phs_' ;;
+    metrics) echo '^phc_' ;;
+    analytics) echo '^ask$' ;;
+    *) echo . ;;
   esac
+}
+# The value key $2 in $PLAIN_KEYS will have after a deploy from folder $1.
+plain_next() {
+  if [ -f "$1/${2%%:*}" ]; then cat "$1/${2%%:*}"; else setting zolvery.env "${2#*:}"; fi
+}
+# Refuses, before anything changes, website analytics without the token it sends with.
+analytics_ready() {
+  local mode
+  mode="$(plain_next "$1" analytics:ZOLVERY_ANALYTICS)"
+  [ -n "$mode" ] || return 0
+  [ "$mode" = ask ] || die "bad ZOLVERY_ANALYTICS"
+  [ -n "$(plain_next "$1" metrics:POSTHOG_PROJECT_TOKEN)" ] ||
+    die "website analytics needs the token from --metrics on. Add --metrics on, or --analytics off. Nothing changed"
 }
 # Sets key $2 in zolvery.env to $3, or removes it when empty.
 set_plain() {
@@ -494,6 +510,7 @@ case "${1:-}" in
       fi
     fi
     apple_ready "$in"
+    analytics_ready "$in"
     move=0 again=0
     [ ! -f moving ] || again=1
     [ "$was" = "$want" ] && [ "$again" = 0 ] || move=1
@@ -559,7 +576,7 @@ case "${1:-}" in
       if [ -f "$in/${k%%:*}" ]; then
         key="$(cat "$in/${k%%:*}")"
         [[ "$key" =~ ^[A-Za-z0-9_-]{0,200}$ ]] || { back; die "bad ${k#*:}"; }
-        [[ -z "$key" || "$key" == "$(plain_prefix "${k%%:*}")"* ]] || { back; die "bad ${k#*:}"; }
+        [[ -z "$key" || "$key" =~ $(plain_form "${k%%:*}") ]] || { back; die "bad ${k#*:}"; }
         set_plain zolvery.env "${k#*:}" "$key"
       elif [ -f "$in/zolvery.env" ]; then
         key="$(setting previous/zolvery.env "${k#*:}")"
