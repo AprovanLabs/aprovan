@@ -161,6 +161,15 @@ A restore that stops halfway leaves the server stopped. Run it again to finish:
 `deploy.sh deploy CHECKOUT --restore NAME --yes` for another. Both go ahead
 without a fresh backup, since the half-restored data can't be read.
 
+The same way out covers a deploy that stops partway, such as when the box
+restarts during `migrate` or a rollback fails before it changes anything. From
+the moment a deploy stops the server until the host next starts one,
+`/srv/zolvery/migrating` holds the name of the backup taken beforehand, and
+`status` shows it. If no deploy is running and that file is there, deploy with
+`--restore` and that name. Once the host starts a server the file is gone, and
+a failed backup stops `deploy --restore` again. The file also doesn't count
+while a server started by hand is running.
+
 ## Move back
 
 To keep everything written since the move, deploy a release that supports
