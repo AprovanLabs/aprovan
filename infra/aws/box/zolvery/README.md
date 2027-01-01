@@ -88,17 +88,17 @@ Encrypt's limits. No script here changes DNS.
 Zolvery's AI game building is off until a deploy gives it an OpenRouter key.
 Storing the key changes nothing by itself.
 
-1. Create a key used only by Zolvery at https://openrouter.ai/settings/keys
-   and give it a credit limit.
+1. Create a key at https://openrouter.ai/settings/keys and give it a credit
+   limit. Other Aprovan apps may share this key and its limit.
 2. Store it in SSM Parameter Store in the box's region as a SecureString in
-   the Standard tier, named `/aprovan/prd/zolvery/open-router-api-key`, with the default <!-- pragma: allowlist secret -->
+   the Standard tier, named `/aprovan/prd/shared/openrouter-api-key`, with the default <!-- pragma: allowlist secret -->
    KMS key. This keeps the value out of shell history and the process list.
    Replace `REGION` with that region, then paste the key at the prompt:
 
    ```bash
    (printf 'OpenRouter key: '; read -rs K; echo; printf %s "$K" |
      aws ssm put-parameter --region REGION --type SecureString --tier Standard \
-       --value file:///dev/stdin --name /aprovan/prd/zolvery/open-router-api-key) # pragma: allowlist secret
+       --value file:///dev/stdin --name /aprovan/prd/shared/openrouter-api-key) # pragma: allowlist secret
    ```
 
 3. Deploy the commit that is running, or a newer one:
@@ -115,7 +115,7 @@ without `ZOLVERY_GENERATE_KEY` would spend from the same key.
 
 Later deploys keep the key, including those with `--env`, which must leave
 `OPENROUTER_API_KEY` out. To replace the key, update the parameter and deploy
-with `--ai on` again. `--ai off` removes it from the box. `status` shows
+with `--ai on` again, and give the new key to every other app that shares it. `--ai off` removes it from the box. `status` shows
 whether it is on.
 
 The credentials that run `deploy` need `ssm:DescribeParameters` and
@@ -137,12 +137,10 @@ Zolvery sends notifications to its iPhone app through Apple's push service
 
    ```bash
    aws ssm put-parameter --region REGION --type SecureString --tier Standard \
-     --name /zolvery-secrets/prd/apns-key-id --value KEYID
+     --name /aprovan/prd/zolvery/apns-key-id --value KEYID
    aws ssm put-parameter --region REGION --type SecureString --tier Standard \
-     --name /zolvery-secrets/prd/apns-private-key --value file://AuthKey_KEYID.p8
+     --name /aprovan/prd/zolvery/apns-private-key --value file://AuthKey_KEYID.p8
    ```
-
-   These names sit outside the prefix that the website deploy role can read.
 3. Deploy a release with APNs support whose settings include `APPLE_TEAM_ID`,
    given with `--env` in this deploy or an earlier one:
 
@@ -172,8 +170,8 @@ Sign in with Apple key to end that connection when a player deletes their
 account.
 
 1. Store the key's id and its `.p8` file like the APNs key, as
-   `/zolvery-secrets/prd/apple-signin-key-id` and
-   `/zolvery-secrets/prd/apple-signin-private-key`.
+   `/aprovan/prd/zolvery/apple-signin-key-id` and
+   `/aprovan/prd/zolvery/apple-signin-private-key`.
 2. Deploy with `--env` adding the `COGNITO_SOCIAL_CLIENT_ID` and
    `SIGN_IN_PROVIDERS` that `provision.ts` printed, beside `APPLE_TEAM_ID`:
 
