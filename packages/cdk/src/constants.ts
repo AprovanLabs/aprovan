@@ -4,6 +4,9 @@ export const DEFAULT_REGION = "us-east-2";
 /** Default organization / naming prefix. */
 export const DEFAULT_ORG = "aprovan";
 
+/** Deployment environments. `tst` is for disposable test infrastructure. */
+export const ENVIRONMENTS = ["dev", "tst", "stg", "prd"] as const;
+
 /** Default deployment environment. */
 export const DEFAULT_ENVIRONMENT = "prd";
 

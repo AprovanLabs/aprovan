@@ -64,8 +64,15 @@ export class BoxStack extends Stack {
 
 const app = new App();
 const { environmentName, env } = resolveEnv();
-const names = namer({ environment: environmentName, region: env.region });
-const stack = new BoxStack(app, names.regional('box'), { env });
+const names = namer({
+  projectId: 'aprovan',
+  environment: environmentName,
+  region: env.region,
+});
+// The live box predates the naming convention. Another name would create a
+// second, empty box, and deploy scripts find this one by its tag.
+const id = `${names.getEnvironment()}-${names.getRegionShortCode()}-box`;
+const stack = new BoxStack(app, id, { env });
 Tags.of(stack).add('project', 'aprovan');
 Tags.of(stack).add('environment', environmentName);
 app.synth();
