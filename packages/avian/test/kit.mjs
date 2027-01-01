@@ -53,3 +53,53 @@ export async function until(what, check) {
   }
   throw new Error(`Timed out waiting for ${what}`);
 }
+
+/** An MCP server whose tools are functions. */
+export async function fakeMcp(t, token, tools) {
+  const { createServer } = await import('node:http');
+  const { listen, shut } = await import('../dist/demo.js');
+  const m = { calls: [] };
+  const server = createServer(async (req, res) => {
+    let text = '';
+    for await (const c of req) text += c;
+    if (req.headers.authorization !== `Bearer ${token}`) {
+      res.writeHead(401).end('no');
+      return;
+    }
+    const { id, method, params } = JSON.parse(text);
+    let result;
+    if (method === 'server/discover')
+      result = { supportedVersions: ['2026-07-28'], capabilities: {} };
+    else if (method === 'tools/list')
+      result = {
+        tools: Object.keys(tools).map((name) => ({
+          name,
+          description: `Does ${name}`,
+          inputSchema: { type: 'object' },
+          annotations: { readOnlyHint: /read|list|search|info/u.test(name) },
+        })),
+      };
+    else {
+      m.calls.push(params);
+      const got = await tools[params.name](params.arguments ?? {});
+      result = got?.isError
+        ? got
+        : {
+            structuredContent: got,
+            content: [{ type: 'text', text: JSON.stringify(got) }],
+          };
+    }
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id,
+        result: { resultType: 'complete', ...result },
+      }),
+    );
+  });
+  m.origin = await listen(server);
+  m.url = `${m.origin}/mcp`;
+  t.after(() => shut(server));
+  return m;
+}

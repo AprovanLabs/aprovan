@@ -1,5 +1,7 @@
 // Avian on the command line.
-import { mkdtempSync, rmSync } from 'node:fs';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { chmodSync, mkdtempSync, rmSync } from 'node:fs';
+import { createServer, request } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -7,6 +9,8 @@ import { demoReply, fakeModel } from './demo.js';
 import {
   modelProviders,
   openAvian,
+  secretIn,
+  serve,
   type Access,
   type Args,
   type Connection,
@@ -28,15 +32,34 @@ const HELP = `Avian, a programmable agent loop on Registry
   avian answer <id> "<text>"        Answer a run's question
   avian cancel <id>
   avian programs                    List programs
+  avian serve [--port 4100] [--host 127.0.0.1]
+      Serve the HTTP API. The token comes from AVIAN_TOKEN or <home>/token.
   avian demo                        Try it offline with a scripted model
 
 --json prints full records. Data lives in $AVIAN_HOME or ~/.avian.
-Programs are <home>/files/programs/<name>.ts.`;
+Programs are <home>/files/programs/<name>.ts. While avian serve runs, other
+commands on this machine go through it.`;
 
-const out = (v: unknown): void =>
-  void process.stdout.write(
-    `${typeof v === 'string' ? v : JSON.stringify(v, null, 2)}\n`,
-  );
+/** Where a command's output goes. */
+interface Io {
+  out: string;
+  err: string;
+  code: number;
+  key?: string;
+}
+const io = new AsyncLocalStorage<Io>();
+
+const out = (v: unknown): void => {
+  const s = `${typeof v === 'string' ? v : JSON.stringify(v, null, 2)}\n`;
+  const to = io.getStore();
+  if (to) to.out += s;
+  else process.stdout.write(s);
+};
+const complain = (s: string): void => {
+  const to = io.getStore();
+  if (to) to.err += `${s}\n`;
+  else process.stderr.write(`${s}\n`);
+};
 
 class Usage extends Error {}
 const need = (v: string | undefined, what: string): string => {
@@ -45,6 +68,8 @@ const need = (v: string | undefined, what: string): string => {
 };
 
 async function readKey(stdin?: boolean): Promise<string | undefined> {
+  const from = io.getStore();
+  if (from) return from.key;
   if (!stdin) return process.env.AVIAN_KEY?.trim() || undefined;
   let text = '';
   for await (const c of process.stdin) text += c;
@@ -56,7 +81,11 @@ const line = (c: Connection): string =>
 
 function show(r: AgentRun | undefined, json: boolean): void {
   if (!r) throw new Error('No such run');
-  if (r.status === 'failed') process.exitCode = 1;
+  if (r.status === 'failed') {
+    const to = io.getStore();
+    if (to) to.code = 1;
+    else process.exitCode = 1;
+  }
   if (json) return out(r);
   if (r.status === 'succeeded') return out(r.output ?? '');
   if (r.status === 'awaiting_tools') {
@@ -65,9 +94,7 @@ function show(r: AgentRun | undefined, json: boolean): void {
     if (q.options) out(q.options.map((x: string) => `- ${x}`).join('\n'));
     return out(`\nAnswer with: avian answer ${r.id} "<answer>"`);
   }
-  process.stderr.write(
-    `Run ${r.id} ${r.status}${r.error ? `: ${r.error.message}` : ''}\n`,
-  );
+  complain(`Run ${r.id} ${r.status}${r.error ? `: ${r.error.message}` : ''}`);
 }
 
 const flags = {
@@ -80,6 +107,8 @@ const flags = {
   program: { type: 'string' },
   session: { type: 'string' },
   turns: { type: 'string' },
+  port: { type: 'string' },
+  host: { type: 'string' },
   'key-stdin': { type: 'boolean' },
   json: { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
@@ -93,6 +122,7 @@ async function attend(
   home: Home,
   work: () => Promise<AgentRun>,
 ): Promise<AgentRun> {
+  if (io.getStore()) return work();
   const before = new Set(
     (await home.avian.list({ limit: 200 })).map((r) => r.id),
   );
@@ -242,6 +272,91 @@ async function demo(json: boolean): Promise<void> {
   }
 }
 
+const socketIn = (dir: string): string => join(dir, 'cli.sock');
+const failed = (e: unknown): [string, number] => [
+  e instanceof Error ? e.message : String(e),
+  e instanceof Usage ? 2 : 1,
+];
+
+/** Sends a command to the server using this home, if there is one. */
+function forward(dir: string, sent: unknown): Promise<Io | undefined> {
+  return new Promise((done, no) => {
+    const req = request(
+      { socketPath: socketIn(dir), method: 'POST', path: '/' },
+      async (res) => {
+        let text = '';
+        res.setEncoding('utf8');
+        for await (const c of res) text += c;
+        done(JSON.parse(text));
+      },
+    );
+    req.on('error', (e: NodeJS.ErrnoException) =>
+      ['ENOENT', 'ECONNREFUSED', 'ENOTSOCK', 'EINVAL', 'ENAMETOOLONG'].includes(
+        e.code ?? '',
+      )
+        ? done(undefined)
+        : no(e),
+    );
+    req.end(JSON.stringify(sent));
+  });
+}
+
+async function host(home: Home, f: Flags): Promise<void> {
+  const port = Number(f.port ?? process.env.AVIAN_PORT ?? 4100);
+  if (!Number.isInteger(port) || port < 0 || port > 65535)
+    throw new Usage('--port is a port number');
+  const file = join(home.dir, 'token');
+  const given = process.env.AVIAN_TOKEN?.trim();
+  const server = await serve(home.avian, {
+    token: given || secretIn(file),
+    port,
+    host: f.host ?? process.env.AVIAN_HOST ?? '127.0.0.1',
+  });
+
+  // Commands typed on this machine, reachable only by this user.
+  const path = socketIn(home.dir);
+  rmSync(path, { force: true });
+  const control = createServer(async (req, res) => {
+    let text = '';
+    for await (const c of req) text += c;
+    const { argv, key } = JSON.parse(text) as { argv: string[]; key?: string };
+    const got: Io = { out: '', err: '', code: 0, ...(key ? { key } : {}) };
+    await io.run(got, async () => {
+      try {
+        const { positionals, values } = parse(argv);
+        const [cmd, ...args] = positionals;
+        await command(home, cmd ?? '', args, values);
+      } catch (e) {
+        const [message, code] = failed(e);
+        got.err += `${message}\n`;
+        got.code = code;
+      }
+    });
+    res.end(JSON.stringify({ out: got.out, err: got.err, code: got.code }));
+  });
+  // Socket paths are short. Without one the API still serves.
+  const local = await new Promise<boolean>((done) => {
+    control.once('error', () => done(false));
+    control.listen(path, () => done(true));
+  });
+  if (local) chmodSync(path, 0o600);
+  else complain(`Other commands can't reach this server through ${path}`);
+
+  const resumed = home.avian.recover().length;
+  out(
+    `Avian is serving ${server.url}. Token: ${given ? '$AVIAN_TOKEN' : file}.${resumed ? ` Resumed ${resumed} runs.` : ''}`,
+  );
+  await new Promise((done) => {
+    process.once('SIGINT', done);
+    process.once('SIGTERM', done);
+  });
+  control.close();
+  control.closeAllConnections();
+  rmSync(path, { force: true });
+  await home.avian.close();
+  await server.close();
+}
+
 export async function main(argv: string[]): Promise<void> {
   try {
     let parsed: ReturnType<typeof parse>;
@@ -253,16 +368,41 @@ export async function main(argv: string[]): Promise<void> {
     const [cmd, ...args] = parsed.positionals;
     if (!cmd || cmd === 'help' || parsed.values.help) return out(HELP);
     if (cmd === 'demo') return await demo(Boolean(parsed.values.json));
+    const dir = resolve(process.env.AVIAN_HOME || join(homedir(), '.avian'));
+    if (cmd !== 'serve') {
+      const key =
+        cmd === 'connect'
+          ? await readKey(parsed.values['key-stdin'])
+          : undefined;
+      const got = await forward(dir, { argv, key });
+      if (got) {
+        process.stdout.write(got.out);
+        process.stderr.write(got.err);
+        process.exitCode = got.code;
+        return;
+      }
+      // Standard input can be read once.
+      if (key) {
+        process.env.AVIAN_KEY = key;
+        parsed.values['key-stdin'] = false;
+      }
+    }
     const home = await openAvian({
-      dir: resolve(process.env.AVIAN_HOME || join(homedir(), '.avian')),
+      dir,
+      privateOrigins: (process.env.AVIAN_PRIVATE_ORIGINS ?? '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean),
     });
     try {
-      await command(home, cmd, args, parsed.values);
+      if (cmd === 'serve') await host(home, parsed.values);
+      else await command(home, cmd, args, parsed.values);
     } finally {
       await home.close();
     }
   } catch (e) {
-    process.stderr.write(`${e instanceof Error ? e.message : String(e)}\n`);
-    process.exitCode = e instanceof Usage ? 2 : 1;
+    const [message, code] = failed(e);
+    complain(message);
+    process.exitCode = code;
   }
 }

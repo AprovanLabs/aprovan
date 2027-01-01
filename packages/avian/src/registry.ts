@@ -5,6 +5,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   wirePlatformOAuthAtStartup,
+  type OutboundFetch,
   type OutboundOptions,
 } from '@aprovan/registry-server';
 import {
@@ -15,7 +16,7 @@ import {
   type Connection,
   type TenantConnections,
 } from '@aprovan/registry-server/connections';
-import { AgentError } from '@utdk/agent';
+import { AgentError, type AgentMcpServer } from '@utdk/agent';
 import { listChatProviders } from '@utdk/llm/providers';
 import { localRuntimes } from './local.js';
 import type { Args, Tools } from './core.js';
@@ -54,6 +55,8 @@ export interface Registry {
   disconnect(ref: string): Promise<Connection>;
   /** Ends what one run held. */
   release(run: string): Promise<void>;
+  /** Runs still holding lent access. */
+  holding(): string[];
   close(): Promise<void>;
 }
 
@@ -74,6 +77,56 @@ export function secretIn(file: string): string {
 }
 
 const caller = (run: string): Caller => ({ id: `run:${run}`, member: true });
+
+/** The name Registry accepts for a lent server. */
+const serverName = (name: string): string => {
+  const clean = name.replace(/[^a-z0-9]+/gu, '-').replace(/^-+|-+$/gu, '');
+  return /^[a-z]/u.test(clean) ? clean : `s-${clean}`;
+};
+
+/**
+ * Registry's guarded transport, opened up for the exact origins the operator
+ * named. Every other address must still be public https.
+ */
+export async function outboundFor(
+  origins: string[],
+): Promise<OutboundOptions | undefined> {
+  if (!origins.length) return undefined;
+  const allowed = new Set(
+    origins.map((raw) => {
+      let url: URL | undefined;
+      try {
+        url = new URL(raw);
+      } catch {
+        // Reported below.
+      }
+      if (!url || !/^https?:$/u.test(url.protocol))
+        throw new AgentError(`${raw} is not an http or https address`, 400);
+      return url.origin;
+    }),
+  );
+  // Registry doesn't export its guard. The build is pinned, and tests cover it.
+  const guard = new URL(
+    './net/outbound.js',
+    import.meta.resolve('@aprovan/registry-server'),
+  );
+  const { guardedFetch } = (await import(guard.href)) as {
+    guardedFetch: OutboundFetch;
+  };
+  return {
+    fetch: async (url, init = {}) => {
+      const to = new URL(url);
+      if (!allowed.has(to.origin)) return guardedFetch(url, init);
+      return fetch(to, {
+        method: init.method ?? 'GET',
+        redirect: 'manual',
+        ...(init.headers ? { headers: init.headers } : {}),
+        ...(init.body !== undefined ? { body: init.body } : {}),
+        ...(init.signal ? { signal: init.signal } : {}),
+      });
+    },
+  };
+}
 
 export async function openRegistry(o: {
   dir: string;
@@ -124,6 +177,20 @@ export async function openRegistry(o: {
       ).id,
     );
 
+  // Servers lent to one run live in a tenant of their own, so concurrent
+  // runs can use the same name and no other run reaches them.
+  type Lent = Record<string, { expiresAt?: number }>;
+  const lentTo = (run: string): Lent | undefined =>
+    o.store.get<Lent>('lent', run);
+  const lender = (run: string): TenantConnections =>
+    registry.tenant(`run-${run}`);
+  const release = async (run: string): Promise<void> => {
+    await local.release(caller(run).id);
+    if (!lentTo(run)) return;
+    await lender(run).forget();
+    o.store.drop('lent', run);
+  };
+
   const find = async (ref: string): Promise<Connection> => {
     const all = await t.list();
     const hits = all.filter(
@@ -146,22 +213,74 @@ export async function openRegistry(o: {
   return {
     connections: t,
     tools: {
+      lend: async (run, servers: AgentMcpServer[]) => {
+        const lent: Lent = {};
+        o.store.put('lent', run, lent);
+        try {
+          for (const s of servers) {
+            const name = serverName(s.name);
+            const expiresAt =
+              s.expiresAt === undefined ? undefined : Date.parse(s.expiresAt);
+            if (expiresAt !== undefined && !(expiresAt > Date.now()))
+              throw new AgentError(
+                `Access to mcp server ${s.name} has expired`,
+                400,
+              );
+            try {
+              const made = await lender(run).servers.add({
+                name,
+                url: s.url,
+                access: 'all',
+                ...(s.token ? { token: s.token } : {}),
+              });
+              if ('url' in made) throw new AgentError('It needs a token', 400);
+              // What the server calls read-only may be repeated after a crash.
+              const reads = (await lender(run).servers.tools(made.id))
+                .filter((x) => x.suggested)
+                .map((x) => x.operation);
+              if (reads.length)
+                await lender(run).servers.change(made.id, { readOnly: reads });
+            } catch (e) {
+              const err = e as Error & { status?: number };
+              const why = s.token
+                ? err.message.replaceAll(s.token, '[hidden]')
+                : err.message;
+              throw new AgentError(
+                `mcp server ${s.name}: ${why}`,
+                err.status && err.status < 500 ? err.status : 502,
+              );
+            }
+            lent[`mcp/${name}`] = expiresAt === undefined ? {} : { expiresAt };
+          }
+          o.store.put('lent', run, lent);
+        } catch (e) {
+          await release(run);
+          throw e;
+        }
+      },
       list: async (run) => {
         const who = caller(run);
+        const lent = Object.keys(lentTo(run) ?? {});
         const { connections } = await t.reachable(who);
         const out: ToolDescriptor[] = [];
         for (const ns of new Set(connections.map((c) => c.namespace)))
-          out.push(...(await t.tools(ns, who).catch(() => [])));
+          if (!lent.includes(ns))
+            out.push(...(await t.tools(ns, who).catch(() => [])));
+        for (const ns of lent) out.push(...(await lender(run).tools(ns, who)));
         return out;
       },
-      call: async (ns, op, args, c) =>
-        (
-          await t.call(caller(c.run), ns, op, args, {
+      call: async (ns, op, args, c) => {
+        const lent = ns.startsWith('mcp/') ? lentTo(c.run)?.[ns] : undefined;
+        if (lent?.expiresAt !== undefined && lent.expiresAt <= Date.now())
+          throw new AgentError(`Access to ${ns} has expired`, 403);
+        return (
+          await (lent ? lender(c.run) : t).call(caller(c.run), ns, op, args, {
             signal: c.signal,
             idempotencyKey: c.key,
             ...(c.profile ? { profile: c.profile } : {}),
           })
-        ).data,
+        ).data;
+      },
     },
     list: () => t.list(),
     connect: async (input) => {
@@ -201,7 +320,8 @@ export async function openRegistry(o: {
       await t.remove(c.id);
       return c;
     },
-    release: (run) => local.release(caller(run).id),
+    release,
+    holding: () => o.store.keys('lent'),
     close: async () => {
       local.close();
       await registry.close();

@@ -39,10 +39,15 @@ function core(programs, o = {}) {
 }
 
 test('passes the agent conformance suite', async () => {
-  const { avian } = core({ default: 'return "Hello " + input.text' });
+  const { avian } = core({
+    default: `return input.text.includes('conformance.echo')
+      ? await tools.conformance.echo({ text: 'hi' })
+      : 'Hello ' + input.text;`,
+  });
   const cases = agentConformance(() => ({ call: clientCall(avian) }), {
     capabilities: avian.capabilities,
     model: 'm',
+    pollMs: 10,
   });
   for (const c of cases) await c.run();
 });

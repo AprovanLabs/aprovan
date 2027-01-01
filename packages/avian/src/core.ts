@@ -1,7 +1,7 @@
 // The Avian core. A run executes one program and journals every call it
 // makes. A run that waits, or whose process stopped, continues by replaying
 // that journal.
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { toToolError } from '@aprovan/registry-server';
 import {
   AgentError,
@@ -15,10 +15,12 @@ import {
   validateRunArgs,
   type AgentCapabilities,
   type AgentDriver,
+  type AgentMcpServer,
   type AgentRun,
   type AgentRunArgs,
   type AgentRunStatus,
   type AgentStopReason,
+  type AgentToolDescriptor,
   type AgentToolResult,
   type AgentTurn,
 } from '@utdk/agent';
@@ -27,6 +29,7 @@ import {
   deriveGlobalAlias,
   deriveToolsPath,
   errorCodeForStatus,
+  summarize,
   toolError,
   type ToolDescriptor,
   type ToolError,
@@ -64,6 +67,11 @@ export interface Tools {
     args: Args,
     options: CallOptions,
   ): Promise<unknown>;
+  /**
+   * Keeps MCP servers lent to one run. `list` and `call` then reach them for
+   * that run alone. Without this, runs refuse `mcp`.
+   */
+  lend?(run: string, servers: AgentMcpServer[]): Promise<void>;
 }
 
 export interface AvianOptions {
@@ -89,6 +97,8 @@ export interface Avian extends AgentDriver {
     id: string;
     results: AgentToolResult[];
   }): Promise<AgentRun>;
+  /** Hears each change of one run until the returned function is called. */
+  watch(id: string, hear: (change: Change) => void): () => void;
   /** Continues runs a stopped process left. Returns their ids at once. */
   recover(): string[];
   /** Resolves when nothing is executing or queued. */
@@ -99,10 +109,15 @@ export interface Avian extends AgentDriver {
   close(): Promise<void>;
 }
 
+/** A new turn, or the run in a new state. */
+export type Change = { turn: AgentTurn } | { run: AgentRun };
+
 export const CAPABILITIES: AgentCapabilities = {
   ...NO_AGENT_CAPABILITIES,
   locality: 'in-gateway',
-  toolTransport: 'in-process',
+  toolTransport: 'yield',
+  background: true,
+  idempotent: true,
   inlineFiles: true,
   resumable: true,
   cancellable: true,
@@ -148,10 +163,14 @@ interface Saved {
   /** Time spent executing. */
   spent: number;
   restarts: number;
+  key?: string;
+  background?: boolean;
+  /** The step a paused run waits on. */
+  waits?: Pick<Step, 'call' | 'via'>;
 }
 
 type Halt =
-  | { why: 'ask'; at: number; question: Args }
+  | { why: 'wait'; at: number; name: string; args: Args; step: Step }
   | { why: 'limit'; reason: AgentStopReason; message: string }
   | { why: 'cancel' | 'close' };
 
@@ -248,6 +267,34 @@ class Tally {
   }
 }
 
+const MAX_GIVEN = 100;
+const GIVEN = /^[A-Za-z][\w-]*(\.[\w-]+)+$/u;
+
+/** Tools the caller runs itself, as `namespace.operation`. */
+function given(tools: AgentToolDescriptor[] = []): ToolDescriptor[] {
+  if (!Array.isArray(tools) || tools.length > MAX_GIVEN)
+    throw new AgentError(`tools is a list of at most ${MAX_GIVEN}`, 400);
+  return tools.map((t) => {
+    if (!isObj(t) || typeof t.name !== 'string' || !GIVEN.test(t.name))
+      throw new AgentError(
+        'Each tool needs a name like service.operation',
+        400,
+      );
+    const [namespace, ...op] = t.name.split('.');
+    if (namespace === 'avian' || namespace === 'llm')
+      throw new AgentError(`The ${namespace} namespace is taken`, 400);
+    const description = String(t.description ?? t.name).slice(0, 4000);
+    return {
+      namespace: namespace!,
+      operation: op.join('.'),
+      summary: summarize(description),
+      description,
+      effect: 'action',
+      inputSchema: isObj(t.inputSchema) ? t.inputSchema : { type: 'object' },
+    };
+  });
+}
+
 /** Finds tools by the names programs use. */
 function directory(namespaces: string[], known: ToolDescriptor[]) {
   const names: [string, string][] = namespaces
@@ -279,16 +326,25 @@ export function createAvian(o: AvianOptions): Avian {
   const sandbox = o.sandbox ?? inProcess(concurrency);
   const live = new Map<string, Live>();
   const waiting: Live[] = [];
+  const capabilities = { ...CAPABILITIES, mcp: Boolean(tools.lend) };
+  const starting = new Map<string, Promise<string>>();
+  const watchers = new Map<string, Set<(c: Change) => void>>();
   let closed = false;
+
+  const tell = (id: string, c: () => Change): void => {
+    for (const hear of watchers.get(id) ?? []) hear(c());
+  };
 
   const load = (id: unknown): Saved | undefined =>
     typeof id === 'string' ? store.get<Saved>('runs', id) : undefined;
-  const save = (s: Saved): void =>
+  const save = (s: Saved): void => {
     store.together(() => {
       store.put('runs', s.run.id, s);
       if (isTerminal(s.run.status)) store.drop('open', s.run.id);
       else store.put('open', s.run.id, s.run.status);
     });
+    tell(s.run.id, () => ({ run: view(s) }));
+  };
   const journal = (id: string): Step[] =>
     store
       .keys(`journal/${id}`)
@@ -312,6 +368,7 @@ export function createAvian(o: AvianOptions): Avian {
     more: Partial<AgentRun> = {},
   ): void => {
     const { pending: _p, ...run } = s.run;
+    delete s.waits;
     s.run = {
       ...run,
       ...more,
@@ -358,7 +415,12 @@ export function createAvian(o: AvianOptions): Avian {
 
     try {
       if (budget <= 0) limit('wall_clock', 'The run took too long');
-      const known = await tools.list(id);
+      const theirs = given(args.tools);
+      const lent = new Set(theirs.map((t) => t.namespace));
+      const known = [
+        ...(await tools.list(id)).filter((t) => !lent.has(t.namespace)),
+        ...theirs,
+      ];
       if (!s.namespaces) {
         s.namespaces = [
           ...new Set([...(o.always ?? []), ...known.map((t) => t.namespace)]),
@@ -396,7 +458,10 @@ export function createAvian(o: AvianOptions): Avian {
         const keep = (more: Partial<Step>): unknown => {
           const done = { ...step, ...more };
           record(id, n, done);
+          const last = tally.turns.at(-1);
           tally.add(done);
+          const turn = tally.turns.at(-1);
+          if (turn && turn !== last) tell(id, () => ({ turn }));
           return answer(done);
         };
 
@@ -419,9 +484,11 @@ export function createAvian(o: AvianOptions): Avian {
           if (typeof a.question !== 'string' || !a.question.trim())
             return keep({ error: fail('ask needs { question }') });
           stop({
-            why: 'ask',
+            why: 'wait',
             at: n,
-            question: {
+            name: 'ask',
+            step,
+            args: {
               question: a.question.slice(0, 4000),
               ...(typeof a.detail === 'string'
                 ? { detail: a.detail.slice(0, 8000) }
@@ -444,6 +511,11 @@ export function createAvian(o: AvianOptions): Avian {
           const most = count(args.limits?.maxToolCalls);
           if (most && tally.usage.toolCalls >= most)
             limit('max_tool_calls', `The run used all ${most} tool calls`);
+        }
+        if (target && lent.has(target[0])) {
+          if (!dir.get(...target))
+            return keep({ error: fail(`No tool ${name}`, 404) });
+          stop({ why: 'wait', at: n, name, args: input, step });
         }
 
         const t = target && dir.get(...target);
@@ -562,11 +634,15 @@ export function createAvian(o: AvianOptions): Avian {
       }
     }
     const h = l.halt!;
-    if (h.why === 'ask') {
+    if (h.why === 'wait') {
       s.run = {
         ...s.run,
         status: 'awaiting_tools',
-        pending: [{ id: String(h.at), name: 'ask', arguments: h.question }],
+        pending: [{ id: String(h.at), name: h.name, arguments: h.args }],
+      };
+      s.waits = {
+        call: h.step.call,
+        ...(h.step.via ? { via: h.step.via } : {}),
       };
       save(s);
     } else if (h.why === 'limit')
@@ -617,16 +693,13 @@ export function createAvian(o: AvianOptions): Avian {
     return view(load(l.saved.run.id)!);
   };
 
-  const begin = async (args: AgentRunArgs): Promise<Live> => {
+  const answerFor = (s: Saved): Promise<AgentRun> => {
+    const l = live.get(s.run.id);
+    return l && !s.background ? settle(l) : Promise.resolve(view(s));
+  };
+
+  const begin = async (args: AgentRunArgs, key?: string): Promise<Saved> => {
     if (closed) throw new AgentError('Avian is shutting down', 503);
-    if (!isObj(args)) throw new AgentError('run requires { input }', 400);
-    validateRunArgs(args);
-    assertRunSupported(CAPABILITIES, 'avian', args);
-    if (args.tools?.length)
-      throw new AgentError(
-        'avian takes its tools from its own connections. Remove `tools`.',
-        501,
-      );
     for (const k of ['model', 'session'] as const)
       if (
         args[k] !== undefined &&
@@ -648,12 +721,28 @@ export function createAvian(o: AvianOptions): Avian {
     if (closed) throw new AgentError('Avian is shutting down', 503);
     if (waiting.length >= (o.queue ?? 100))
       throw new AgentError('Too many runs are waiting', 429);
-    // Only what Avian uses is kept.
+    const id = newId();
+    const theirs = given(args.tools);
+    if (theirs.length) {
+      const taken = new Set(
+        [
+          ...(o.always ?? []),
+          ...(await tools.list(id)).map((t) => t.namespace),
+        ].map(deriveGlobalAlias),
+      );
+      const clash = theirs.find((t) =>
+        taken.has(deriveGlobalAlias(t.namespace)),
+      );
+      if (clash)
+        throw new AgentError(`The ${clash.namespace} namespace is taken`, 400);
+    }
+    if (args.mcp?.length) await tools.lend!(id, args.mcp);
+    // Only what Avian uses is kept. Lent tokens stay with the tools.
     const { input, instructions, model, limits, session, metadata, files } =
       args;
     const s: Saved = {
       run: {
-        id: newId(),
+        id,
         status: 'queued',
         startedAt: now(),
         meta: {
@@ -662,19 +751,65 @@ export function createAvian(o: AvianOptions): Avian {
           ...(metadata ? { metadata } : {}),
         },
       },
-      args: { input, instructions, model, limits, session, metadata, files },
+      args: {
+        input,
+        instructions,
+        model,
+        limits,
+        session,
+        metadata,
+        files,
+        tools: args.tools,
+      },
       program,
       source,
       spent: 0,
       restarts: 0,
+      ...(key ? { key } : {}),
+      ...(args.background ? { background: true } : {}),
     };
-    save(s);
-    return go(s);
+    store.together(() => {
+      if (key) store.put('keys', key, id);
+      save(s);
+    });
+    go(s);
+    return s;
   };
 
   return {
-    capabilities: CAPABILITIES,
-    run: async (args) => settle(await begin(args)),
+    capabilities,
+    run: async (args) => {
+      if (!isObj(args)) throw new AgentError('run requires { input }', 400);
+      validateRunArgs(args);
+      assertRunSupported(capabilities, 'avian', args);
+      if (args.idempotencyKey === undefined)
+        return answerFor(await begin(args));
+      const key = createHash('sha256')
+        .update(args.idempotencyKey)
+        .digest('hex');
+      const held = store.get<string>('keys', key) ?? starting.get(key);
+      if (held) {
+        const s = load(await held);
+        if (s) return answerFor(s);
+      }
+      const made = begin(args, key);
+      const id = made.then((s) => s.run.id);
+      id.catch(() => undefined);
+      starting.set(key, id);
+      try {
+        return await made.then(answerFor);
+      } finally {
+        starting.delete(key);
+      }
+    },
+    watch: (id, hear) => {
+      const set = watchers.get(id) ?? new Set();
+      watchers.set(id, set.add(hear));
+      return () => {
+        set.delete(hear);
+        if (!set.size) watchers.delete(id);
+      };
+    },
     get: async ({ id }) => {
       const s = load(id);
       return s && view(s);
@@ -726,10 +861,12 @@ export function createAvian(o: AvianOptions): Avian {
       if (s.run.status !== 'awaiting_tools' || !want || !got)
         throw new AgentError('This run is not waiting for that answer', 409);
       const { pending: _p, ...run } = s.run;
+      const step = s.waits ?? { call: 'avian.ask' };
+      delete s.waits;
       s.run = { ...run, status: 'queued' };
       store.together(() => {
         record(id, Number(want.id), {
-          call: 'avian.ask',
+          ...step,
           at: now(),
           ...(got.error
             ? { error: fail(String(got.error).slice(0, 2000), 409) }
@@ -737,7 +874,8 @@ export function createAvian(o: AvianOptions): Avian {
         });
         save(s);
       });
-      return settle(go(s));
+      go(s);
+      return answerFor(s);
     },
     recover: () => {
       const left: string[] = [];
@@ -767,6 +905,8 @@ export function createAvian(o: AvianOptions): Avian {
         if (parseInt(id.slice(0, 9), 36) >= cutoff) break;
         if (store.get('open', id)) continue;
         store.together(() => {
+          const key = load(id)?.key;
+          if (key) store.drop('keys', key);
           for (const k of store.keys(`journal/${id}`))
             store.drop(`journal/${id}`, k);
           store.drop('runs', id);
