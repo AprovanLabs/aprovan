@@ -92,6 +92,26 @@ cut_short() {
   [ -e "$vol/.backup/swapping" ]
 }
 
+# `migrating` exists from when a deploy on remote storage stops the server to
+# change the data until the host next starts a server. It names the backup
+# from before. Meanwhile remote storage may hold a schema that the configured
+# release can't read, and no server has written anything since. Moves between
+# storages have `moving` for this.
+# Call only once the server is stopped. An earlier mark keeps its backup.
+mark_migrating() {
+  [ ! -f migrating ] || return 0
+  echo "$1" >migrating.new && mv migrating.new migrating
+}
+# True while that mark holds. A server started by hand since then voids it.
+stranded() {
+  local ids
+  [ -f migrating ] || return 1
+  ids="$(app ps -q --status running --status restarting zolvery)" || return 1
+  [ -z "$ids" ]
+}
+# Starts the server. It may write new data from here on.
+launch() { rm -f migrating && app up -d "$@"; }
+
 # Builds the remote schema while the server still runs locally, which saves
 # minutes of downtime. `migrate` refuses beside a local database, so it gets an
 # empty volume. Only for a cluster no server uses.
@@ -416,14 +436,17 @@ case "${1:-}" in
     elif [ -n "$old" ]; then
       # Nothing may change between the last backup and the move.
       [ "$move" = 0 ] || app stop
-      resume() { [ "$move" = 0 ] || app up -d --wait --wait-timeout 120 || true; die "$1"; }
+      # After an unfinished deploy the server stays stopped, so the way out stays open.
+      resume() { [ "$move" = 0 ] || [ -f migrating ] || launch --wait --wait-timeout 120 || true; die "$1"; }
+      stuck="could not back up the current data, so nothing changed"
+      [ ! -f migrating ] || stuck="$stuck. An earlier deploy did not finish. Deploy with --restore $(cat migrating)"
       if [ "$was" = cloud ] && [ -f "$in/restore.tar.gz" ] && ! saved="$(save "$old")"; then
-        # Leaving broken remote storage, or finishing a restore cut short, must stay possible.
-        [ "$want" = local ] || cut_short || resume "could not back up the current data, so nothing changed"
+        # Leaving broken remote storage, or finishing a restore or deploy cut short, must stay possible.
+        [ "$want" = local ] || cut_short || stranded || resume "$stuck"
         echo "zolvery: could not back up remote storage. Continuing with the chosen backup" >&2
         saved="" escape=1
       else
-        [ -n "$saved" ] || saved="$(save "$old")" || resume "could not back up the current data, so nothing changed"
+        [ -n "$saved" ] || saved="$(save "$old")" || resume "$stuck"
         # Kept off the host so that a later deploy can return to this point.
         upload "$saved" || resume "could not upload the backup, so nothing changed"
       fi
@@ -432,7 +455,7 @@ case "${1:-}" in
     if [ "$move" = 1 ] && [ "$again" = 0 ]; then
       if [ -n "$saved" ]; then basename "$saved" >moving; else cat "$in/restore.name" >moving 2>/dev/null || echo NAME >moving; fi
     fi
-    back() { undo; [ "$again" = 1 ] || rm -f moving; [ "$was" = local ] || forget_leftover; [ "$move" = 0 ] || [ "$again" = 1 ] || [ -z "$old" ] || app up -d || true; }
+    back() { undo; [ "$again" = 1 ] || rm -f moving; [ "$was" = local ] || forget_leftover; [ "$move" = 0 ] || [ "$again" = 1 ] || [ -z "$old" ] || [ -f migrating ] || launch || true; }
     if [ -f "$in/storage.env" ]; then
       cat "$in/storage.env" storage.env 2>/dev/null | cut -d= -f1 | sort -u >storage.names || true
       install -m 600 "$in/dsql.mjs" dsql.mjs
@@ -462,6 +485,15 @@ case "${1:-}" in
     (vet compose.yml) || { back; exit 1; }
 
     VIA="$(live)"
+    chosen="$(cat "$in/restore.name" 2>/dev/null || echo NAME)"
+    within=0
+    [ "$was" != cloud ] || [ "$move" = 1 ] || within=1
+    point=${saved##*/}
+    [ -n "$point" ] || point=$chosen
+    halt() {
+      app stop || return 1
+      [ "$within" = 0 ] || mark_migrating "$point"
+    }
     start() {
       local from=""
       [ "$move" = 0 ] || from=$saved
@@ -469,11 +501,11 @@ case "${1:-}" in
       # A copy left by an earlier rollback goes before the new one arrives.
       if [ "$move" = 1 ] && [ "$want" = cloud ] && [ -f leftover.at ]; then clear_leftover || return 1; fi
       if [ -n "$from" ]; then
-        app stop && refill "$new" "$from" || return 1
+        halt && refill "$new" "$from" || return 1
       fi
       # Schema changes can outlast the wait for health below.
-      [ "$want" = local ] || { app stop && tool "$new" migrate --yes </dev/null; } || return 1
-      app up -d --wait --wait-timeout 120 && healthy
+      [ "$want" = local ] || { halt && tool "$new" migrate --yes </dev/null; } || return 1
+      launch --wait --wait-timeout 120 && healthy
     }
     if start; then
       rm -f moving previous/storage.env previous/storage.conf
@@ -492,15 +524,20 @@ case "${1:-}" in
       exit 0
     fi
     app logs --no-color --tail 30 >&2 || true
-    app stop || true
-    [ "$escape" = 0 ] || [ "$move" = 1 ] ||
-      die "$new failed. The server is stopped. Deploy again with --restore $(cat "$in/restore.name" 2>/dev/null || echo NAME)"
+    halted=1
+    app stop || halted=0
+    if [ "$escape" = 1 ] && [ "$move" = 0 ]; then
+      [ -f migrating ] || cut_short ||
+        die "$new failed. The server is stopped. Deploy again with --restore $chosen, or run: deploy.sh restore $chosen --yes"
+      die "$new failed. The server is stopped. Deploy again with --restore $chosen"
+    fi
     [ "$again" = 0 ] && [ "$escape" = 0 ] || die "$new failed. The move is still unfinished. Deploy with --storage and --restore $(cat moving)"
     if [ "$move" = 1 ] && [ "$want" = cloud ]; then abandon; fi
     undo
     VIA="$(live)"
     if [ -n "$old" ]; then
       # Migrations only go forward, so the old release needs the old data.
+      [ "$within" = 0 ] || [ "$halted" = 0 ] || mark_migrating "$point" || true
       refill "$old" "$saved" || {
         again_with="restore ${saved##*/} --yes"
         [ ! -f moving ] || again_with="deploy CHECKOUT --storage $was --restore ${saved##*/} --yes"
@@ -508,7 +545,7 @@ case "${1:-}" in
       }
       rm -f moving
       [ "$was" = local ] || forget_leftover
-      app up -d --wait --wait-timeout 120 || die "$new failed and $old did not start again"
+      launch --wait --wait-timeout 120 || die "$new failed and $old did not start again"
       die "$new failed. $old is running again with the data from before"
     fi
     die "$new failed to start"
@@ -554,7 +591,7 @@ case "${1:-}" in
       echo "zolvery: the current data could not be saved" >&2
     fi
     refill "$img" "$f" || die "the restore failed. The server is stopped. Run the restore again to finish it"
-    app up -d --wait --wait-timeout 120
+    launch --wait --wait-timeout 120
     prune
     ;;
 
@@ -565,6 +602,7 @@ case "${1:-}" in
     echo "Image: $(image)"
     echo "Storage: $(mode)"
     [ ! -f moving ] || echo "A move between storages was INTERRUPTED. Deploy with --storage and --restore $(cat moving)"
+    [ ! -f migrating ] || echo "A deploy stopped the server to change remote storage and has NOT started it again. If no deploy is running, deploy with --restore $(cat migrating)"
     [ ! -f leftover.at ] || echo "A copy remains in remote storage until $(date -u -d "@$(($(cat leftover.at) + LEFT_DAYS * 86400))" '+%F %R UTC')"
     if [ -n "$(setting zolvery.env OPENROUTER_API_KEY)" ]; then echo "AI game building: on"; else echo "AI game building: off"; fi
     docker ps -a --filter name=^zolvery --format '{{.Names}} {{.Status}}'
