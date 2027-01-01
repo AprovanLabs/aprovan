@@ -16,6 +16,7 @@ import {
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as lambda from "aws-cdk-lib/aws-lambda";
 import { NodejsFunction } from "aws-cdk-lib/aws-lambda-nodejs";
+import * as logs from "aws-cdk-lib/aws-logs";
 import {
   AwsCustomResource,
   AwsCustomResourcePolicy,
@@ -146,19 +147,38 @@ export class MainStack extends Stack {
       postConfirmation,
     );
 
-    const googleClientId = process.env["GOOGLE_CLIENT_ID"];
-    const googleClientSecret = process.env["GOOGLE_CLIENT_SECRET"];
-    if (googleClientId && googleClientSecret) {
-      new cognito.UserPoolIdentityProviderGoogle(this, "Google", {
-        userPool: this.userPool,
-        clientId: googleClientId,
-        clientSecret: googleClientSecret,
-        attributeMapping: {
-          email: cognito.ProviderAttribute.GOOGLE_EMAIL,
-        },
-        scopes: ["email", "openid", "profile"],
-      });
-    }
+    // Admits Google sign-in only for accounts an operator allowed.
+    // See google/README.md.
+    const gateName = names.regional("google-gate");
+    const googleGate = new lambda.Function(this, "GoogleGate", {
+      functionName: gateName,
+      code: lambda.Code.fromAsset(path.join(process.cwd(), "google/trigger")),
+      handler: "index.handler",
+      runtime: lambda.Runtime.NODEJS_22_X,
+      architecture: lambda.Architecture.ARM_64,
+      // Cognito waits five seconds for a trigger.
+      timeout: Duration.seconds(5),
+      memorySize: 256,
+      logGroup: new logs.LogGroup(this, "GoogleGateLogs", {
+        logGroupName: `/aws/lambda/${gateName}`,
+        retention: logs.RetentionDays.ONE_MONTH,
+        removalPolicy: RemovalPolicy.DESTROY,
+      }),
+    });
+    this.userPool.addTrigger(cognito.UserPoolOperation.PRE_SIGN_UP, googleGate);
+    // A separate policy, because the pool itself depends on the function.
+    new iam.Policy(this, "GoogleGateLinking", {
+      roles: [googleGate.role!],
+      statements: [
+        new iam.PolicyStatement({
+          actions: [
+            "cognito-idp:ListUsersInGroup",
+            "cognito-idp:AdminLinkProviderForUser",
+          ],
+          resources: [this.userPool.userPoolArn],
+        }),
+      ],
+    });
 
     const callbackUrls = [
       "https://aprovan.com/auth/callback",
@@ -197,9 +217,6 @@ export class MainStack extends Stack {
       },
       supportedIdentityProviders: [
         cognito.UserPoolClientIdentityProvider.COGNITO,
-        ...(googleClientId && googleClientSecret
-          ? [cognito.UserPoolClientIdentityProvider.GOOGLE]
-          : []),
       ],
     });
     this.domain = this.userPool.addDomain("HostedDomain", {

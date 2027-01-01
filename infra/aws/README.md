@@ -8,8 +8,9 @@ This CDK app owns what the Aprovan sites share.
 | `web` | `aprovan-prd-glb-web` | CloudFront distribution and the shared web bucket |
 | `ci` | `aprovan-prd-use2-ci` | Deploy role that GitHub Actions assumes |
 
-The shared box ([box/README.md](box/README.md)) and MFA setup
-([mfa/README.md](mfa/README.md)) are managed separately.
+The shared box ([box/README.md](box/README.md)), MFA setup
+([mfa/README.md](mfa/README.md)), and Google sign-in
+([google/README.md](google/README.md)) are managed separately.
 
 ## Deploy
 
