@@ -32,6 +32,7 @@ their interfaces.
 | [`packages/node`](packages/node) | `@aprovan/node` | Environment loading and utilities |
 | [`packages/cdk`](packages/cdk) | `@aprovan/cdk` | CDK naming, constants, and environment helpers |
 | [`packages/session`](packages/session) | `@aprovan/session` | Server-side sign-in with cookie sessions and explicit admission |
+| [`packages/avian`](packages/avian) | `@aprovan/avian` | A standalone, programmable agent loop built on Registry |
 | [`packages/hosted-registry`](packages/hosted-registry) | `@aprovan/hosted-registry` | Aprovan's hosted Registry service |
 | [`packages/docs`](packages/docs) | `@aprovan/docs` | Parses, edits, merges, and shows Aprovan Docs documents and whiteboards |
 | [`packages/docs-books`](packages/docs-books) | `@aprovan/docs-books` | Optional Aprovan Docs extension for books |

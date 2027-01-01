@@ -12,6 +12,7 @@ immutable; change course by superseding.
 | [0009](0009-typed-documents.md) | Typed documents share one adapter interface | accepted |
 | [0010](0010-alerts.md) | Free alerts: AWS Budgets for spending, PostHog for server health | accepted |
 | [0011](0011-rules-sandbox-bytecode-cache.md) | An optional bytecode cache for the rules sandbox | accepted |
+| [0012](0012-avian.md) | Avian, a standalone agent loop on Registry | accepted |
 
 Decisions 0001 through 0004 covered the retired Chat app and remain at the
 `legacy-chat-final` tag.
