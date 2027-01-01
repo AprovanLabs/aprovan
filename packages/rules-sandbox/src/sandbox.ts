@@ -1,5 +1,20 @@
 import { loadWasm } from '#wasm';
-import { Intrinsics, JSException, QuickJS } from 'quickjs-wasi';
+import {
+  EvalFlags,
+  Intrinsics,
+  JSException,
+  type JSValueHandle,
+  QuickJS,
+} from 'quickjs-wasi';
+import { affordable, BYTECODE, charge, prepare, withhold } from './bytecode.js';
+import {
+  type BytecodeCache,
+  cacheKey,
+  type Compiled,
+  type CompileOptions,
+  Store,
+  storeOf,
+} from './cache.js';
 import {
   checkKeys,
   checkLimits,
@@ -29,6 +44,11 @@ export interface SandboxOptions {
    * code. Defaults to loading that file. Any other engine is refused.
    */
   wasm?: ArrayBuffer | ArrayBufferView;
+  /**
+   * Reuses compiled programs across runs. Each run still gets a fresh engine
+   * and is charged for parsing. Off by default.
+   */
+  bytecodeCache?: BytecodeCache;
 }
 
 const ENGINE_SHA256 =
@@ -169,12 +189,76 @@ const loadShared = () =>
 export async function createSandbox(
   options: SandboxOptions = {},
 ): Promise<Executor> {
-  checkKeys<SandboxOptions>(options, { limits: true, wasm: true }, 'sandbox');
+  checkKeys<SandboxOptions>(
+    options,
+    { limits: true, wasm: true, bytecodeCache: true },
+    'sandbox',
+  );
   const base: Limits = { ...DEFAULT_LIMITS, ...checkLimits(options.limits) };
+  const store =
+    options.bytecodeCache === undefined
+      ? undefined
+      : storeOf(options.bytecodeCache);
   const wasm =
     options.wasm === undefined
       ? await loadShared()
       : await compile(options.wasm);
+
+  const engine = (
+    limits: Limits,
+    refill: () => boolean,
+    interruptHandler: () => boolean,
+  ) =>
+    QuickJS.create({
+      wasm,
+      wasi: (memory) => wasi(memory, refill),
+      intrinsics: INTRINSICS,
+      timezoneOffset: 0,
+      memoryLimit: limits.memoryBytes,
+      maxStackSize: limits.stackBytes,
+      interruptHandler,
+    });
+
+  // The answer depends only on the program and its limits, never on what
+  // the cache held before, so a miss and a hit run alike.
+  async function compiled(
+    store: Store,
+    program: string,
+    limits: Limits,
+    budget: number,
+  ): Promise<Compiled | undefined> {
+    const o: CompileOptions = {
+      engine: ENGINE,
+      filename: 'program.js',
+      evalFlags: EvalFlags.TYPE_GLOBAL,
+      // Source and positions stay, so `toString` and stacks read the same.
+      writeFlags: BYTECODE,
+      intrinsics: INTRINSICS,
+      memoryBytes: limits.memoryBytes,
+      stackBytes: limits.stackBytes,
+    };
+    const key = await cacheKey(program, o);
+    let entry = store.get(key);
+    const known = entry?.compiled;
+    if (!entry || (entry.over !== undefined && budget > entry.over)) {
+      entry = await prepare(
+        (fuel) => engine(limits, fuel.refill, () => false),
+        (vm) => void vm.evalCode(RUN, 'prelude.js'),
+        program,
+        o,
+        budget,
+      );
+      if (Store.size(key, entry) > store.maxBytes) entry = {};
+      store.set(key, entry);
+    }
+    const c =
+      entry.compiled && affordable(entry.compiled.parsed, budget)
+        ? entry.compiled
+        : undefined;
+    if (c && known) store.hits++;
+    else store.misses++;
+    return c;
+  }
 
   async function execute(
     driver: string,
@@ -192,22 +276,22 @@ export async function createSandbox(
     // The engine starts with one slice.
     let slices =
       Math.ceil((FUEL_BASE + limits.ticks * FUEL_PER_TICK) / SLICE) - 1;
+    const ready = store
+      ? await compiled(store, program, limits, (slices + 1) * SLICE)
+      : undefined;
     const spent = () => ticks > limits.ticks || slices < 0;
     const refill = () => --slices >= 0;
     let phase: FailureKind = 'program';
     const budget = () => new SandboxError('budget', 'The program ran too long');
-    const vm = await QuickJS.create({
-      wasm,
-      wasi: (memory) => wasi(memory, refill),
-      intrinsics: INTRINSICS,
-      timezoneOffset: 0,
-      memoryLimit: limits.memoryBytes,
-      maxStackSize: limits.stackBytes,
-      interruptHandler: () => ++ticks > limits.ticks,
-    });
+    const vm = await engine(limits, refill, () => ++ticks > limits.ticks);
     try {
       const call = vm.evalCode(driver, 'prelude.js');
-      const fn = vm.evalCode(program, 'program.js');
+      let fn: JSValueHandle;
+      if (ready) {
+        if (!charge(vm, ready.fuel, refill)) throw budget();
+        withhold(vm, limits.memoryBytes, ready.reserve);
+        fn = vm.evalBytecode(ready.bytecode);
+      } else fn = vm.evalCode(program, 'program.js');
       if (spent()) throw budget();
       if (!fn.isFunction) {
         throw new SandboxError(

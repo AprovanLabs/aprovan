@@ -20,10 +20,10 @@ await rules.replay({ total: 0 }, [1, 2, 3], 10); // { state: { total: 60 }, appl
 Releases are attached to GitHub as tarballs. Pin one exact version:
 
 ```sh
-npm install @aprovan/rules-sandbox@https://github.com/AprovanLabs/aprovan/releases/download/rules-sandbox-v0.1.0/aprovan-rules-sandbox-0.1.0.tgz
+npm install @aprovan/rules-sandbox@https://github.com/AprovanLabs/aprovan/releases/download/rules-sandbox-v0.2.0/aprovan-rules-sandbox-0.2.0.tgz
 ```
 
-Once the package is on npm, the same tarball installs as `@aprovan/rules-sandbox@0.1.0`. Some package managers, such as pnpm 9, record no hash for a tarball URL, so never replace a published release asset. The package is an ES module and needs Node 20.19 or later.
+Once the package is on npm, the same tarball installs as `@aprovan/rules-sandbox@0.2.0`. Some package managers, such as pnpm 9, record no hash for a tarball URL, so never replace a published release asset. The package is an ES module and needs Node 20.19 or later.
 
 ## Programs
 
@@ -66,6 +66,34 @@ An `Executor` is anything that runs programs. `createSandbox` and `createWorker`
 - `run(program, args, limits?)` calls `program(...args)`. Use it for programs with another signature.
 - `fold(program, { state, moves, seed }, limits?)` applies every move in one run. `createRules` is built on it.
 
+### Bytecode cache
+
+Every run parses its program, which for a large bundle can take most of the run's time. A host that runs the same programs often can keep their compiled bytecode:
+
+```ts
+import { createBytecodeCache, createSandbox } from '@aprovan/rules-sandbox';
+
+const bytecodeCache = createBytecodeCache({ maxBytes: 16 * 1024 * 1024 });
+const sandbox = await createSandbox({ bytecodeCache });
+```
+
+The cache is off unless you pass one. It holds at most `maxBytes` and drops the least recently used programs first. Each entry is keyed on the program's exact text, the compile options, and the `memoryBytes` and `stackBytes` it was compiled under. Runs with different `ticks` share an entry.
+
+- `stats()` reports `{ entries, bytes, hits, misses, evictions }`.
+- `clear()` drops every program held.
+
+Only bytecode compiled by this package in the same thread is ever loaded. There is no way to read bytecode out or put it in, and `createSandbox` refuses any cache that `createBytecodeCache` didn't make in that thread. Sandboxes in one thread may share a cache. For a worker, create the cache beside `createSandbox` inside the worker. It is lost whenever the worker stops, including after `idleMs`.
+
+Each run still gets a fresh engine and runs the whole program. The bytecode keeps the source and positions, so `Function.prototype.toString` and stack traces read as before.
+
+Whether a result came from the cache never changes the outcome. The first run of a program compiles it in a separate engine and then runs the bytecode exactly as later runs do. A program that fails to compile, or is too large for `maxBytes`, runs from source as it would without a cache.
+
+Every cached run is charged the fuel that parsing its program took, and gives up the memory that parsing would have left occupied. Interrupt checks and the stack limit fall at the same point as without a cache. Fuel and memory limits usually fall within a fraction of a percent of it. In rare programs fuel differs by more. If one of the engine allocator's pools happens to be exactly full, a tight loop of small allocations, such as splitting a long string with a regular expression, keeps creating and freeing a pool and spends extra fuel. This depends on the layout of the heap, which loading bytecode changes. It added 5 to 10 million units, 1 to 2% of the default budget, to loading 2 of 208 Zolvery games.
+
+`ENGINE` stays the same, because runs without a cache are unchanged. If two hosts must agree on a run that ends right at a fuel or memory limit, give both a cache large enough for the program, or give neither one.
+
+On 23 Zolvery games of about 120 KiB each, a cached run took 6 ms where an uncached one took 19 ms, the first run took 27 ms, and each entry held about 380 KiB. In Node the bytecode sits outside the V8 heap, so a worker's `maxOldGenerationSizeMb` doesn't count it.
+
 ### Workers
 
 A run blocks its thread until it ends. Servers and pages should host the sandbox in a worker.
@@ -95,7 +123,7 @@ const worker = createWorker(
 const rules = createRules(worker, program);
 ```
 
-On Node, set `resourceLimits` so the worker's own heap is capped too. Leave its `stackSizeMb` at 1 or more. In a browser, pass `self` to `serveWorker` and a web `Worker` to `connectWorker`. The `/host` entry has everything except `createSandbox` and doesn't load the engine.
+On Node, set `resourceLimits` so the worker's own heap is capped too. Leave its `stackSizeMb` at 1 or more. In a browser, pass `self` to `serveWorker` and a web `Worker` to `connectWorker`. The `/host` entry has everything except `createSandbox` and `createBytecodeCache`, and doesn't load the engine.
 
 `createWorker` runs one call at a time on a single worker. It starts the worker on demand and replaces one that fails or overruns.
 
@@ -133,9 +161,9 @@ When a move throws during `fold` or `replay`, `moveIndex` holds its index in `mo
 
 ## Guarantees
 
-- Each run gets a fresh engine instance. Nothing survives between runs.
+- Each run gets a fresh engine instance. Nothing a program does survives between runs. The optional bytecode cache keeps only compiled source.
 - The program has no I/O, clock, or randomness. `Date`, `Promise`, `WeakRef`, `performance`, and `SharedArrayBuffer` are absent, and `Math.random` throws. Pass any seed or time as an argument.
-- The same program, arguments, and limits give the same result or the same failure under the same `ENGINE`. Store `ENGINE` beside anything you may replay later. It names the engine build and this package's revision of its metering and limits, as in `quickjs-wasi@3.12.0+r1`.
+- The same program, arguments, and limits give the same result or the same failure under the same `ENGINE`. Store `ENGINE` beside anything you may replay later. It names the engine build and this package's revision of its metering and limits, as in `quickjs-wasi@3.12.0+r1`. With a bytecode cache, see the note on limits above.
 
 The engine is pinned to one exact build, and `createSandbox` refuses any other binary. Results are guaranteed between two runs in this sandbox. Native JavaScript engines can differ in `Math` functions such as `sin` and `pow`.
 
