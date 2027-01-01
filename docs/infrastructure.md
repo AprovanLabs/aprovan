@@ -61,7 +61,8 @@ Secrets use `/` instead of `-` to separate groups:
 
 - `aprovan-prd-use2-main`: Shared Aprovan infra
 - `docs-prd-use2-domain`: docs.aprovan.com
-- `aprovan-glb-billing`: Aprovan billing
+- `aprovan-glb-billing`: A monthly AWS Budgets alert for the whole organization (`infra/aws/templates/billing.yml`, `us-east-2`). It emails when forecast spend passes $50 and when actual spend passes $50, $100, $500, and $1,000.
+- `aprovan-prd-use2-alerts`: Emails PostHog server health alerts (`infra/aws/alerts`)
 - `aprovan-prd-use2-core`: Shared Aprovan resources
 
 ### Legacy Stacks

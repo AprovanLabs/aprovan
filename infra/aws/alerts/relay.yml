@@ -1,0 +1,77 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Emails PostHog log alerts. See infra/aws/alerts/README.md.
+
+Parameters:
+  Topic:
+    Type: String
+    AllowedPattern: 'arn:aws:sns:.*'
+  KeyHash:
+    Type: String
+    AllowedPattern: '[0-9a-f]{64}'
+    Description: SHA-256 of the key in the webhook address.
+
+Resources:
+  Logs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aprovan/prd/alert-relay
+      RetentionInDays: 14
+
+  Role:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: relay-alerts
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - { Effect: Allow, Action: sns:Publish, Resource: !Ref Topic }
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt Logs.Arn
+
+  Relay:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: nodejs22.x
+      Architectures: [arm64]
+      Handler: index.handler
+      Role: !GetAtt Role.Arn
+      Timeout: 10
+      MemorySize: 128
+      ReservedConcurrentExecutions: 5
+      LoggingConfig: { LogGroup: !Ref Logs }
+      Environment:
+        Variables: { TOPIC: !Ref Topic, KEY_HASH: !Ref KeyHash }
+      Code:
+        ZipFile: '# relay.cjs'
+
+  # PostHog webhooks can't sign requests, so the key is in the path.
+  Url:
+    Type: AWS::Lambda::Url
+    Properties: { TargetFunctionArn: !GetAtt Relay.Arn, AuthType: NONE }
+
+  UrlAccess:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref Relay
+      Action: lambda:InvokeFunctionUrl
+      Principal: '*'
+      FunctionUrlAuthType: NONE
+
+  InvokeAccess:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref Relay
+      Action: lambda:InvokeFunction
+      Principal: '*'
+      InvokedViaFunctionUrl: true
+
+Outputs:
+  Url: { Value: !GetAtt Url.FunctionUrl }

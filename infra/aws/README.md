@@ -9,7 +9,8 @@ This CDK app owns what the Aprovan sites share.
 | `ci` | `aprovan-prd-use2-ci` | Deploy role that GitHub Actions assumes |
 
 The shared box ([box/README.md](box/README.md)) and MFA setup
-([mfa/README.md](mfa/README.md)) are managed separately.
+([mfa/README.md](mfa/README.md)), and alerts ([alerts/README.md](alerts/README.md))
+are managed separately.
 
 ## Deploy
 

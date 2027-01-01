@@ -1,173 +1,117 @@
 AWSTemplateFormatVersion: 2010-09-09
 Description: aprovan-glb-billing. Billing Alerts for AWS Account
 
+# Deploy in us-east-2, where the stack lives. Leaving Email unset on an update
+# keeps the address the stack already has:
+#   aws cloudformation deploy --region us-east-2 --stack-name aprovan-glb-billing \
+#     --template-file infra/aws/templates/billing.yml
+# Zolvery's storage alarms and infra/aws/alerts also publish to this topic.
+
 Parameters:
   Email:
     Type: String
-    Default: your@email.com
-    Description: Your email address to receive alarms per email
-  Phone:
-    Type: String
-    Default: '+103940394545'
-    Description: Your mobile phone number to receive SMS
-
-Mappings:
-  EstimatedCharges:
-    AlarmRange:
-      'One': 20 # It will trigger an alarm if your billing gets higher than $20
-      'Two': 50 # It will trigger an alarm if your billing gets higher than $50
-      'Three': 100 # It will trigger an alarm if your billing gets higher than $100
-      'Four': 500 # It will trigger an alarm if your billing gets higher than $500
-      'Five': 1000 # It will trigger an alarm if your billing gets higher than $1000
+    AllowedPattern: '[^@\s]+@[^@\s]+'
+    Description: Email address that receives billing alerts
+  MonthlyBudget:
+    Type: Number
+    Default: 50
+    MinValue: 1
+    Description: Monthly budget for the whole AWS organization, in USD
 
 Resources:
-  BillingAlertOne:
-    Type: AWS::CloudWatch::Alarm
+  # Unnamed, so CloudFormation can replace it when notifications change.
+  MonthlyCostBudget:
+    Type: AWS::Budgets::Budget
+    DependsOn: BillingAlertTopicPolicy
     Properties:
-      AlarmActions:
-        - !Ref BillingAlertTopic
-      AlarmDescription:
-        !Join [
-          '',
-          [
-            Billing Alert for $,
-            !FindInMap [EstimatedCharges, AlarmRange, One],
-          ],
-        ]
-      ComparisonOperator: GreaterThanThreshold
-      Dimensions:
-        - Name: Currency
-          Value: USD
-      EvaluationPeriods: 1
-      MetricName: EstimatedCharges
-      Namespace: AWS/Billing
-      Period: 21600
-      TreatMissingData: breaching
-      Statistic: Maximum
-      Threshold:
-        !FindInMap [EstimatedCharges, AlarmRange, One]
-
-  BillingAlertTwo:
-    Type: AWS::CloudWatch::Alarm
-    Properties:
-      AlarmActions:
-        - !Ref BillingAlertTopic
-      AlarmDescription:
-        !Join [
-          '',
-          [
-            Billing Alert for $,
-            !FindInMap [EstimatedCharges, AlarmRange, Two],
-          ],
-        ]
-      ComparisonOperator: GreaterThanThreshold
-      Dimensions:
-        - Name: Currency
-          Value: USD
-      EvaluationPeriods: 1
-      MetricName: EstimatedCharges
-      Namespace: AWS/Billing
-      TreatMissingData: breaching
-      Period: 21600
-      Statistic: Maximum
-      Threshold:
-        !FindInMap [EstimatedCharges, AlarmRange, Two]
-
-  BillingAlertThree:
-    Type: AWS::CloudWatch::Alarm
-    Properties:
-      AlarmActions:
-        - !Ref BillingAlertTopic
-      AlarmDescription:
-        !Join [
-          '',
-          [
-            Billing Alert for $,
-            !FindInMap [
-              EstimatedCharges,
-              AlarmRange,
-              Three,
-            ],
-          ],
-        ]
-      ComparisonOperator: GreaterThanThreshold
-      Dimensions:
-        - Name: Currency
-          Value: USD
-      EvaluationPeriods: 1
-      MetricName: EstimatedCharges
-      Namespace: AWS/Billing
-      TreatMissingData: breaching
-      Period: 21600
-      Statistic: Maximum
-      Threshold:
-        !FindInMap [EstimatedCharges, AlarmRange, Three]
-
-  BillingAlertFour:
-    Type: AWS::CloudWatch::Alarm
-    Properties:
-      AlarmActions:
-        - !Ref BillingAlertTopic
-      AlarmDescription:
-        !Join [
-          '',
-          [
-            Billing Alert for $,
-            !FindInMap [EstimatedCharges, AlarmRange, Four],
-          ],
-        ]
-      ComparisonOperator: GreaterThanThreshold
-      Dimensions:
-        - Name: Currency
-          Value: USD
-      EvaluationPeriods: 1
-      MetricName: EstimatedCharges
-      Namespace: AWS/Billing
-      TreatMissingData: breaching
-      Period: 21600
-      Statistic: Maximum
-      Threshold:
-        !FindInMap [EstimatedCharges, AlarmRange, Four]
-
-  BillingAlertFive:
-    Type: AWS::CloudWatch::Alarm
-    Properties:
-      AlarmActions:
-        - !Ref BillingAlertTopic
-      AlarmDescription:
-        !Join [
-          '',
-          [
-            Billing Alert for $,
-            !FindInMap [EstimatedCharges, AlarmRange, Five],
-          ],
-        ]
-      ComparisonOperator: GreaterThanThreshold
-      Dimensions:
-        - Name: Currency
-          Value: USD
-      EvaluationPeriods: 1
-      MetricName: EstimatedCharges
-      Namespace: AWS/Billing
-      TreatMissingData: breaching
-      Period: 21600
-      Statistic: Maximum
-      Threshold:
-        !FindInMap [EstimatedCharges, AlarmRange, Five]
+      Budget:
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit:
+          Amount: !Ref MonthlyBudget
+          Unit: USD
+        # Count usage even while credits cover it.
+        CostTypes:
+          IncludeCredit: false
+          IncludeRefund: false
+      NotificationsWithSubscribers:
+        - Notification:
+            NotificationType: FORECASTED
+            ComparisonOperator: GREATER_THAN
+            ThresholdType: PERCENTAGE
+            Threshold: 100
+          Subscribers:
+            - SubscriptionType: SNS
+              Address: !Ref BillingAlertTopic
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            ThresholdType: PERCENTAGE
+            Threshold: 100
+          Subscribers:
+            - SubscriptionType: SNS
+              Address: !Ref BillingAlertTopic
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            ThresholdType: PERCENTAGE
+            Threshold: 200
+          Subscribers:
+            - SubscriptionType: SNS
+              Address: !Ref BillingAlertTopic
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            ThresholdType: PERCENTAGE
+            Threshold: 1000
+          Subscribers:
+            - SubscriptionType: SNS
+              Address: !Ref BillingAlertTopic
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            ThresholdType: PERCENTAGE
+            Threshold: 2000
+          Subscribers:
+            - SubscriptionType: SNS
+              Address: !Ref BillingAlertTopic
 
   BillingAlertTopic:
     Type: AWS::SNS::Topic
+
+  BillingAlertTopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics:
+        - !Ref BillingAlertTopic
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          # A policy replaces the default one, so CloudWatch needs its own grant.
+          - Sid: CloudWatchAlarms
+            Effect: Allow
+            Principal:
+              Service: cloudwatch.amazonaws.com
+            Action: SNS:Publish
+            Resource: !Ref BillingAlertTopic
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+          - Sid: AWSBudgetsSNSPublishingPermissions
+            Effect: Allow
+            Principal:
+              Service: budgets.amazonaws.com
+            Action: SNS:Publish
+            Resource: !Ref BillingAlertTopic
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnLike:
+                aws:SourceArn: !Sub arn:aws:budgets::${AWS::AccountId}:*
 
   AlarmSubscriberEmail:
     Type: AWS::SNS::Subscription
     Properties:
       Endpoint: !Ref Email
       Protocol: email
-      TopicArn: !Ref BillingAlertTopic
-
-  AlarmSubscriberSMS:
-    Type: AWS::SNS::Subscription
-    Properties:
-      Endpoint: !Ref Phone
-      Protocol: sms
       TopicArn: !Ref BillingAlertTopic

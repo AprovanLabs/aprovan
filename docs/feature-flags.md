@@ -216,6 +216,8 @@ billing limit for feature flags.
 
 - Browsers never contact PostHog. Apps send no events and create no person
   profiles.
+  Server health signals for [alerts](../infra/aws/alerts/README.md) are the one
+  exception and carry nothing about users.
 - Keep emails, names, internal ids, and free text about people out of
   conditions and descriptions.
 - Prefer groups, which put no account ids in PostHog.
