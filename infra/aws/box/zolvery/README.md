@@ -163,6 +163,34 @@ The key is kept, replaced, and removed like the AI key: later deploys keep it,
 `deploy` need `ssm:DescribeParameters` and `ssm:GetParameter` for both
 parameters. If a key leaks, revoke it in the Apple Developer account.
 
+## Sign in with Apple
+
+Zolvery offers Sign in with Apple through its Cognito pool once
+`apps/server/src/auth/provision.ts` in the Zolvery checkout has set it up.
+`apps/server/src/auth/README.md` there has the steps. The server needs the
+Sign in with Apple key to end that connection when a player deletes their
+account.
+
+1. Store the key's id and its `.p8` file like the APNs key, as
+   `/zolvery-secrets/prd/apple-signin-key-id` and
+   `/zolvery-secrets/prd/apple-signin-private-key`.
+2. Deploy with `--env` adding the `COGNITO_SOCIAL_CLIENT_ID` and
+   `SIGN_IN_PROVIDERS` that `provision.ts` printed, beside `APPLE_TEAM_ID`:
+
+   ```bash
+   box/zolvery/deploy.sh deploy ~/zolvery --env zolvery.env --apple-signin on --yes
+   ```
+
+`--apple-signin on` sets `APPLE_SIGNIN_CLIENT_ID`, `APPLE_SIGNIN_KEY_ID`, and
+`APPLE_SIGNIN_PRIVATE_KEY` together. They are checked, kept, and replaced like
+the APNs key, and `--env` files must leave all three out. The server connects
+out to `appleid.apple.com` on port 443.
+
+To stop offering it, deploy with `--env` and no `SIGN_IN_PROVIDERS`. Leave the
+key on while any player has an Apple identity, so that deleting their account
+still ends it. `--apple-signin off` removes the key and is refused while
+`SIGN_IN_PROVIDERS` includes `apple`.
+
 ## Backups
 
 The timer `zolvery-backup.timer` runs daily at 07:30 UTC. It takes a backup
@@ -274,10 +302,13 @@ docker exec zolvery-zolvery-1 cat /data/deletions.jsonl |
   jq -r 'select(.kind == "identity" and .value != null) | .value'
 ```
 
-Each line is `POOL:SUB`. Remove that user:
+Each line is `POOL:SUB`. Look up that user's name, which differs from `SUB`
+for users who began with Apple or Google, and remove the user:
 
 ```bash
-aws cognito-idp admin-delete-user --user-pool-id POOL --username SUB
+aws cognito-idp list-users --user-pool-id POOL --filter 'sub = "SUB"' \
+  --query 'Users[0].Username' --output text
+aws cognito-idp admin-delete-user --user-pool-id POOL --username NAME
 ```
 
 The entry stays in the record afterward. It is harmless, because that user can
@@ -289,5 +320,5 @@ Hosting adds nothing to the box's fixed price. S3 Standard costs $0.023 per GB
 a month, so twenty-five 100 MB backups cost about $0.06. Requests, uploads
 from the box, and the expiry function are negligible.
 
-The Standard SSM parameters for the AI and APNs keys are free. AI game building spends
+The Standard SSM parameters for the AI and Apple keys are free. AI game building spends
 up to Zolvery's daily budget at OpenRouter, $2 by default.

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Hosts Zolvery on the shared box. See README.md. Changes need --yes.
 #   deploy.sh setup [--yes]                        Tenant, backup bucket and key, proxy, timer
-#   deploy.sh deploy CHECKOUT [--env FILE] [--ai on|off] [--apns on|off] [--restore NAME] [--yes]
+#   deploy.sh deploy CHECKOUT [--env FILE] [--ai on|off] [--apns on|off] [--apple-signin on|off] [--restore NAME] [--yes]
 #                                                  Build and roll out a Zolvery checkout
 #     --storage cloud|local                        Move its data to or from DSQL and S3
 #   deploy.sh serve [--yes]                        Start the proxy once DNS points here
@@ -18,18 +18,20 @@ DOMAIN=zolvery.com
 IP_NAME=prd-use2-box-ip
 AI_PARAM=/aprovan/prd/zolvery/open-router-api-key # pragma: allowlist secret
 # Outside the prefix the website deploy role can read.
-APNS_ID_PARAM=/zolvery-secrets/prd/apns-key-id
-APNS_KEY_PARAM=/zolvery-secrets/prd/apns-private-key
+# Each Apple key is NAME-key-id and NAME-private-key here.
+APPLE_PARAMS=/zolvery-secrets/prd
+APPLE_SIGNIN_CLIENT=app.aprovan.zolvery.signin # pragma: allowlist secret
 die() { echo "zolvery: $*" >&2; exit 1; }
 usage() { sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
 
-yes=0 envfile="" from="" ai="" apns="" storage="" args=()
+yes=0 envfile="" from="" ai="" apns="" apple="" storage="" args=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --yes) yes=1 ;;
     --env) envfile="${2:?--env needs a file}"; shift ;;
     --ai) ai="${2:-}"; [[ "$ai" =~ ^(on|off)$ ]] || die "--ai needs on or off"; shift ;;
     --apns) apns="${2:-}"; [[ "$apns" =~ ^(on|off)$ ]] || die "--apns needs on or off"; shift ;;
+    --apple-signin) apple="${2:-}"; [[ "$apple" =~ ^(on|off)$ ]] || die "--apple-signin needs on or off"; shift ;;
     --storage) storage="${2:-}"; [[ "$storage" =~ ^(cloud|local)$ ]] || die "--storage needs cloud or local"; shift ;;
     --restore) from="${2:?--restore needs a backup name}"; shift ;;
     *) args+=("$1") ;;
@@ -41,6 +43,7 @@ cmd="${1:-}"
 [ $# -eq 0 ] || shift
 [ -z "$ai" ] || [ "$cmd" = deploy ] || die "--ai goes with deploy"
 [ -z "$apns" ] || [ "$cmd" = deploy ] || die "--apns goes with deploy"
+[ -z "$apple" ] || [ "$cmd" = deploy ] || die "--apple-signin goes with deploy"
 [ -z "$storage" ] || [ "$cmd" = deploy ] || die "--storage goes with deploy"
 
 umask 077
@@ -120,12 +123,12 @@ ai_key() {
   echo "OpenRouter accepts the key. Its credit limit is $limit."
   printf '%s\n' "$key" >"$TMP/in/ai"
 }
-# Reads the APNs key into $TMP/in/apns as the two settings Zolvery takes.
-apns_key() {
-  local id raw key
-  id="$(secret "$APNS_ID_PARAM")" || die "could not read $APNS_ID_PARAM"
-  [[ "$id" =~ ^[A-Z0-9]{10}$ ]] || die "$APNS_ID_PARAM is not a ten-character APNs key id"
-  raw="$(secret "$APNS_KEY_PARAM")" || die "could not read $APNS_KEY_PARAM"
+# Reads Apple key $1 into $TMP/in/$1 as the settings Zolvery takes under prefix $2.
+apple_key() {
+  local id raw key ids="$APPLE_PARAMS/$1-key-id" keys="$APPLE_PARAMS/$1-private-key"
+  id="$(secret "$ids")" || die "could not read $ids"
+  [[ "$id" =~ ^[A-Z0-9]{10}$ ]] || die "$ids is not a ten-character Apple key id"
+  raw="$(secret "$keys")" || die "could not read $keys"
   # Accepts the .p8 file as PEM, with \n for line breaks, or its base64 body,
   # and writes the body on one line of plain characters.
   key="$(printf '%s' "$raw" | node -e '
@@ -136,8 +139,22 @@ apns_key() {
     let key;
     try { key = createPrivateKey({ key: Buffer.from(body, "base64"), format: "der", type: "pkcs8" }); } catch { process.exit(1); }
     if (key.asymmetricKeyType !== "ec" || key.asymmetricKeyDetails?.namedCurve !== "prime256v1") process.exit(1);
-    process.stdout.write(body);' 2>/dev/null)" || die "$APNS_KEY_PARAM is not the .p8 key Apple issued"
-  printf 'APNS_KEY_ID=%s\nAPNS_PRIVATE_KEY=%s\n' "$id" "$key" >"$TMP/in/apns"
+    process.stdout.write(body);' 2>/dev/null)" || die "$keys is not the .p8 key Apple issued"
+  printf '%s_KEY_ID=%s\n%s_PRIVATE_KEY=%s\n' "$2" "$id" "$2" "$key" >"$TMP/in/$1"
+}
+# Checks a request to turn Apple key $1 on or off ($3), for what $4 names.
+apple_plan() {
+  case "$3" in
+    on)
+      grep -rqs "$2_PRIVATE_KEY" "$src/apps/server/src" || die "$tag predates $2_PRIVATE_KEY"
+      [ -z "$envfile" ] || grep -Eq '^APPLE_TEAM_ID=[A-Z0-9]{10}$' "$envfile" ||
+        die "--$1 on needs APPLE_TEAM_ID in $envfile"
+      stored "$APPLE_PARAMS/$1-key-id"
+      stored "$APPLE_PARAMS/$1-private-key"
+      note="$note, turning on $4 with the key in $APPLE_PARAMS/$1-private-key"
+      ;;
+    off) : >"$TMP/in/$1"; note="$note, turning off $4" ;;
+  esac
 }
 
 case "$cmd" in
@@ -169,7 +186,7 @@ case "$cmd" in
     ;;
 
   deploy)
-    src="${1:?usage: deploy CHECKOUT [--env FILE] [--ai on|off] [--apns on|off] [--yes]}"
+    src="${1:?usage: deploy CHECKOUT [--env FILE] [--ai on|off] [--apns on|off] [--apple-signin on|off] [--yes]}"
     [ -f "$src/deploy/Dockerfile" ] || die "$src is not a Zolvery checkout"
     [ -z "$(git -C "$src" status --porcelain)" ] || die "$src has uncommitted changes"
     tag="zolvery:$(git -C "$src" rev-parse --short=12 HEAD)"
@@ -187,6 +204,8 @@ case "$cmd" in
         die "leave OPENROUTER_API_KEY out of $envfile. Use --ai on or --ai off"
       ! grep -Eq '^[[:space:]]*(export[[:space:]]+)?APNS_(KEY_ID|PRIVATE_KEY)[[:space:]]*[=:][[:space:]]*[^[:space:]]' "$envfile" ||
         die "leave APNS_KEY_ID and APNS_PRIVATE_KEY out of $envfile. Use --apns on or --apns off"
+      ! grep -Eq '^[[:space:]]*(export[[:space:]]+)?APPLE_SIGNIN_(CLIENT_ID|KEY_ID|PRIVATE_KEY)[[:space:]]*[=:][[:space:]]*[^[:space:]]' "$envfile" ||
+        die "leave the APPLE_SIGNIN_ settings out of $envfile. Use --apple-signin on or --apple-signin off"
       managed="$(sed -n 's/^\([A-Z0-9_]*\)=.*/\1/p' "$HERE/storage.env" | paste -sd'|' -)"
       ! grep -Eq "^[[:space:]]*(export[[:space:]]+)?($managed|ZOLVERY_DSQL_[A-Z_]*|ZOLVERY_S3_[A-Z_]*|AWS_[A-Z_]*)[[:space:]]*[=:][[:space:]]*[^[:space:]]" "$envfile" ||
         die "leave storage settings and AWS keys out of $envfile. Use --storage cloud or --storage local"
@@ -197,24 +216,19 @@ case "$cmd" in
       on) stored "$AI_PARAM"; note=", turning on AI game building with the key in $AI_PARAM" ;;
       off) : >"$TMP/in/ai"; note=", turning off AI game building" ;;
     esac
-    case "$apns" in
-      on)
-        grep -rqs APNS_PRIVATE_KEY "$src/apps/server/src" || die "$tag predates APNs support"
-        [ -z "$envfile" ] || grep -Eq '^APPLE_TEAM_ID=[A-Z0-9]{10}$' "$envfile" ||
-          die "--apns on needs APPLE_TEAM_ID in $envfile"
-        stored "$APNS_ID_PARAM"
-        stored "$APNS_KEY_PARAM"
-        note="$note, turning on iPhone notifications with the key in $APNS_KEY_PARAM"
-        ;;
-      off) : >"$TMP/in/apns"; note="$note, turning off iPhone notifications" ;;
-    esac
+    apple_plan apns APNS "$apns" "iPhone notifications"
+    apple_plan apple-signin APPLE_SIGNIN "$apple" "Sign in with Apple"
     case "$storage" in
       cloud) "$HERE/storage.sh" env >/dev/null; note="$note, keeping its data in Aurora DSQL and S3 (moved there if it is local)" ;;
       local) note="$note, keeping its data on the box (moved back if it is remote)" ;;
     esac
     approve "Build $tag here and roll it out on the box$note${from:+, replacing its data with $from}."
     [ "$ai" != on ] || ai_key
-    [ "$apns" != on ] || apns_key
+    [ "$apns" != on ] || apple_key apns APNS
+    if [ "$apple" = on ]; then
+      apple_key apple-signin APPLE_SIGNIN
+      echo "APPLE_SIGNIN_CLIENT_ID=$APPLE_SIGNIN_CLIENT" >>"$TMP/in/apple-signin"
+    fi
     [ -z "$storage" ] || echo "$storage" >"$TMP/in/storage"
     [ "$storage" != cloud ] || "$HERE/storage.sh" inject "$TMP/in"
     [ -z "$from" ] || fetch "$from"
