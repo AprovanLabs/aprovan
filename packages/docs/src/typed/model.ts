@@ -30,10 +30,16 @@ export const problem = (
 
 export const copy = <T extends Json>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
+let quick: ((text: string) => Props | undefined) | undefined;
+/** A faster reader for large YAML that a built-in type wrote. */
+export const quickYaml = (f: (text: string) => Props | undefined): void => {
+  quick = f;
+};
+
 /** Reads a root mapping. Throws when it isn't one. */
 export function readRoot(text: string, enc: Encoding): Props {
   if (!text.trim()) return {};
-  if (enc !== 'json') return readProps(text);
+  if (enc !== 'json') return (text.length > 20_000 && quick?.(text)) || readProps(text);
   const v = readJson(text);
   if (!isProps(v)) throw new Error('expected a mapping of names to values');
   return v;

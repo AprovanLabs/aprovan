@@ -1,0 +1,39 @@
+doc: 1
+title: Budget
+data:
+  tasks: tasks.yaml
+sheet:
+  version: 1
+  names: { total: Summary!$B$2, spend: "Costs!$A$1:$C$3" }
+  tabs:
+    - id: costs
+      title: Costs
+      freeze: { rows: 1 }
+      columns:
+        A: { width: 200 }
+        C: { format: usd }
+      styles:
+        - { at: "A1:C1", bold: true, fill: "#f6f6f7" }
+      rows:
+        - ["item", "kind", "cost"]
+        - ["Ads", "marketing", 4000]
+        - ["Video", "marketing", 2500]
+      widgets:
+        - id: chart
+          at: { anchor: E2, cols: 6, rows: 12 }
+          block:
+            name: Embed
+            props:
+              of: ./chart.tsx
+              items: $costs
+    - id: work
+      title: Tasks
+      from: $tasks
+      fields: [title, status]
+    - id: summary
+      title: Summary
+      rows:
+        - ["metric", "value"]
+        - ["Total", "=SUM(Costs!C:C)"]
+        - ["Open", "=COUNTIF(Tasks!B:B,\"open\")"]
+        - ["Broken", "=1/0"]

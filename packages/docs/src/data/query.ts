@@ -52,7 +52,7 @@ import { propsOf, isCore } from '../blocks.js';
 import { revOf } from '../rev.js';
 import { adapterFor, readFile, typedData } from '../typed/index.js';
 import { shellOf } from '../typed/model.js';
-import { suffixType, typedStem } from '../typed/names.js';
+import { builtinData, suffixType, typedStem } from '../typed/names.js';
 import type { Evaluation, Evaluator, Job, Placement, TypedFile } from '../typed/types.js';
 import { computes } from '../widgetdef/index.js';
 import { natural, readData, select } from './read.js';
@@ -211,9 +211,13 @@ function parsed(files: Snapshot, path: string): Parsed | undefined {
   let out: Parsed;
   if (kindOf(path) === 'data') {
     try {
-      const data = readData(path, text);
-      const file = suffixType(path) ? typedData(path, text) : undefined;
-      out = file ? { data, file } : { data };
+      const file = builtinData(path) ? typedData(path, text) : undefined;
+      if (file && !file.problems.some((x) => x.code === 'syntax')) out = { data: file.content, file };
+      else {
+        const data = readData(path, text);
+        const other = !file && suffixType(path) ? typedData(path, text) : undefined;
+        out = other ? { data, file: other } : { data };
+      }
     } catch (e) {
       out = { error: firstLine(e) };
     }
