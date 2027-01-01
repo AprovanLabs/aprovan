@@ -361,8 +361,10 @@ detach() {
   cp -a "$2/." "$job/"
   cp "$0" "$job/host.sh"
   set -- "$1" "$job" "${@:3}"
+  # A background job may create its log only after tail has looked for it.
+  : >"$job.log"
   ZOLVERY_JOB=1 setsid bash -c 'job=$2; bash "$job/host.sh" "$@"; echo $? >"$job.rc"' job "$@" \
-    </dev/null >"$job.log" 2>&1 &
+    </dev/null >>"$job.log" 2>&1 &
   pid=$!
   tail -n +1 -f --pid="$pid" "$job.log" || true
   wait "$pid" || true
