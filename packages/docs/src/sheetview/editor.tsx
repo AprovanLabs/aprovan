@@ -146,7 +146,15 @@ function Open(props: SheetEditorProps & { id: string; opened: Version; stale: st
   const writer = useMemo<Writer | false>(() => (writable ? writerOf(saver) : false), [writable, saver]);
   const metaKey = JSON.stringify([now.snap.meta['data'], now.snap.meta['state'], now.snap.meta['import']]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const source = useMemo(() => dataOnly(now.f), [metaKey]);
+  const wanted = useMemo(() => dataOnly(now.f), [metaKey]);
+  // Hosts may evaluate the saved file, so changed data waits for the save.
+  const [source, setSource] = useState(wanted);
+  useEffect(() => {
+    if (wanted === source) return;
+    let on = true;
+    void saver.flush().finally(() => on && setSource(wanted));
+    return () => void (on = false);
+  }, [wanted, source, saver]);
 
   const read = now.lossy ? S.sheetOf(now.f) : undefined;
   const problems = [...now.f.problems.map((p) => p.message), ...(read?.lossy ? [`Fix this in the source to edit here: ${read.problems[0] ?? 'part of the sheet is unreadable'}`] : [])];
@@ -178,7 +186,7 @@ function Open(props: SheetEditorProps & { id: string; opened: Version; stale: st
           calc={calc}
           say={say}
           latest={() => cur.current.snap.sheet}
-          status={props.status ? createPortal(status, props.status) : status}
+          status={props.status ? createPortal(status, props.status) : props.status === null ? null : status}
         />
       </FileScope>
     </div>
