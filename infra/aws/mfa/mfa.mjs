@@ -75,7 +75,8 @@ export function connect(aws, region, { production = PRODUCTION, rehearse, origin
     const url = new URL(origin ?? production.origin);
     if (url.protocol !== "https:" && !(url.protocol === "http:" && url.hostname === "localhost"))
       fail("--origin must be https or http://localhost");
-    target = { pool: rehearse, origin: url.origin, record: `/aprovan/rehearsal/${rehearse}/laurelin-client-id`, known: {} };
+    const id = rehearse.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+    target = { pool: rehearse, origin: url.origin, record: `/aprovan/tst/laurelin/rehearsal-${id}-client-id`, known: {} };
   } else {
     if (origin !== undefined) fail("--origin works only with --rehearse");
     if (live !== production.pool) fail(`/aprovan/prd/env names pool ${live}, whose clients this script doesn't know`);

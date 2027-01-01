@@ -14,6 +14,7 @@ immutable; change course by superseding.
 | [0011](0011-rules-sandbox-bytecode-cache.md) | An optional bytecode cache for the rules sandbox | accepted |
 | [0012](0012-avian.md) | Avian, a standalone agent loop on Registry | accepted |
 | [0013](0013-lahilo-static-hosting.md) | Lahilo is a static site on its own CloudFront distribution | accepted |
+| [0014](0014-aws-naming.md) | One naming convention for AWS resources and SSM parameters | accepted |
 
 Decisions 0001 through 0004 covered the retired Chat app and remain at the
 `legacy-chat-final` tag.
