@@ -7,6 +7,7 @@ Where Aprovan's alarms live and how they reach a person.
 | --- | --- | --- |
 | Spending | AWS Budgets, `templates/billing.yml` | Email through the billing topic |
 | Server health | PostHog log alerts | Email through this relay and the billing topic |
+| Daily app spending caps | PostHog insight alerts | Email from PostHog |
 | AWS-only metrics that must act or react fast | CloudWatch alarms | Email through SNS |
 
 ## Reporting health to PostHog
@@ -40,12 +41,10 @@ an alert without emailing anyone, use `alerts/alerts.sh url check` and read
 
 ### Alerts on events
 
-Log alerts can't read events. For an event, use a PostHog destination
-filtered on the event and its threshold. It posts
-`{"alerts":[{"status":"firing","labels":{"alertname":"..."},"annotations":{"summary":"..."}}]}`
-to the same address and uses masking to send once per period.
-`zolvery-voice-cap` works this way: it fires once per Zolvery day when
-`today_cap_used` on `zolvery voice usage` passes 0.8.
+Log alerts can't read events. For a slow signal such as a daily spending cap,
+use a PostHog insight alert, which checks hourly and emails its subscribers
+directly. The free plan allows five. `Zolvery voice spend above 80% of daily
+cap` is one: it watches the highest `today_cap_used` on `zolvery voice usage`.
 
 ## The relay
 
@@ -57,7 +56,7 @@ checks. Both stay inside the free tiers.
 ```bash
 alerts/alerts.sh setup --yes    # first run needs POSTHOG_PROJECT_TOKEN
 alerts/alerts.sh status
-alerts/alerts.sh rotate --yes   # then update every webhook and destination in PostHog
+alerts/alerts.sh rotate --yes   # then update every webhook in PostHog
 node --test alerts/relay.test.mjs
 ```
 
