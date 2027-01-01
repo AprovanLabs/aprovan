@@ -216,6 +216,16 @@ readPack(manifest, 'launch').title;
 
 `loadAsync`, `queryAsync`, and `readAsync` in `@aprovan/docs/data` run evaluators for computed data. In views, `FileScope` and `Placed` put a block in any typed file, and `TypedView` shows a file generically.
 
+`@aprovan/docs/pack` moves packages as zip files.
+
+```ts
+import { exportPack, importPack } from '@aprovan/docs/pack';
+
+const { zip, leaving } = await exportPack('launch', files); // tree paths
+const got = await importPack(zip, { accepts: (path, size) => undefined });
+// got.files, got.skipped, and got.held (code to keep from running)
+```
+
 ### Sheets
 
 `.sheet.yaml` and `.sheet.json` workbooks ([spec/sheets.md](spec/sheets.md)) work with `patchFile`, `merge`, and `diff`. `@aprovan/docs/sheet-model` reads and edits them without an engine. `@aprovan/docs/sheet-calc` calculates formulas with IronCalc and converts CSV and xlsx. Hand it the bytes of `@aprovan/docs/ironcalc.wasm`; it caps the engine's memory.
@@ -375,6 +385,7 @@ Cards use the same `Views` as documents. Elements with a `choice` get a control,
 | `/widget-def` | `readWidgetDef`, `widgetOf`, `prepareInputs`, `checkOutputs`, `editableOf`, `fallbackOf`, `widgetEvaluator`, `WIDGET_RUNTIME`, `chartOf` |
 | `/data` | `load`, `loadAsync`, `queryAsync`, `readAsync`, `loadFrom`, `loadSources`, `query`, `affects`, `snapshot`, `readData`, `select`, `passes`, `natural`, `countWords` |
 | `/edit` | `Editor`, `DeckEditor`, `preloadEditor` |
+| `/pack` | `exportPack`, `importPack`, `leavingRefs`, `zip`, `unzip`, `PACK_LIMITS` |
 | `/board` | `Board`, `BoardPreview`, `boards`, `setBoardAssets` |
 | `/sheet-model` | `sheetAdapter`, `readSheet`, `sheetOf`, `writeSheet`, `newSheet`, `patchSheet`, `reshape`, `evaluationOf` |
 | `/sheet-calc` | `initCalc`, `compileCalc`, `calculate`, `calcClient`, `serveCalc`, `evaluatorFor`, `readCsv`, `writeCsv`, `readXlsx`, `writeXlsx` |

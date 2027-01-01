@@ -1,0 +1,17 @@
+[
+  { "name": "top folder", "files": { "launch/docpack.yaml": "doc: 1\ntitle: Launch\n", "launch/README.md": "# Hi\n" }, "expect": { "folder": "launch", "files": ["docpack.yaml", "README.md"] } },
+  { "name": "root files", "files": { "docpack.yaml": "doc: 1\n", "a.md": "A\n" }, "expect": { "folder": "", "files": ["docpack.yaml", "a.md"] } },
+  { "name": "no manifest", "files": { "notes/a.md": "A\n" }, "expect": { "folder": "notes", "files": ["docpack.yaml", "a.md"] } },
+  { "name": "held code", "files": { "p/docpack.yaml": "doc: 1\n", "p/w.tsx": "x", "p/h.html": "<p>" }, "expect": { "held": ["w.tsx", "h.html"] } },
+  { "name": "unknown files", "files": { "p/docpack.yaml": "doc: 1\n", "p/a.exe": "x", "__MACOSX/p/._a": "x" }, "expect": { "folder": "p", "skipped": ["a.exe"] } },
+  { "name": "leaving refs", "files": { "p/docpack.yaml": "doc: 1\n", "p/a.md": "[b](b.md) [c](../c.md) [d](/d.md) [e](https://e.com)\n" }, "expect": { "leaving": ["../c.md", "/d.md"] } },
+  { "name": "parent path", "files": { "../a.md": "x" }, "error": "climbs out" },
+  { "name": "inner parent path", "files": { "p/../../a.md": "x" }, "error": "climbs out" },
+  { "name": "absolute path", "files": { "/etc/a.md": "x" }, "error": "absolute" },
+  { "name": "drive path", "files": { "C:/a.md": "x" }, "error": "absolute" },
+  { "name": "backslash", "files": { "p\\a.md": "x" }, "error": "backslash" },
+  { "name": "program code", "files": { "p/run.ts": "x" }, "error": "program code" },
+  { "name": "agent", "files": { "p/a.md": "---\nagent: helper\n---\n" }, "error": "agent" },
+  { "name": "quoted agent", "files": { "p/a.md": "---\n{\"agent\": null}\n---\n" }, "error": "agent" },
+  { "name": "duplicate", "files": { "p/a.md": "x", "p/A.md": "y" }, "error": "twice" }
+]
