@@ -49,12 +49,18 @@ import { Worker } from 'node:worker_threads';
 import * as main from '${pkg.name}';
 import * as host from '${pkg.name}/host';
 assert.equal(host.createSandbox, undefined);
+assert.equal(host.createBytecodeCache, undefined);
 assert.equal(host.SandboxError, main.SandboxError);
 assert.equal(createRequire(import.meta.url)('${pkg.name}').ENGINE, main.ENGINE);
 
 const program = '(s, m, seed) => s + m * seed';
 const box = await main.createSandbox();
 assert.equal(await main.createRules(box, program).apply(1, 2, 3), 7);
+const bytecodeCache = main.createBytecodeCache({ maxBytes: 1 << 20 });
+const cached = main.createRules(await main.createSandbox({ bytecodeCache }), program);
+assert.equal(await cached.apply(1, 2, 3), 7);
+assert.equal(await cached.apply(1, 2, 3), 7);
+assert.equal(bytecodeCache.stats().hits, 1);
 
 const worker = host.createWorker(() => host.connectWorker(new Worker(new URL('./worker.mjs', import.meta.url), { resourceLimits: { stackSizeMb: 1 } })));
 const rules = host.createRules(worker, program);

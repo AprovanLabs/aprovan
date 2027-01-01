@@ -73,6 +73,8 @@ export const SLICE = 4_000_000;
  * function. Return nonzero to grant another `SLICE`, or 0 to stop the engine.
  */
 export const REFILL = 0x7fff;
+/** The exported global holding the fuel left in the current slice. */
+export const FUEL = 'fuel';
 
 /** Returns a copy of the engine with fuel metering added. */
 export function meter(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
@@ -129,6 +131,12 @@ export function meter(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
   const g = u32(globals.count);
   // A mutable i32 global that starts with one slice.
   append(globals, [0x7f, 1, 0x41, ...s32(SLICE), 0x0b]);
+  append(find(7), [
+    FUEL.length,
+    ...Array.from(FUEL, (c) => c.charCodeAt(0)),
+    0x03,
+    ...g,
+  ]);
 
   const get = [0x23, ...g];
   const set = [0x24, ...g];
