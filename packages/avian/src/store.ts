@@ -32,6 +32,7 @@ export function openStore(file = ':memory:'): Store {
     'SELECT key FROM kv WHERE scope=? AND key>=? AND substr(key,1,?)=? ORDER BY key',
   );
   let depth = 0;
+  let open = true;
   return {
     get: <T>(scope: string, key: string) => {
       const row = get.get(scope, key) as { value: string } | undefined;
@@ -62,7 +63,8 @@ export function openStore(file = ':memory:'): Store {
       }
     },
     close: () => {
-      if (db.isOpen) db.close();
+      if (open) db.close();
+      open = false;
     },
   };
 }

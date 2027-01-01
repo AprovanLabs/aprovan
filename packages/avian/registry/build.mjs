@@ -1,5 +1,5 @@
 // Builds Registry from the commit pinned in pin.json, because the versions
-// this app needs are not on npm. The result is a self-contained tree in
+// Avian needs are not on npm. The result is a self-contained tree in
 // node_modules here, linked into ../node_modules so that code imports
 // `@aprovan/registry-server` and `@utdk/*` by their usual names.
 //

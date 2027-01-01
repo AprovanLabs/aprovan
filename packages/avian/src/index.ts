@@ -58,8 +58,10 @@ function hold(dir: string): () => void {
     db.close();
     throw new AgentError(`Another Avian process is using ${dir}`, 409);
   }
+  let open = true;
   return () => {
-    if (db.isOpen) db.close();
+    if (open) db.close();
+    open = false;
   };
 }
 
