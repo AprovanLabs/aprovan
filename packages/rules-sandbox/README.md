@@ -20,10 +20,10 @@ await rules.replay({ total: 0 }, [1, 2, 3], 10); // { state: { total: 60 }, appl
 Releases are attached to GitHub as tarballs. Pin one exact version:
 
 ```sh
-npm install @aprovan/rules-sandbox@https://github.com/AprovanLabs/aprovan/releases/download/rules-sandbox-v0.1.0/aprovan-rules-sandbox-0.1.0.tgz
+npm install @aprovan/rules-sandbox@https://github.com/AprovanLabs/aprovan/releases/download/rules-sandbox-v0.2.0/aprovan-rules-sandbox-0.2.0.tgz
 ```
 
-Once the package is on npm, the same tarball installs as `@aprovan/rules-sandbox@0.1.0`. Some package managers, such as pnpm 9, record no hash for a tarball URL, so never replace a published release asset. The package is an ES module and needs Node 20.19 or later.
+Once the package is on npm, the same tarball installs as `@aprovan/rules-sandbox@0.2.0`. Some package managers, such as pnpm 9, record no hash for a tarball URL, so never replace a published release asset. The package is an ES module and needs Node 20.19 or later.
 
 ## Programs
 
