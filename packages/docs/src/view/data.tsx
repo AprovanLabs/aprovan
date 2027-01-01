@@ -118,15 +118,21 @@ export function useData(
       ? got.d
       : loaded.get(key);
   const { files } = docs;
+  // A sheet that reads back its own widgets' outputs follows its saves too.
+  const self = useMemo(
+    () => outputs || (Boolean(typed) && Object.values(sourcesOf(doc)).some((v) => typeof v === 'string' && v.trim().startsWith('#'))),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [outputs, key],
+  );
   const stamp = useMemo(
-    () => (d ? stampOf(files, watched(d.deps, path, outputs)) : ''),
-    [files, d, path, outputs],
+    () => (d ? stampOf(files, watched(d.deps, path, self)) : ''),
+    [files, d, path, self],
   );
   const pick = (uses: string[] = []): string =>
     JSON.stringify(uses.map((k) => own(controls, k) ?? null));
   const asked = pick(d?.uses);
-  const now = useRef({ docs, doc, controls, pick, typed, outputs });
-  now.current = { docs, doc, controls, pick, typed, outputs };
+  const now = useRef({ docs, doc, controls, pick, typed, outputs, self });
+  now.current = { docs, doc, controls, pick, typed, outputs, self };
   const held = useRef('');
   const [tick, setTick] = useState(0);
 
@@ -154,7 +160,7 @@ export function useData(
           (next) => {
             if (!live) return;
             const n = now.current;
-            held.current = `${key}|${stampOf(n.docs.files, watched(next.deps, path, n.outputs))}|${n.pick(next.uses)}|${tick}`;
+            held.current = `${key}|${stampOf(n.docs.files, watched(next.deps, path, n.self))}|${n.pick(next.uses)}|${tick}`;
             remember(key, next);
             setGot({ path, d: next });
           },

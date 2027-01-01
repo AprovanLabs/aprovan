@@ -259,6 +259,8 @@ interface Inner {
   e?: Evaluation;
   deps: Deps;
   problems: string[];
+  /** True while the file's own evaluation is pending. */
+  pending?: boolean;
 }
 
 class Run {
@@ -417,6 +419,38 @@ function evaluateFile(run: Run, f: TypedFile, values: Props): Evaluation | undef
   });
 }
 
+const pending = (run: Run, f: TypedFile, e: Evaluation | undefined): boolean =>
+  !e && Boolean(run.snap.evaluates?.('sheet')) && Boolean(adapterFor(f).evaluates?.(f));
+
+/** The values a typed file adds to its own scope. */
+function derivedOf(run: Run, f: TypedFile, got: Props, quiet = false): { derived?: Props; pending: boolean } {
+  const a = adapterFor(f);
+  const names = a.derives?.(f) ?? [];
+  if (!names.length && !a.evaluates?.(f)) return { pending: false };
+  const e = evaluateFile(run, f, got);
+  const derived: Props = {};
+  for (const n of names) {
+    if (Object.hasOwn(run.values, n)) {
+      if (!quiet) run.warn(`${n} is used twice`);
+    }
+    else put(derived, n, (e ? own(e.values, n) : a.read(f, n)) ?? null);
+  }
+  for (const [k, v] of Object.entries(e?.values ?? {}))
+    if (!Object.hasOwn(run.values, k)) put(derived, k, v);
+  if (!quiet) for (const m of e?.problems ?? []) run.warn(m);
+  return { derived, pending: pending(run, f, e) };
+}
+
+/** Whether any of these props reads one of the file's derived names. */
+function readsDerived(f: TypedFile, props: Props): boolean {
+  if (f.doc) return false;
+  const deps = reads(props);
+  if (!deps.size) return false;
+  const a = adapterFor(f);
+  return (a.derives?.(f) ?? []).some((n) => deps.has(n)) ||
+    (Boolean(a.evaluates?.(f)) && [...deps].some((n) => !Object.hasOwn(f.state, n)));
+}
+
 /** Another file with its own data loaded. */
 function inner(run: Run, f: TypedFile): Inner {
   if (run.trail.includes(f.path))
@@ -439,6 +473,7 @@ function inner(run: Run, f: TypedFile): Inner {
       ...(e ? { e } : {}),
       deps: sub.deps(),
       problems: [...sub.problems.map((p) => `${f.path}: ${p.message}`), ...(e?.problems ?? [])],
+      ...(pending(sub, f, e) ? { pending: true } : {}),
     };
     run.shared.done.set(f.path, hit);
   }
@@ -449,6 +484,11 @@ function inner(run: Run, f: TypedFile): Inner {
 
 function typedAt(run: Run, f: TypedFile, hash: string): Json {
   const a = adapterFor(f);
+  if (hash && !hash.startsWith('/') && !run.snap.evaluates?.('widget')) {
+    const id = hash.split('.')[0]!;
+    if (a.derives && !a.derives(f).includes(id) && a.blocks(f).some((b) => b.id === id))
+      fail(`#${hash} is a widget's result, which can't be computed here`);
+  }
   if (f.path === run.from)
     fail(`#${hash} is in this same file. Use $${hash.split(/[!.]/u)[0]} in props`);
   const i = inner(run, f);
@@ -519,19 +559,30 @@ function outputAt(run: Run, path: string, hash: string): Json | undefined {
   if (!p) return undefined;
   let values: Props;
   let at = run;
+  let wait = false;
   if (path === run.from) {
     values = run.values;
     for (const dep of reads(p.block.props))
       if (Object.hasOwn(run.sources, dep) && !run.known.has(dep))
         fail(`#${hash} reads ${dep}, which must come before ${run.name}`);
+    if (readsDerived(f, p.block.props) && widgetJob(run, f, p, values)) {
+      // The file as it stands with the entries before this one.
+      const earlier: Props = {};
+      for (const k of Object.keys(run.sources)) if (run.known.has(k)) put(earlier, k, own(run.values, k) ?? null);
+      const d = derivedOf(run, f, earlier, true);
+      values = { ...d.derived, ...run.values };
+      wait = d.pending;
+    }
   } else {
     const i = inner(run, f);
     values = i.values;
     at = new Run(path, run.snap, values, new Set(), run.shared);
+    wait = Boolean(i.pending) && readsDerived(f, p.block.props);
   }
   const job = widgetJob(at, f, p, values);
   if (at !== run) run.absorb(at.deps());
   if (!job) return undefined;
+  if (wait) return null;
   const out = outputsOf(run, job);
   if (!out) return null;
   const v = rest.length ? lookup(out, rest.join('.')) : out;
@@ -897,23 +948,8 @@ function runLoad(o: Opened, path: string, files: Snapshot, values: Props, shared
   const run = new Run(path, files, { ...defaults(o.doc.state), ...values }, new Set(), shared);
   run.source = o.source;
   const got = fill(run, sourcesOf(o.doc));
-  let derived: Props | undefined;
-  if (o.file) {
-    const a = adapterFor(o.file);
-    const names = a.derives?.(o.file) ?? [];
-    if (names.length || a.evaluates?.(o.file)) {
-      const e = evaluateFile(run, o.file, got);
-      derived = {};
-      for (const n of names) {
-        if (Object.hasOwn(run.values, n)) run.warn(`${n} is used twice`);
-        else put(derived, n, (e ? own(e.values, n) : a.read(o.file, n)) ?? null);
-      }
-      for (const [k, v] of Object.entries(e?.values ?? {}))
-        if (!Object.hasOwn(run.values, k)) put(derived, k, v);
-      for (const m of e?.problems ?? []) run.warn(m);
-      for (const [k, v] of Object.entries(derived)) put(run.values, k, v);
-    }
-  }
+  const { derived, pending: wait } = o.file ? derivedOf(run, o.file, got) : { derived: undefined, pending: false };
+  for (const [k, v] of Object.entries(derived ?? {})) put(run.values, k, v);
   let computed: Record<string, Props> | undefined;
   if (outputs && files.evaluates?.('widget')) {
     computed = {};
@@ -922,6 +958,7 @@ function runLoad(o: Opened, path: string, files: Snapshot, values: Props, shared
       for (const p of adapterFor(f).blocks(f)) {
         try {
           const job = widgetJob(run, f, p, run.values);
+          if (wait && readsDerived(f, p.block.props)) continue;
           const e = job && evaluated(run, job);
           // The placement shows its own failure. Only a limit is told here.
           if (e && e.problems.includes(TOO_MUCH) && !run.problems.some((x) => x.message === TOO_MUCH)) run.warn(TOO_MUCH);

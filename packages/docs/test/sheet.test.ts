@@ -188,6 +188,32 @@ describe('engine', () => {
     expect(load(doc, 'b/d.md', tree).problems[0]!.message).toContain("can't be calculated");
     expect((await loadAsync(SRC, P, tree, {}, ev)).derived['total']).toBe(6500);
   });
+  it('reads back the output of its own widget', async () => {
+    const w = "export const widget = { inputs: { n: { type: 'number' } }, outputs: { twice: { type: 'number' } } };\nexport function compute() {}\n";
+    const seen: unknown[] = [];
+    const ev = {
+      outputs: true,
+      evaluators: {
+        sheet: async (j: d.Job) => s.evaluationOf(c.calculate(of(j.source, j.path), j.inputs)),
+        widget: async (j: d.Job) => (seen.push(j.inputs['n']), { values: { twice: Number(j.inputs['n']) * 2 }, read: () => null, problems: [] }),
+      },
+    };
+    const text = file(
+      { names: { sum: 'T!$A$2' }, tabs: [
+        { id: 't', title: 'T', rows: [['a'], ['=2+3']], widgets: [{ id: 'm', at: { anchor: 'C1', cols: 2, rows: 2 }, block: { name: 'Embed', props: { of: 'w.tsx', n: '$sum' } } }] },
+        { id: 'back', title: 'Back', from: '$out' },
+      ] },
+      { data: { out: '#m.twice' } },
+    );
+    const tree = snapshot({ [J]: text, 'w.tsx': w });
+    const r = await loadAsync(text, J, tree, {}, ev);
+    expect(r.problems).toEqual([]);
+    expect(r.values['out']).toBe(10);
+    expect(r.derived['back']).toEqual([{ value: 10 }]);
+    expect(seen).toEqual([5]);
+    expect((await readAsync(J, 'back!A2', tree, ev)).value).toBe(10);
+    expect(load(text, J, tree).problems[0]!.message).toContain("can't be computed here");
+  });
   it('caps wasm memory', () => {
     const capped = c.capMemory(wasm, 64);
     expect(capped.length).toBeGreaterThan(wasm.length - 2);

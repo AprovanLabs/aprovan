@@ -1,7 +1,9 @@
 import { AlignCenter, AlignLeft, AlignRight, Baseline, Blocks, Bold, ChevronDown, Database, Ellipsis, Italic, PaintBucket, Plus, Redo2, Sigma, Tag, Undo2, WrapText, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { nameOf } from '../files.js';
+import { kindOf, nameOf } from '../files.js';
+import { importedFile } from '../pack/manifest.js';
+import { widgetOf, type WidgetDef } from '../widgetdef/index.js';
 import type { Version } from '../host.js';
 import { isProps, type Json, type Props } from '../json.js';
 import type { Block } from '../parse.js';
@@ -22,9 +24,9 @@ import { writerOf, type Writer } from '../writer.js';
 import { writeRoot } from '../sheet/write.js';
 import { dataOnly, Derived, inputsOf, useCalc } from './calc.js';
 import { hasEngine, openCalc } from './config.js';
-import { Ask, blockFor, EditWidget, FromData, Insert, Names, type Kind } from './dialogs.js';
+import { Ask, blockFor, EditWidget, FromData, Insert, Names, startInputs, type Kind } from './dialogs.js';
 import { Float } from './float.js';
-import { Grid, layoutOf, rangeOf, type Editing, type Sel } from './grid.js';
+import { COL, Grid, layoutOf, ROW, rangeOf, type Editing, type Sel } from './grid.js';
 import * as O from './ops.js';
 import type { SheetEditorProps } from './types.js';
 import { download, Menu, Tool, type Item } from './ui.js';
@@ -144,7 +146,9 @@ function Open(props: SheetEditorProps & { id: string; opened: Version; stale: st
   }, []);
 
   const writer = useMemo<Writer | false>(() => (writable ? writerOf(saver) : false), [writable, saver]);
-  const metaKey = JSON.stringify([now.snap.meta['data'], now.snap.meta['state'], now.snap.meta['import']]);
+  const declared = now.snap.meta['data'];
+  const whole = isProps(declared) && Object.values(declared).some((v) => typeof v === 'string' && v.trim().startsWith('#'));
+  const metaKey = whole ? now.f.source : JSON.stringify([declared, now.snap.meta['state'], now.snap.meta['import']]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const wanted = useMemo(() => dataOnly(now.f), [metaKey]);
   // Hosts may evaluate the saved file, so changed data waits for the save.
@@ -579,10 +583,35 @@ function Book(p: BookProps): ReactNode {
     if (kind === 'Table') return place(next, blockFor(kind, name, '', ''), 'table');
     setDialog(<Insert kind={kind} fields={fields} numeric={numeric} scope={part ? S.rangeText(part) : tab.title} close={close} done={(x, y, chart, title) => place(next, blockFor(kind, name, x, y, chart, title), kind.toLowerCase(), kind === 'Metrics' ? 6 : 5, kind === 'Metrics' ? 5 : 11)} />);
   };
+  /** Places a widget at the size it declares, asking for inputs it requires. */
+  const addWidget = async (block: Block, base: string, path: string | undefined): Promise<void> => {
+    let def: WidgetDef | undefined;
+    const entry = path && kindOf(path) === 'widget' ? docs.get(path) : undefined;
+    if (entry) def = await docs.load(entry).then((v) => widgetOf(v.text).def, () => undefined);
+    const cols = def?.size ? Math.max(2, Math.min(12, Math.round(def.size.width / COL))) : 6;
+    const rows = def?.size ? Math.max(4, Math.min(30, Math.round((def.size.height + ROW) / ROW))) : 12;
+    const s = p.latest();
+    if (!def || !Object.keys(startInputs(def, {})).length) return place(s, block, base, cols, rows);
+    const many = S.area(g) > 1;
+    const filled = tab.header !== false && used.h > 1;
+    const table = filled ? O.bindRange(s, tab, many && !fullCols && tight.r1 > tight.r0 ? tight : undefined, file.meta) : undefined;
+    const one = !many && typeof S.cellAt(grid.values, sel.a.r, sel.a.c) === 'number' ? O.bindRange(table?.sheet ?? s, tab, g, file.meta) : undefined;
+    const props = { ...block.props, ...startInputs(def, { ...(table ? { table: table.name } : {}), ...(one ? { cell: one.name } : {}) }) };
+    const used_ = (n: string | undefined): boolean => n !== undefined && Object.values(props).includes(`$${n}`);
+    const next = used_(one?.name) ? one!.sheet : used_(table?.name) ? table!.sheet : s;
+    setDialog(
+      <EditWidget
+        adding={def.title || base}
+        block={{ ...block, props }}
+        close={close}
+        done={(b) => place(p.latest() === s ? next : p.latest(), b, base, cols, rows)}
+      />,
+    );
+  };
   const embed = (): void =>
     pick(p.path, (f) => {
       const of = docs.refTo(p.path, f.path, 'embed');
-      place(p.latest(), { name: 'Embed', props: { of } }, 'widget', 6, 12);
+      void addWidget({ name: 'Embed', props: { of } }, 'widget', f.path);
     });
   const onWidget = useCallback((id: string, fn: (w: SheetWidget) => SheetWidget | undefined) => {
     change((s) => ({
@@ -659,7 +688,10 @@ function Book(p: BookProps): ReactNode {
     { label: 'Table', run: () => insert('Table') },
     { label: 'Note', run: () => setDialog(<EditWidget block={{ name: 'Callout', props: {}, body: '' }} close={close} done={(b) => place(p.latest(), b, 'note', 3, 5)} />) },
     '-',
-    ...Object.keys(scope.imports ?? {}).map((n): Item => ({ label: n, run: () => place(sheet, { name: n, props: {} }, n, 6, 12) })),
+    ...Object.keys(scope.imports ?? {}).map((n): Item => ({ label: n, run: () => {
+      const ref = importedFile(scope.imports?.[n]);
+      void addWidget({ name: n, props: {} }, n, ref ? docs.locate(p.path, ref, 'embed')?.file.path : undefined);
+    } })),
     { label: 'Widget or file…', run: embed },
   ];
   const moreItems = (): Item[] => [

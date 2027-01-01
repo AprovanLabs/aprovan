@@ -4,6 +4,7 @@ import { isProps, type Json, type Props } from '../json.js';
 import type { Block } from '../parse.js';
 import { nameProblem, parseTarget, sameTab, targetText, type Sheet } from '../sheet/index.js';
 import { isGlob, isSource } from '../sources.js';
+import type { Port, WidgetDef } from '../widgetdef/index.js';
 import { Dialog, Field } from './ui.js';
 
 export function Ask({ title, label, value, hint, close, done }: { title: string; label: string; value: string; hint?: string; close(): void; done(v: string): string | void }): ReactNode {
@@ -76,7 +77,7 @@ export function FromData({ close, done }: { close(): void; done(source: Json, fi
         const s = src.trim();
         const source: Json = isGlob(s) || s.endsWith('/') ? { files: s } : s;
         if (!s || !isSource(source)) return 'Give a pattern such as tasks/*.md, or a file such as costs.yaml';
-        const title = s.split('#')[0]!.replace(/[*]/gu, '').replace(/\.[^./]*$/u, '').split('/').filter(Boolean).pop() ?? 'Data';
+        const title = (s.startsWith('#') ? s.slice(1).split('.')[0]! : s.split('#')[0]!).replace(/[*]/gu, '').replace(/\.[^./]*$/u, '').split('/').filter(Boolean).pop() ?? 'Data';
         return done(source, fields.split(',').map((f) => f.trim()).filter(Boolean), title);
       }}
     >
@@ -130,13 +131,29 @@ export function Insert({ kind, fields, numeric, scope, close, done }: { kind: Ki
   );
 }
 
-export function EditWidget({ block, close, done }: { block: Block; close(): void; done(b: Block): void }): ReactNode {
+/** Starting inputs for a widget: what it requires, bound to cells where that fits. */
+export function startInputs(def: WidgetDef, cells: { table?: string; cell?: string }): Props {
+  const out: Props = {};
+  const example = def.examples[0] ?? {};
+  for (const [k, port] of Object.entries(def.inputs)) {
+    if (port.required !== true || port.default !== undefined) continue;
+    const type: Port['type'] = Array.isArray(port.type) ? port.type[0] : port.type;
+    const guess = Object.hasOwn(example, k) ? example[k] : port.enum?.[0];
+    if (type === 'table' && cells.table) out[k] = `$${cells.table}`;
+    else if ((type === 'number' || type === 'integer') && cells.cell) out[k] = `$${cells.cell}`;
+    else out[k] = guess ?? (type === 'table' || type === 'array' ? [] : type === 'object' ? {} : type === 'boolean' ? false : type === 'number' || type === 'integer' ? (port.minimum ?? 0) : '');
+  }
+  return out;
+}
+
+export function EditWidget({ block, close, done, adding }: { block: Block; close(): void; done(b: Block): void; adding?: string }): ReactNode {
   const note = block.name === 'Callout';
   const [body, setBody] = useState(block.body ?? '');
   const [props, setProps] = useState(JSON.stringify(block.props, null, 2));
   return (
     <Dialog
-      title={note ? 'Edit note' : 'Edit widget'}
+      title={adding ? `Add ${adding}` : note ? 'Edit note' : 'Edit widget'}
+      {...(adding ? { action: 'Add' } : {})}
       close={close}
       submit={() => {
         if (note) return done({ ...block, body });

@@ -85,3 +85,6 @@ export function readsAny(v: Json, names: ReadonlySet<string>): boolean {
  * changes for the session. `still` stands in for widgets in thumbnails.
  */
 export const Staging = createContext<'present' | 'still' | null>(null);
+
+/** True when the frame around a block already shows its title. */
+export const Titled = createContext(false);

@@ -1,10 +1,10 @@
 // The Chart block, drawn as SVG.
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { format } from '../values.js';
 import { chartOf } from '../widgetdef/chart.js';
 import type { BlockProps } from './context.js';
 import { Muted } from './parts.js';
-import { useWidgetContext } from './placed.js';
+import { Titled, useWidgetContext } from './placed.js';
 
 const COLORS = ['#2563eb', '#0d9488', '#d97706', '#9333ea', '#e11d48', '#65a30d', '#0891b2', '#71717a'];
 
@@ -31,6 +31,7 @@ function short(n: number, how: string, top: number): string {
 function Chart({ props, children, scope, block }: BlockProps): ReactNode {
   const c = useMemo(() => chartOf(props), [props]);
   const ctx = useWidgetContext();
+  const titled = useContext(Titled);
   const box = useRef<HTMLElement>(null);
   const [size, setSize] = useState({ w: 0, k: 1 });
   const [hover, setHover] = useState<number | null>(null);
@@ -55,7 +56,8 @@ function Chart({ props, children, scope, block }: BlockProps): ReactNode {
     if (scope?.data?.waiting) return <Muted>Loading…</Muted>;
     return children ?? <Muted>Nothing to chart yet.</Muted>;
   }
-  const title = c.title || block.label || '';
+  const name = c.title || block.label || '';
+  const title = titled ? '' : name;
   const legend = c.series.length > 1;
   const k = size.k;
   const W = Math.max(160, (size.w || ctx?.width || 600) / k);
@@ -112,7 +114,7 @@ function Chart({ props, children, scope, block }: BlockProps): ReactNode {
           width="100%"
           height={Math.round(H * k)}
           role="img"
-          aria-label={`${title || `${c.kind} chart`}: ${c.series.map((s) => s.name).join(', ')} by ${c.x}`}
+          aria-label={`${name || `${c.kind} chart`}: ${c.series.map((s) => s.name).join(', ')} by ${c.x}`}
           onPointerMove={(e) => {
             const r = e.currentTarget.getBoundingClientRect();
             const i = Math.floor((((e.clientX - r.left) / r.width) * W - left) / band);

@@ -418,7 +418,7 @@
   padding: 2px 12px 12px;
   font-size: 13px;
 }
-.sheet-float-body:has(iframe) {
+.sheet-float-body:has(iframe, > .embed.boxed:not(:has(> .embed-head))) {
   padding: 0;
 }
 .sheet-float-body > :is(.k-card, .k-metrics > div) {

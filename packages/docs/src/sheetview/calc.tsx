@@ -22,6 +22,9 @@ export function inputsOf(s: Scope): Props {
  * which tells the host where values handed to widgets came from.
  */
 export function dataOnly(f: TypedFile): string {
+  const data = own(f.meta, 'data');
+  // Reading back a widget's output takes the whole file.
+  if (isProps(data) && Object.values(data).some((v) => typeof v === 'string' && v.trim().startsWith('#'))) return f.source;
   const meta: Props = { doc: 1 };
   for (const k of ['state', 'data', 'import']) {
     const v = own(f.meta, k);
