@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Hosts Zolvery on the shared box. See README.md. Changes need --yes.
 #   deploy.sh setup [--yes]                        Tenant, backup bucket and key, proxy, timer
-#   deploy.sh deploy CHECKOUT [--env FILE] [--ai on|off] [--apns on|off] [--apple-signin on|off] [--flags on|off] [--metrics on|off] [--restore NAME] [--yes]
+#   deploy.sh deploy CHECKOUT [--env FILE] [--ai on|off] [--apns on|off] [--apple-signin on|off] [--flags on|off] [--metrics on|off] [--analytics ask|off] [--restore NAME] [--yes]
 #                                                  Build and roll out a Zolvery checkout
 #     --storage cloud|local                        Move its data to or from DSQL and S3
 #   deploy.sh serve [--yes]                        Start the proxy once DNS points here
@@ -27,7 +27,7 @@ APPLE_SIGNIN_CLIENT=app.aprovan.zolvery.signin # pragma: allowlist secret
 die() { echo "zolvery: $*" >&2; exit 1; }
 usage() { sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
 
-yes=0 envfile="" from="" ai="" apns="" apple="" flags="" metrics="" storage="" args=()
+yes=0 envfile="" from="" ai="" apns="" apple="" flags="" metrics="" analytics="" storage="" args=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --yes) yes=1 ;;
@@ -37,6 +37,7 @@ while [ $# -gt 0 ]; do
     --apple-signin) apple="${2:-}"; [[ "$apple" =~ ^(on|off)$ ]] || die "--apple-signin needs on or off"; shift ;;
     --flags) flags="${2:-}"; [[ "$flags" =~ ^(on|off)$ ]] || die "--flags needs on or off"; shift ;;
     --metrics) metrics="${2:-}"; [[ "$metrics" =~ ^(on|off)$ ]] || die "--metrics needs on or off"; shift ;;
+    --analytics) analytics="${2:-}"; [[ "$analytics" =~ ^(ask|off)$ ]] || die "--analytics needs ask or off"; shift ;;
     --storage) storage="${2:-}"; [[ "$storage" =~ ^(cloud|local)$ ]] || die "--storage needs cloud or local"; shift ;;
     --restore) from="${2:?--restore needs a backup name}"; shift ;;
     *) args+=("$1") ;;
@@ -51,6 +52,7 @@ cmd="${1:-}"
 [ -z "$apple" ] || [ "$cmd" = deploy ] || die "--apple-signin goes with deploy"
 [ -z "$flags" ] || [ "$cmd" = deploy ] || die "--flags goes with deploy"
 [ -z "$metrics" ] || [ "$cmd" = deploy ] || die "--metrics goes with deploy"
+[ -z "$analytics" ] || [ "$cmd" = deploy ] || die "--analytics goes with deploy"
 [ -z "$storage" ] || [ "$cmd" = deploy ] || die "--storage goes with deploy"
 
 umask 077
@@ -220,7 +222,7 @@ case "$cmd" in
     ;;
 
   deploy)
-    src="${1:?usage: deploy CHECKOUT [--env FILE] [--ai on|off] [--apns on|off] [--apple-signin on|off] [--flags on|off] [--metrics on|off] [--yes]}"
+    src="${1:?usage: deploy CHECKOUT [--env FILE] [--ai on|off] [--apns on|off] [--apple-signin on|off] [--flags on|off] [--metrics on|off] [--analytics ask|off] [--yes]}"
     [ -f "$src/deploy/Dockerfile" ] || die "$src is not a Zolvery checkout"
     [ -z "$(git -C "$src" status --porcelain)" ] || die "$src has uncommitted changes"
     tag="zolvery:$(git -C "$src" rev-parse --short=12 HEAD)"
@@ -246,6 +248,8 @@ case "$cmd" in
         die "leave POSTHOG_PROJECT_TOKEN out of $envfile. Use --metrics on or --metrics off"
       ! grep -Eq '^[[:space:]]*(export[[:space:]]+)?POSTHOG_HOST[[:space:]]*[=:][[:space:]]*[^[:space:]]' "$envfile" ||
         die "leave POSTHOG_HOST out of $envfile. Zolvery uses the default host"
+      ! grep -Eq '^[[:space:]]*(export[[:space:]]+)?ZOLVERY_ANALYTICS[[:space:]]*[=:][[:space:]]*[^[:space:]]' "$envfile" ||
+        die "leave ZOLVERY_ANALYTICS out of $envfile. Use --analytics ask or --analytics off"
       managed="$(sed -n 's/^\([A-Z0-9_]*\)=.*/\1/p' "$HERE/storage.env" | paste -sd'|' -)"
       ! grep -Eq "^[[:space:]]*(export[[:space:]]+)?($managed|ZOLVERY_DSQL_[A-Z_]*|ZOLVERY_S3_[A-Z_]*|AWS_[A-Z_]*)[[:space:]]*[=:][[:space:]]*[^[:space:]]" "$envfile" ||
         die "leave storage settings and AWS keys out of $envfile. Use --storage cloud or --storage local"
@@ -271,6 +275,15 @@ case "$cmd" in
         stored "$METRICS_PARAM"; note="$note, turning on voice usage reporting with the token in $METRICS_PARAM"
         ;;
       off) : >"$TMP/in/metrics"; note="$note, turning off voice usage reporting" ;;
+    esac
+    case "$analytics" in
+      ask)
+        grep -rqs ZOLVERY_ANALYTICS "$src/apps/server/src" || die "$tag predates ZOLVERY_ANALYTICS"
+        [ "$metrics" != off ] || die "--analytics ask needs the token that --metrics off removes"
+        echo ask >"$TMP/in/analytics"
+        note="$note, turning on opt-in website analytics with the token --metrics on loads"
+        ;;
+      off) : >"$TMP/in/analytics"; note="$note, turning off website analytics" ;;
     esac
     case "$storage" in
       cloud) "$HERE/storage.sh" env >/dev/null; note="$note, keeping its data in Aurora DSQL and S3 (moved there if it is local)" ;;

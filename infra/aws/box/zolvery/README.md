@@ -237,6 +237,30 @@ box/zolvery/deploy.sh deploy ~/zolvery --metrics on --yes
 which [alerts](../../alerts/README.md) share. The token is kept, replaced, and
 removed like the AI key, and `--env` files must leave it out.
 
+## Website analytics
+
+`--analytics ask` turns on opt-in PostHog analytics, session replay, and
+front-end monitoring on the website. Nothing loads in a browser until its
+visitor chooses Allow. It is off by default, and `--metrics on` alone leaves
+it off. Before the first time, follow the PostHog steps in
+`apps/server/src/analytics/README.md` in the Zolvery repository.
+
+```bash
+box/zolvery/deploy.sh deploy ~/zolvery --analytics ask --yes
+```
+
+`deploy` sets `ZOLVERY_ANALYTICS=ask`. Browsers send with the
+`POSTHOG_PROJECT_TOKEN` that `--metrics on` loads, so that must be on already
+or in the same run. `--metrics off` is refused while analytics stays on. Only
+`ask` is accepted. Zolvery's `notice` mode, which starts without consent, is
+not offered here.
+
+Later deploys keep the setting, and `--env` files must leave it out.
+`ZOLVERY_ANALYTICS_REPLAY` in an `--env` file changes the share of sessions
+recorded, which is half by default. `--analytics off` removes the setting and
+keeps voice usage reporting. `status` shows whether it is on. Automated
+browsers never load analytics, so check it in an ordinary one.
+
 ## Backups
 
 The timer `zolvery-backup.timer` runs daily at 07:30 UTC. It takes a backup
