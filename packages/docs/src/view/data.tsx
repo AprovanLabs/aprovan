@@ -71,6 +71,9 @@ export function remember(key: string, d: HostData): void {
 }
 
 const NONE: string[] = [];
+/** Outputs also follow saves of the file itself, which may hold them back. */
+const watched = (deps: HostData['deps'], path: string, outputs: boolean): HostData['deps'] =>
+  outputs ? { ...deps, files: [...deps.files, path] } : deps;
 
 export function useData(
   docs: Index,
@@ -115,7 +118,10 @@ export function useData(
       ? got.d
       : loaded.get(key);
   const { files } = docs;
-  const stamp = useMemo(() => (d ? stampOf(files, d.deps) : ''), [files, d]);
+  const stamp = useMemo(
+    () => (d ? stampOf(files, watched(d.deps, path, outputs)) : ''),
+    [files, d, path, outputs],
+  );
   const pick = (uses: string[] = []): string =>
     JSON.stringify(uses.map((k) => own(controls, k) ?? null));
   const asked = pick(d?.uses);
@@ -148,7 +154,7 @@ export function useData(
           (next) => {
             if (!live) return;
             const n = now.current;
-            held.current = `${key}|${stampOf(n.docs.files, next.deps)}|${n.pick(next.uses)}|${tick}`;
+            held.current = `${key}|${stampOf(n.docs.files, watched(next.deps, path, n.outputs))}|${n.pick(next.uses)}|${tick}`;
             remember(key, next);
             setGot({ path, d: next });
           },

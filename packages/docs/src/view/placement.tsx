@@ -60,9 +60,9 @@ export function Placed({ block, id, context = NONE, layer }: PlacedProps): React
             const source = now.file?.source ?? now.doc.source;
             const r = routeIn(now.path, source, at, props, allowed, { present });
             if (Object.keys(r.held).length) setHeld((h) => ({ ...h, ...r.held }));
-            for (const [k, v] of Object.entries(r.visit)) now.set(k, v);
             if (r.source !== source && now.writer)
               await now.writer.write((t) => routeIn(now.path, t, at, props, allowed).source);
+            for (const [k, v] of Object.entries(r.visit)) now.set(k, v);
           }
         : undefined,
     [can, at, present],

@@ -1,6 +1,7 @@
 export { natural, readData, select } from './read.js';
 export {
   affects,
+  boundAt,
   countWords,
   LIMITS,
   evalCache,

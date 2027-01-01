@@ -149,6 +149,7 @@ const NOUNS: Record<string, string> = {
   ':Table': 'table',
   ':Metrics': 'metrics block',
   ':Bars': 'chart',
+  ':Chart': 'chart',
   ':notes': 'note',
   ':Choice': 'control',
   ':Toggle': 'control',

@@ -14,3 +14,5 @@ export {
   type Viewport,
 } from './schedule.js';
 export { blockCalls } from './block.js';
+export { BlockError, codeOf, type BlockErrorCode } from './block.js';
+export { useSeat, WidgetFallback, type Seat } from './seat.js';

@@ -163,6 +163,8 @@ export function Card({
       file={file}
       hash={hash}
       inputs={embed.props}
+      placement={{ from: board, id }}
+      bound={false}
       update={
         widget && choices?.writable
           ? (props, editable) => updateCard(choices, id, props, editable)

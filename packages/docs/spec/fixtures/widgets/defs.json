@@ -1,0 +1,26 @@
+[
+  {
+    "name": "converts and fills defaults",
+    "def": { "inputs": { "n": { "type": "number", "default": 2 }, "on": { "type": "boolean" }, "rows": { "type": "table", "columns": { "cost": "number" } } } },
+    "props": { "on": "true", "rows": [{ "cost": "4", "x": "a" }], "other": 1 },
+    "expect": { "inputs": { "n": 2, "on": true, "rows": [{ "cost": 4, "x": "a" }] }, "problems": [] }
+  },
+  {
+    "name": "reports missing and wrong inputs",
+    "def": { "inputs": { "a": { "type": "string", "required": true }, "b": { "type": "number", "maximum": 1 } } },
+    "props": { "b": 3 },
+    "expect": { "inputs": {}, "problems": ["a is required", "b must be at most 1"] }
+  },
+  {
+    "name": "needs declared columns",
+    "def": { "inputs": { "t": { "type": "table", "columns": { "cost": "number" } } } },
+    "props": { "t": [{ "price": 1 }] },
+    "expect": { "inputs": {}, "problems": ["t needs a column cost"] }
+  },
+  { "name": "unknown field", "def": { "colour": 1 }, "error": "widget has no colour" },
+  { "name": "collision", "def": { "inputs": { "a": {} }, "outputs": { "a": {} } }, "error": "both an input and an output" },
+  { "name": "reserved name", "def": { "inputs": { "of": {} } }, "error": "of can't name" },
+  { "name": "bad default", "def": { "inputs": { "a": { "type": "number", "default": "x" } } }, "error": "inputs.a.default" },
+  { "name": "fallback must be core", "def": { "fallback": { "name": "Embed", "props": {} } }, "error": "fallback.name" },
+  { "name": "bad example", "def": { "inputs": { "a": { "required": true } }, "examples": [{}] }, "error": "examples[0]" }
+]

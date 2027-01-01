@@ -20,10 +20,12 @@ import {
   propsOf,
   tableOf,
 } from '../blocks.js';
-import { readEditable, routeIn, updateProps, type Editable } from '../editable.js';
-import { isMedia } from '../files.js';
+import { readEditable, routeIn, routeUpdate, type Editable, type Routed } from '../editable.js';
+import { readFile } from '../typed/index.js';
+import { outputKey } from '../widgetdef/index.js';
+import { isMarkdown, isMedia, kindOf } from '../files.js';
 import type { Span } from '../markdown.js';
-import { equal, own, type Json, type Props } from '../json.js';
+import { DocError, equal, own, type Json, type Props } from '../json.js';
 import {
   blocksOf,
   isBlock,
@@ -315,48 +317,72 @@ const shape = (d: Doc): string =>
     .map((b) => `${b.name}${b.broken ? '!' : ''}`)
     .join();
 
-/** Saves props on the `nth` block like `was`. */
-export function updateAt(
+/** Routes props on the `nth` block like `was`. */
+export function routeAt(
   source: string,
   was: BlockNode,
   nth: number,
   props: Props,
   editable: Editable,
   read: (source: string) => Doc = parse,
-): string {
+  o: { path?: string; present?: boolean } = {},
+): Routed {
   const allowed = readEditable(editable);
   if (!allowed)
-    throw new Error("This widget's editable declaration can't be used");
+    throw new DocError('invalid', "This widget's editable declaration can't be used");
   const doc = read(source);
   const find = (d: Doc): BlockNode | undefined =>
     was.id !== undefined
       ? blocksOf(d.children).find((b) => b.id === was.id)
       : blocksOf(d.children).filter(alike(was))[nth];
   const node = find(doc);
-  if (!node) throw new Error('This embed is no longer in the document');
-  const out = updateProps(source, node, props, allowed);
+  if (!node) throw new DocError('not-found', 'This embed is no longer in the document');
+  const file = (o.path && node.id && isMarkdown(kindOf(o.path)) && readFile(o.path, source, doc)) || readFile('doc.md', source, doc)!;
+  const r = routeUpdate(file, node, props, allowed, { present: o.present });
+  if (r.source === source) return r;
   // Never keep a result that reads differently around the block.
-  const next = read(out);
+  const next = read(r.source);
   if (shape(next) !== shape(doc) || !find(next))
-    throw new Error("These inputs can't be saved in this part of the document");
-  return out;
+    throw new DocError('invalid', "These inputs can't be saved in this part of the document");
+  return r;
 }
+
+/** Saves props on the `nth` block like `was`. */
+export const updateAt = (
+  source: string,
+  was: BlockNode,
+  nth: number,
+  props: Props,
+  editable: Editable,
+  read: (source: string) => Doc = parse,
+): string => routeAt(source, was, nth, props, editable, read).source;
 
 function useUpdate(s: Scope, node: BlockNode, doc: Doc): Update | undefined {
   const before = useContext(PieceAt);
-  const latest = useRef({ node, doc, before, read: s.docs.read });
-  latest.current = { node, doc, before, read: s.docs.read };
+  const latest = useRef({ node, doc, before, s });
+  latest.current = { node, doc, before, s };
   const { writer } = s;
   return useMemo<Update | undefined>(
     () =>
       writer &&
       (async (props, editable) => {
-        const { node, doc, before, read } = latest.current;
+        const { node, doc, before, s } = latest.current;
+        const read = s.docs.read;
         const like = alike(node);
         const nth =
           blocksOf(doc.children).filter((b) => like(b) && b.start < node.start)
             .length + (before?.(like) ?? 0);
-        await writer.write((t) => updateAt(t, node, nth, props, editable, read));
+        const route = (t: string): Routed =>
+          routeAt(t, node, nth, props, editable, read, { path: s.path });
+        let r: Routed | undefined;
+        try {
+          r = route(s.doc.source);
+        } catch {
+          // The open editor may be ahead of what was drawn.
+        }
+        if (!r || r.source !== s.doc.source)
+          await writer.write((t) => (r = route(t)).source);
+        for (const [k, v] of Object.entries(r?.visit ?? {})) s.set(k, v);
       }),
     [writer],
   );
@@ -374,8 +400,11 @@ const Overlaid = createContext<Overlays | null>(null);
 
 /** Whether a value reads data, derived values, or an item drawn from them. */
 export function isBound(s: Scope, v: Json): boolean {
-  if (!s.data) return false;
-  const names = new Set(Object.keys(s.data.values));
+  const names = new Set(Object.keys(s.data?.values ?? {}));
+  // Values a host supplies beyond the file's own variables.
+  for (const k of Object.keys(s.values))
+    if (k !== 'item' && !Object.hasOwn(s.doc.state, k)) names.add(k);
+  if (!s.data && !names.size) return false;
   if (s.itemBound) names.add('item');
   return readsAny(v, names);
 }
@@ -410,8 +439,10 @@ function seat(
   context: Seating['context'] | null,
   drawn: ReactNode,
 ): ReactNode {
-  const outputs = id !== undefined && s.data?.outputs ? own(s.data.outputs, id) : undefined;
+  const outputs = s.data?.outputs ? own(s.data.outputs, outputKey(id, block)) : undefined;
   const value: Seating = {
+    block: { name: block.name, props: block.props, ...(block.label ? { label: block.label } : {}) },
+    ...(s.wantOutputs ? { wantOutputs: s.wantOutputs } : {}),
     placement: { from: s.path, ...(id ? { id } : {}) },
     bound: isBound(s, block.props),
     ...(context ? { context } : {}),
@@ -460,13 +491,14 @@ function Placed({ node, doc }: { node: BlockNode; doc: Doc }): ReactNode {
   const s = useScope();
   const extra = s.docs.views.blocks;
   const refs = s.data?.refs;
-  const [shown, hold] = useHeld(s, node, staging === 'present');
+  const present = staging === 'present' || context?.mode === 'present';
+  const [shown, hold] = useHeld(s, node, present);
   const props = useMemo(
     () => propsOf(shown, s.values, extra, refs),
     [shown, s.values, extra, refs],
   );
   const saved = useUpdate(s, node, doc);
-  const update = staging === 'present' ? hold : staging === 'still' ? undefined : saved;
+  const update = present ? hold : staging === 'still' ? undefined : saved;
   const over = useContext(Overlaid);
   if (node.broken) {
     const why = doc.problems.find(

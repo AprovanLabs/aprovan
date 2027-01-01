@@ -2,6 +2,7 @@
 import { createContext, createElement, useContext, useMemo, type ReactNode } from 'react';
 import type { Theme } from '../deck/theme.js';
 import { isProps, type Json, type Props } from '../json.js';
+import type { Block } from '../parse.js';
 import { bindingOf, placeholders, rootOf } from '../values.js';
 
 export type { Theme };
@@ -39,6 +40,10 @@ export interface Seating {
   placement?: PlacementInfo;
   bound?: boolean;
   outputs?: Props;
+  /** The block as written. */
+  block?: Block;
+  /** Asks the surrounding file for computed outputs. */
+  wantOutputs?: () => void;
 }
 
 export const Seated = createContext<Seating | null>(null);

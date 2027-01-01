@@ -18,6 +18,8 @@ import {
   type FileView,
 } from '../view/context.js';
 import { blockCalls } from './block.js';
+import { useSeat } from './seat.js';
+import type { WidgetDef } from '../widgetdef/index.js';
 import { Pause, Slots } from './schedule.js';
 
 export interface FrameOptions {
@@ -56,6 +58,8 @@ export interface WidgetOptions {
    * this, `block.update` saves them where the widget is embedded.
    */
   editable?: (file: FileEntry) => Editable | undefined;
+  /** A widget's definition, read without running it. */
+  define?: (file: FileEntry) => WidgetDef | undefined;
   /**
    * Whether a widget reads outside connections through its services.
    * Those can't save inputs.
@@ -70,6 +74,7 @@ export function widgets({
   mount,
   services,
   editable,
+  define,
   connected,
   limit = 4,
 }: WidgetOptions): {
@@ -79,14 +84,13 @@ export function widgets({
   const slots = new Slots(limit);
   const pause = new Pause();
 
-  function Widget({
-    file,
-    inputs,
-    update,
-    place,
-    head,
-    layer,
-  }: FileProps): ReactNode {
+  function Widget(props: FileProps): ReactNode {
+    const { file, update, place, head, layer } = props;
+    const def = define?.(file);
+    const outer = useRef<HTMLElement>(null);
+    const seat = useSeat(props, def, { box: outer, connected: connected?.(file) ?? false, maxHeight: 720 });
+    const inputs = seat.inputs;
+    const blocked = Boolean(def) && (seat.waiting || seat.problems.length > 0);
     const { host } = useDocs();
     const off = useSyncExternalStore(pause.subscribe, pause.get, pause.get);
     const [run, setRun] = useState(0);
@@ -114,7 +118,7 @@ export function widgets({
 
     useEffect(() => {
       const target = box.current;
-      if (off || !seen || !target) return;
+      if (off || !seen || !target || blocked) return;
       const me = {};
       const retry = (): void => setRun((r) => r + 1);
       if (!card && !slots.claim(me, retry)) {
@@ -156,7 +160,7 @@ export function widgets({
         return { opened };
       };
       const block = blockCalls({
-        editable: editable?.(file),
+        editable: def ? seat.editable : editable?.(file),
         connected: connected?.(file) ?? false,
         frame: () => frame.current?.iframe,
         update: () => latest.current.update,
@@ -170,7 +174,7 @@ export function widgets({
           const service =
             name === 'links'
               ? links
-              : name === 'block' && editable
+              : name === 'block' && (editable || def)
                 ? (op: string, a: Json) => block(op, isProps(a) ? a : {}) as Promise<Json>
                 : own(given, name);
           if (!service)
@@ -200,7 +204,7 @@ export function widgets({
         frame.current = null;
         slots.release(me, retry);
       };
-    }, [off, seen, run, file.path, file.rev, card]);
+    }, [off, seen, run, file.path, file.rev, card, blocked]);
 
     const key = JSON.stringify(inputs);
     useEffect(() => frame.current?.update(JSON.parse(key) as Props), [key]);
@@ -232,6 +236,7 @@ export function widgets({
     );
     return (
       <section
+        ref={outer}
         className={`docs docs-widget${card ? ' carded' : ''}`}
         aria-label="Widget"
       >
@@ -253,7 +258,16 @@ export function widgets({
         )}
         {layer ? createPortal(question, layer) : question}
         {off ? (
-          <p className="docs-widget-note">Widgets are paused.</p>
+          seat.fallback || <p className="docs-widget-note">Widgets are paused.</p>
+        ) : blocked ? (
+          seat.waiting ? (
+            <p className="docs-widget-note" role="status">Loading…</p>
+          ) : (
+            <>
+              <p className="docs-notice" role="alert">{seat.problems[0]}</p>
+              {seat.fallback}
+            </>
+          )
         ) : (
           <>
             {state === 'failed' ? (
@@ -275,6 +289,7 @@ export function widgets({
                 </p>
               )
             )}
+            {state === 'failed' && seat.fallback}
             <div
               className="docs-widget-frame"
               data-widget={state}
