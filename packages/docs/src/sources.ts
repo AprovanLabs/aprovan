@@ -73,6 +73,8 @@ export const QUERY_KEYS = [
 ];
 
 const readable = (ref: string): boolean => {
+  // A bare fragment names a place in the same file.
+  if (/^#[^\s#]/u.test(ref.trim())) return true;
   const t = resolveRef('', ref);
   if (t.type === 'external' || (t.type === 'invalid' && t.reason !== 'outside'))
     return false;

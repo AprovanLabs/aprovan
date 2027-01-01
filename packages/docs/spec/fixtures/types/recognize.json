@@ -1,0 +1,12 @@
+[
+  { "path": "a.md", "text": "# A", "expect": "document" },
+  { "path": "a.slides.md", "text": "", "expect": "deck" },
+  { "path": "a.excalidraw", "text": "{}", "expect": "whiteboard" },
+  { "path": "a.sheet.yaml", "text": "", "expect": "sheet" },
+  { "path": "a.kanban.yaml", "text": "doc: 1\nkanban: {}\n", "expect": "kanban" },
+  { "path": "a.kanban.json", "text": "{\"doc\":1,\"kanban\":{}}", "expect": "kanban" },
+  { "path": "a.kanban.yaml", "text": "kanban: {}\n", "expect": null },
+  { "path": "a.config.json", "text": "{\"doc\":1,\"config\":{}}", "expect": null },
+  { "path": "a.recipe.md", "text": "---\ndoc: 1\nrecipe: {}\n---\n", "expect": "recipe" },
+  { "path": "a.recipe.md", "text": "# Soup", "expect": "document" }
+]

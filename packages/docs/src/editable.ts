@@ -31,12 +31,16 @@ import {
 } from './json.js';
 import { blocksOf, type Block, type BlockNode } from './parse.js';
 import { sourcesOf } from './sources.js';
+import { adapterFor, handled, readFile, typedData } from './typed/index.js';
+import { shellOf } from './typed/model.js';
+import type { TypedFile } from './typed/types.js';
 import {
   bindingOf,
   defaults,
   isKnown,
   placeholders,
   rootOf,
+  fit,
 } from './values.js';
 
 /** The props a widget may change, each with the values it accepts. */
@@ -104,6 +108,11 @@ function readSchema(raw: unknown, depth: number): Schema | undefined {
         else if (Array.isArray(v) && v.length && v.every(isType))
           s.type = [...v];
         else return undefined;
+        break;
+      case 'minimum':
+      case 'maximum':
+        if (typeof v !== 'number' || !Number.isFinite(v)) return undefined;
+        s[k] = v;
         break;
       case 'description':
         if (typeof v !== 'string') return undefined;
@@ -257,6 +266,11 @@ export function updateProps(
 ): string {
   const kind = kindFor(o);
   if (kind === 'whiteboard') return onBoard(source, target, props, editable);
+  const typed = kind === 'data' ? typedData(o?.path, source) : undefined;
+  if (typed) {
+    const id = typeof target === 'string' ? target : (target.id ?? '');
+    return route(typed, id, props, editable, { legacy: true }).source;
+  }
   if (!isMarkdown(kind)) fail(`${o?.path} has no props to change`);
   const doc = openDoc(source);
   const id = typeof target === 'string' ? target : target.id;
@@ -295,4 +309,124 @@ export function updateProps(
   }
   // Frontmatter comes last, so the block's offsets still hold above.
   return bound.length ? setValues(out, Object.fromEntries(bound)) : out;
+}
+
+export interface Routed {
+  /** The file's source after the update. */
+  source: string;
+  /** Unsaved variables to change for this visit. */
+  visit: Props;
+  /** Props to hold on this placement for this visit, while presenting. */
+  held: Props;
+}
+
+export interface RouteOptions {
+  /** Keep every change for this visit only. */
+  present?: boolean;
+}
+
+/**
+ * Sends props a widget changed where their bindings lead: saved variables
+ * and literals into the file, unsaved variables into `visit`.
+ */
+export function routeUpdate(
+  file: TypedFile,
+  id: string | BlockNode,
+  props: Props,
+  editable: Editable,
+  o: RouteOptions = {},
+): Routed {
+  return route(file, id, props, editable, o);
+}
+
+function route(
+  file: TypedFile,
+  target: string | BlockNode,
+  props: Props,
+  editable: Editable,
+  o: RouteOptions & { legacy?: boolean },
+): Routed {
+  if (file.type === 'whiteboard')
+    return {
+      source: onBoard(file.source, target, props, editable),
+      visit: {},
+      held: {},
+    };
+  if (file.readOnly && !o.present)
+    throw new DocError('read-only', `${file.path} is read-only here`);
+  const a = adapterFor(file);
+  const node =
+    file.doc && (typeof target !== 'string' || !handled(file.path, file.source))
+      ? typeof target === 'string'
+        ? blocksOf(file.doc.children).find((n) => n.id === target)
+        : target
+      : undefined;
+  const id = typeof target === 'string' ? target : (target.id ?? '');
+  const block =
+    node ?? (id ? a.blocks(file).find((p) => p.id === id)?.block : undefined);
+  if (!block)
+    throw new DocError('not-found', 'There is no such block in this file');
+  if (node?.broken) fail(`This ${node.name} block is broken`);
+
+  const values = defaults(file.state);
+  const sources = sourcesOf(shellOf(file));
+  const derived = new Set(a.derives?.(file) ?? []);
+  for (const name of [...Object.keys(sources), ...derived])
+    put(values, name, null);
+  const bound: Record<string, Value | null> = {};
+  const visit: Props = {};
+  const held: Props = {};
+  const direct: Props = {};
+  const refuse = (why: string): never => {
+    throw new DocError(o.legacy ? 'invalid' : 'read-only', why);
+  };
+  for (const [k, v] of checked(block, props, editable)) {
+    const path = bindingOf(own(block.props, k));
+    const root = path === undefined ? undefined : rootOf(path);
+    if (root !== undefined && Object.hasOwn(sources, root))
+      refuse(`${k} comes from data.${root} and can't be changed here`);
+    if (root !== undefined && derived.has(root))
+      refuse(`${k} comes from ${root} and can't be changed here`);
+    const variable = root === undefined ? undefined : own(file.state, root);
+    if (o.present) {
+      put(held, k, v);
+      continue;
+    }
+    if (variable && path !== root && !o.legacy)
+      refuse(`${k} reads part of ${root} and can't be changed here`);
+    if (variable && path === root && (variable.saved || !o.legacy)) {
+      const into = (variable.saved ? bound : visit) as Props;
+      if (Object.hasOwn(into, root!) && !equal(into[root!], v))
+        fail(`Two props set ${root} differently`);
+      if (!variable.saved) {
+        const f = fit(variable, v);
+        if ('why' in f) fail(`${root} ${f.why}`);
+      }
+      put(into, root!, v);
+    } else put(direct, k, literal(v, values, k));
+  }
+  let out = file.source;
+  if (Object.keys(direct).length) {
+    limit({ ...block.props, ...direct });
+    out = node
+      ? updateBlock(openDoc(file.doc!), node, { props: direct })
+      : a.setProps(file, id, direct);
+  }
+  if (Object.keys(bound).length)
+    out = setValues(out, bound, file.doc ? undefined : { path: file.path });
+  return { source: out, visit, held };
+}
+
+/** `routeUpdate` on source text. */
+export function routeIn(
+  path: string,
+  source: string,
+  id: string | BlockNode,
+  props: Props,
+  editable: Editable,
+  o?: RouteOptions,
+): Routed {
+  const f =
+    readFile(path, source) ?? fail(`${path} has no props to change`);
+  return route(f, id, props, editable, o ?? {});
 }

@@ -22,7 +22,7 @@ import {
 } from '../json.js';
 import { anchor, describe } from '../outline.js';
 import { isBlock, parse, textOf, type Doc, type Node } from '../parse.js';
-import { formatRef, resolveRef } from '../refs.js';
+import { encodePath, formatRef, resolveRef } from '../refs.js';
 import {
   QUERY_KEYS,
   sourcesOf,
@@ -47,6 +47,14 @@ import {
   within,
   type Pattern,
 } from './pattern.js';
+import { importedFile, importsOf } from '../pack/manifest.js';
+import { propsOf, isCore } from '../blocks.js';
+import { revOf } from '../rev.js';
+import { adapterFor, readFile, typedData } from '../typed/index.js';
+import { shellOf } from '../typed/model.js';
+import { suffixType, typedStem } from '../typed/names.js';
+import type { Evaluation, Evaluator, Job, Placement, TypedFile } from '../typed/types.js';
+import { computes } from '../widgetdef/index.js';
 import { natural, readData, select } from './read.js';
 
 export const LIMITS = {
@@ -54,6 +62,9 @@ export const LIMITS = {
   candidates: 10_000,
   patterns: 500,
   content: 4 * 1024 * 1024,
+  depth: 8,
+  rounds: 16,
+  jobs: 20,
 };
 
 /** Files held in memory. */
@@ -63,6 +74,10 @@ export interface Snapshot {
   text(path: string): string | undefined;
   /** Lets parsed files be reused while their revision holds. */
   rev?(path: string): string | undefined;
+  /** A finished evaluation. On a miss the job is recorded for `loadAsync`. */
+  evaluated?(job: Job): Evaluation | undefined;
+  /** Whether an evaluator of this kind is available. */
+  evaluates?(kind: Job['kind']): boolean;
 }
 
 /** A snapshot of files given as path to text. */
@@ -81,6 +96,7 @@ export interface FileRecord {
   /** The folder relative to the document that asked. */
   folder: string;
   kind: FileKind;
+  type?: string;
   id?: string;
   title: string;
   summary: string;
@@ -123,6 +139,15 @@ export interface Loaded {
   problems: DataProblem[];
   /** Variables that `where` and `limit` read. */
   uses: string[];
+  /** Values the file itself adds to its scope. */
+  derived?: Props;
+  /** Computed outputs by placement id. */
+  outputs?: Record<string, Props>;
+}
+
+export interface Evaluated extends Loaded {
+  derived: Props;
+  outputs: Record<string, Props>;
 }
 
 /** Whether a change to `path` may change the result. */
@@ -139,8 +164,12 @@ interface Info {
   words: number;
   meta: Props;
   body: string;
+  type?: string;
 }
-type Parsed = { info: Info } | { data: Json } | { error: string };
+type Parsed =
+  | { info: Info }
+  | { data: Json; file?: TypedFile }
+  | { error: string };
 
 const cache = new Map<string, { rev: string; parsed: Parsed }>();
 const MAX_CACHED = 3000;
@@ -182,13 +211,16 @@ function parsed(files: Snapshot, path: string): Parsed | undefined {
   let out: Parsed;
   if (kindOf(path) === 'data') {
     try {
-      out = { data: readData(path, text) };
+      const data = readData(path, text);
+      const file = suffixType(path) ? typedData(path, text) : undefined;
+      out = file ? { data, file } : { data };
     } catch (e) {
       out = { error: firstLine(e) };
     }
   } else {
     const doc = parse(text);
     const { id, title, summary, tags } = describe(doc);
+    const typed = suffixType(path) ? readFile(path, text, doc) : undefined;
     out = {
       info: {
         ...(id ? { id } : {}),
@@ -198,6 +230,7 @@ function parsed(files: Snapshot, path: string): Parsed | undefined {
         words: countWords(doc.children),
         meta: doc.meta,
         body: bodyOf(doc),
+        ...(typed && typed.type !== 'document' ? { type: typed.type } : {}),
       },
     };
   }
@@ -210,7 +243,24 @@ function parsed(files: Snapshot, path: string): Parsed | undefined {
 
 // ---- Evaluation ----
 
+/** Shared by one evaluation and the files it reads through. */
+class Shared {
+  jobs = new Map<string, Job>();
+  done = new Map<string, Inner>();
+}
+interface Inner {
+  file: TypedFile;
+  values: Props;
+  e?: Evaluation;
+  deps: Deps;
+  problems: string[];
+}
+
 class Run {
+  /** Files being evaluated, outermost first. */
+  trail: string[] = [];
+  sources: Record<string, Source> = {};
+  source?: string;
   files = new Set<string>();
   folders = new Set<string>();
   refs = new Map<string, string>();
@@ -225,7 +275,14 @@ class Run {
     readonly snap: Snapshot,
     readonly values: Props,
     readonly known: Set<string> = new Set(),
-  ) {}
+    readonly shared: Shared = new Shared(),
+  ) {
+    this.trail = [from];
+  }
+  absorb(d: Deps): void {
+    for (const f of d.files) this.files.add(f);
+    for (const f of d.folders) this.folders.add(f);
+  }
   paths(): string[] {
     return (this.all ??= [...this.snap.paths()]);
   }
@@ -274,11 +331,25 @@ function record(
     tags: [],
     meta: {},
   };
-  if (isMarkdown(kind) || (kind === 'data' && content)) {
+  if (isMarkdown(kind) || (kind === 'data' && (content || suffixType(path)))) {
     run.files.add(path);
     const p = parsed(run.snap, path);
-    if (p && 'info' in p) {
+    if (p && 'data' in p && p.file) {
+      const d = adapterFor(p.file).describe(p.file);
+      r.type = p.file.type;
+      r.name = nameOf(typedStem(path));
+      if (d.id) r.id = d.id;
+      r.title = d.title || r.name;
+      r.summary = d.summary;
+      r.tags = d.tags;
+      r.meta = p.file.meta;
+      if (content) {
+        const c = run.spend(adapterFor(p.file).read(p.file, '') ?? null);
+        if (c !== undefined) r.content = c;
+      }
+    } else if (p && 'info' in p) {
       const i = p.info;
+      if (i.type) r.type = i.type;
       if (i.id) r.id = i.id;
       r.title = i.title || name;
       r.summary = i.summary;
@@ -303,16 +374,181 @@ const asJson = (r: FileRecord): Json => r as unknown as Json;
 function locate(run: Run, ref: string): { path: string; hash: string } {
   const t = resolveRef(run.from, ref);
   if (t.type !== 'local') return fail(`${ref} is not a file in this tree`);
+  if (t.path === run.from && ref.trim().startsWith('#')) {
+    if (run.source === undefined && !run.has(t.path))
+      fail(`${ref} names a place in this file, which isn't available here`);
+    return { path: t.path, hash: t.hash ?? '' };
+  }
   run.files.add(t.path);
   if (!run.has(t.path)) fail(`There is no file ${t.path}`);
   return { path: t.path, hash: t.hash ?? '' };
 }
 
+// ---- Typed files and computed outputs ----
+
+const textAt = (run: Run, path: string): string | undefined =>
+  path === run.from && run.source !== undefined ? run.source : run.snap.text(path);
+
+const stamp = (run: Run, path: string, text: string): string =>
+  (path === run.from && run.source !== undefined ? undefined : run.snap.rev?.(path)) ??
+  revOf(text);
+
+/** A finished evaluation, or undefined after recording the job. */
+function evaluated(run: Run, job: Job): Evaluation | undefined {
+  const hit = run.snap.evaluated?.(job);
+  if (!hit) run.shared.jobs.set(job.key, job);
+  return hit;
+}
+
+function evaluateFile(run: Run, f: TypedFile, values: Props): Evaluation | undefined {
+  const a = adapterFor(f);
+  if (!a.evaluates?.(f) || !run.snap.evaluates?.('sheet')) return undefined;
+  return evaluated(run, {
+    key: `sheet:${f.path}:${stamp(run, f.path, f.source)}:${revOf(JSON.stringify(values))}`,
+    kind: 'sheet',
+    path: f.path,
+    source: f.source,
+    inputs: values,
+  });
+}
+
+/** Another file with its own data loaded. */
+function inner(run: Run, f: TypedFile): Inner {
+  if (run.trail.includes(f.path))
+    fail(`${[...run.trail, f.path].join(' → ')} reads itself in a circle`);
+  if (run.trail.length > LIMITS.depth) fail(`Data passes through more than ${LIMITS.depth} files`);
+  let hit = run.shared.done.get(f.path);
+  if (!hit) {
+    const sources = sourcesOf(shellOf(f));
+    const scope: Props = { ...defaults(f.state) };
+    const sub = new Run(f.path, run.snap, scope, new Set(), run.shared);
+    sub.trail = [...run.trail, f.path];
+    sub.source = f.source;
+    sub.budget = run.budget;
+    const values = fill(sub, sources);
+    run.budget = sub.budget;
+    const e = evaluateFile(sub, f, values);
+    hit = {
+      file: f,
+      values: { ...(e?.values ?? {}), ...scope },
+      ...(e ? { e } : {}),
+      deps: sub.deps(),
+      problems: [...sub.problems.map((p) => `${f.path}: ${p.message}`), ...(e?.problems ?? [])],
+    };
+    run.shared.done.set(f.path, hit);
+  }
+  run.absorb(hit.deps);
+  for (const m of hit.problems) run.warn(m);
+  return hit;
+}
+
+function typedAt(run: Run, f: TypedFile, hash: string): Json {
+  const a = adapterFor(f);
+  if (f.path === run.from)
+    fail(`#${hash} is in this same file. Use $${hash.split(/[!.]/u)[0]} in props`);
+  const i = inner(run, f);
+  if (a.evaluates?.(f) && !i.e && run.snap.evaluates?.('sheet')) return null;
+  const v = a.read(f, hash, i.e);
+  if (v === undefined) return fail(`${f.path} has nothing at #${hash}`);
+  if (!i.e && a.evaluates?.(f)) run.warn(`${f.path} can't be calculated here`);
+  return v;
+}
+
+/** The widget job behind a placement, when its widget computes. */
+function widgetJob(run: Run, f: TypedFile, p: Placement, values: Props): Job | undefined {
+  if (!p.id || !run.snap.evaluates?.('widget')) return undefined;
+  const b = p.block;
+  let ref: string | undefined;
+  if (b.name === 'Embed') {
+    const of = own(b.props, 'of');
+    ref = typeof of === 'string' ? of : undefined;
+  } else if (!isCore(b.name)) {
+    const imp = importsOf(f.path, f.meta, {
+      text: (m) => {
+        if (!run.has(m)) return undefined;
+        run.files.add(m);
+        return run.snap.text(m);
+      },
+    });
+    ref = importedFile(own(imp, b.name));
+  }
+  if (!ref) return undefined;
+  const t = resolveRef(f.path, ref);
+  if (t.type !== 'local' || kindOf(t.path) !== 'widget' || !run.has(t.path)) return undefined;
+  const source = run.snap.text(t.path);
+  if (source === undefined || !computes(source, p)) return undefined;
+  run.files.add(t.path);
+  const { of: _, ...inputs } = propsOf(b, values);
+  return {
+    key: `widget:${t.path}:${stamp(run, t.path, source)}:${revOf(JSON.stringify(inputs))}`,
+    kind: 'widget',
+    path: f.path,
+    widget: t.path,
+    source,
+    inputs,
+    placement: p,
+  };
+}
+
+function outputsOf(run: Run, job: Job): Props | undefined {
+  const e = evaluated(run, job);
+  if (!e) return undefined;
+  for (const m of e.problems) run.warn(m);
+  return e.values;
+}
+
+/** Widget outputs a fragment names, or undefined when it names none. */
+function outputAt(run: Run, path: string, hash: string): Json | undefined {
+  if (!hash || hash.startsWith('/') || !run.snap.evaluates?.('widget')) return undefined;
+  const [id, ...rest] = hash.split('.');
+  const text = textAt(run, path);
+  if (text === undefined || !text.includes(id!)) return undefined;
+  const f = readFile(path, text);
+  if (!f || f.type === 'whiteboard') return undefined;
+  const p = adapterFor(f).blocks(f).find((x) => x.id === id);
+  if (!p) return undefined;
+  let values: Props;
+  let at = run;
+  if (path === run.from) {
+    values = run.values;
+    for (const dep of reads(p.block.props))
+      if (Object.hasOwn(run.sources, dep) && !run.known.has(dep))
+        fail(`#${hash} reads ${dep}, which must come before ${run.name}`);
+  } else {
+    const i = inner(run, f);
+    values = i.values;
+    at = new Run(path, run.snap, values, new Set(), run.shared);
+  }
+  const job = widgetJob(at, f, p, values);
+  if (at !== run) run.absorb(at.deps());
+  if (!job) return undefined;
+  const out = outputsOf(run, job);
+  if (!out) return null;
+  const v = rest.length ? lookup(out, rest.join('.')) : out;
+  return v === undefined ? fail(`#${hash} names no output`) : v;
+}
+
+function reads(v: Json, out = new Set<string>()): Set<string> {
+  if (typeof v === 'string') {
+    const p = bindingOf(v);
+    if (p) out.add(rootOf(p));
+  } else if (Array.isArray(v)) v.forEach((x) => reads(x, out));
+  else if (isProps(v)) Object.values(v).forEach((x) => reads(x, out));
+  return out;
+}
+
 function dataAt(run: Run, path: string, hash: string): Json {
+  const computed = outputAt(run, path, hash);
+  if (computed !== undefined) return computed;
   if (kindOf(path) !== 'data') fail(`${path} is not a JSON or YAML file`);
+  if (path === run.from && run.source !== undefined) {
+    const f = typedData(path, run.source);
+    if (f) return typedAt(run, f, hash);
+  }
   const p = parsed(run.snap, path);
   if (!p) return fail(`${path} can't be read`);
   if ('error' in p) return fail(p.error);
+  if ('data' in p && p.file) return typedAt(run, p.file, hash);
   const v = select((p as { data: Json }).data, hash);
   if (v === undefined)
     return fail(
@@ -327,9 +563,12 @@ function direct(run: Run, ref: string): Json {
   const { path, hash } = locate(run, ref);
   const kind = kindOf(path);
   if (!isMarkdown(kind)) return run.spend(dataAt(run, path, hash)) ?? null;
+  const computed = outputAt(run, path, hash);
+  if (computed !== undefined) return run.spend(computed) ?? null;
+  if (path === run.from && !run.has(path)) fail(`${ref} names nothing computed in this file`);
   const r = record(run, path, true);
   if (hash) {
-    const doc = parse(run.snap.text(path) ?? '');
+    const doc = parse(textAt(run, path) ?? '');
     const at = anchor(doc, hash) ?? fail(`${path} has no section #${hash}`);
     r.content = doc.source.slice(at.start, at.end).trim();
   }
@@ -564,7 +803,11 @@ export function query(
   files: Snapshot,
   values: Props = {},
 ): Found {
-  const run = new Run(from, files, values, new Set(Object.keys(values)));
+  return runQuery(q, from, files, values, new Shared());
+}
+
+function runQuery(q: Query, from: string, files: Snapshot, values: Props, shared: Shared): Found {
+  const run = new Run(from, files, values, new Set(Object.keys(values)), shared);
   let items: Json[] = [];
   try {
     if (!isProps(q)) fail('A query is a mapping');
@@ -581,15 +824,8 @@ export function query(
   };
 }
 
-/** Evaluates named sources written in the file `from`, in order. */
-export function loadSources(
-  sources: Record<string, Source>,
-  from: string,
-  files: Snapshot,
-  values: Props = {},
-): Loaded {
-  const scope: Props = { ...values };
-  const run = new Run(from, files, scope);
+function fill(run: Run, sources: Record<string, Source>): Props {
+  run.sources = sources;
   const out: Props = {};
   for (const [name, s] of Object.entries(sources)) {
     run.name = name;
@@ -604,31 +840,198 @@ export function loadSources(
       v = typeof s === 'string' ? null : [];
     }
     put(out, name, v);
-    put(scope, name, v);
+    put(run.values, name, v);
     run.known.add(name);
   }
+  run.name = '';
+  return out;
+}
+
+const loadedOf = (run: Run, values: Props): Loaded => ({
+  values,
+  refs: [...run.refs.keys()],
+  granted: Object.fromEntries(run.refs),
+  deps: run.deps(),
+  problems: run.problems,
+  uses: [...run.uses],
+});
+
+/** Evaluates named sources written in the file `from`, in order. */
+export function loadSources(
+  sources: Record<string, Source>,
+  from: string,
+  files: Snapshot,
+  values: Props = {},
+): Loaded {
+  const run = new Run(from, files, { ...values });
+  return loadedOf(run, fill(run, sources));
+}
+
+interface Opened {
+  doc: Doc;
+  source: string;
+  file?: TypedFile;
+}
+
+function open(d: Doc | string, path: string): Opened {
+  if (typeof d === 'string' && kindOf(path) === 'data') {
+    const file = typedData(path, d);
+    if (file) return { doc: shellOf(file), source: d, file };
+  }
+  const doc = asDoc(d);
+  return { doc, source: doc.source };
+}
+
+function runLoad(o: Opened, path: string, files: Snapshot, values: Props, shared: Shared, outputs = false): Loaded {
+  const run = new Run(path, files, { ...defaults(o.doc.state), ...values }, new Set(), shared);
+  run.source = o.source;
+  const got = fill(run, sourcesOf(o.doc));
+  let derived: Props | undefined;
+  if (o.file) {
+    const a = adapterFor(o.file);
+    const names = a.derives?.(o.file) ?? [];
+    if (names.length || a.evaluates?.(o.file)) {
+      const e = evaluateFile(run, o.file, got);
+      derived = {};
+      for (const n of names) {
+        if (Object.hasOwn(run.values, n)) run.warn(`${n} is used twice`);
+        else put(derived, n, (e ? own(e.values, n) : a.read(o.file, n)) ?? null);
+      }
+      for (const [k, v] of Object.entries(e?.values ?? {}))
+        if (!Object.hasOwn(run.values, k)) put(derived, k, v);
+      for (const m of e?.problems ?? []) run.warn(m);
+      for (const [k, v] of Object.entries(derived)) put(run.values, k, v);
+    }
+  }
+  let computed: Record<string, Props> | undefined;
+  if (outputs && files.evaluates?.('widget')) {
+    computed = {};
+    const f = o.file ?? readFile(path, o.source, o.doc);
+    if (f)
+      for (const p of adapterFor(f).blocks(f)) {
+        try {
+          const job = widgetJob(run, f, p, run.values);
+          const v = job && outputsOf(run, job);
+          if (v) put(computed, p.id, v);
+        } catch (e) {
+          run.warn(firstLine(e));
+        }
+      }
+  }
   return {
-    values: out,
-    refs: [...run.refs.keys()],
-    granted: Object.fromEntries(run.refs),
-    deps: run.deps(),
-    problems: run.problems,
-    uses: [...run.uses],
+    ...loadedOf(run, got),
+    ...(derived ? { derived } : {}),
+    ...(computed ? { outputs: computed } : {}),
   };
 }
 
-/** Evaluates the `data` of the document at `path`. */
+/** Evaluates the `data` of the document or typed file at `path`. */
 export function load(
   d: Doc | string,
   path: string,
   files: Snapshot,
   values: Props = {},
 ): Loaded {
-  const doc = asDoc(d);
-  return loadSources(sourcesOf(doc), path, files, {
-    ...defaults(doc.state),
-    ...values,
+  return runLoad(open(d, path), path, files, values, new Shared());
+}
+
+export interface EvalCache {
+  get(key: string): Evaluation | undefined;
+  set(key: string, e: Evaluation): void;
+}
+
+export interface EvalOptions {
+  evaluators?: Partial<Record<Job['kind'], Evaluator>>;
+  cache?: EvalCache;
+  /** Also compute the outputs of this file's own placements. */
+  outputs?: boolean;
+}
+
+/** A cache of the most recent evaluations. */
+export function evalCache(max = 200): EvalCache {
+  const m = new Map<string, Evaluation>();
+  return {
+    get: (k) => m.get(k),
+    set: (k, e) => {
+      if (m.size >= max) m.delete(m.keys().next().value!);
+      m.set(k, e);
+    },
+  };
+}
+
+const failed = (why: string): Evaluation => ({ values: {}, read: () => null, problems: [why] });
+
+async function rounds<T>(files: Snapshot, o: EvalOptions, pass: (s: Snapshot, sh: Shared) => T): Promise<T> {
+  const ev = o.evaluators ?? {};
+  const here = new Map<string, Evaluation>();
+  const snap: Snapshot = {
+    paths: () => files.paths(),
+    text: (p) => files.text(p),
+    ...(files.rev ? { rev: (p: string) => files.rev!(p) } : {}),
+    evaluates: (k) => Boolean(ev[k]),
+    evaluated: (j) => here.get(j.key) ?? o.cache?.get(j.key),
+  };
+  let widgets = 0;
+  for (let n = 0; ; n++) {
+    const shared = new Shared();
+    const out = pass(snap, shared);
+    if (!shared.jobs.size) return out;
+    await Promise.all(
+      [...shared.jobs.values()].map(async (job) => {
+        if (n >= LIMITS.rounds || (job.kind === 'widget' && ++widgets > LIMITS.jobs)) {
+          here.set(job.key, failed('There is too much to compute here'));
+          return;
+        }
+        try {
+          const e = await ev[job.kind]!(job);
+          here.set(job.key, e);
+          o.cache?.set(job.key, e);
+        } catch {
+          here.set(job.key, failed(job.kind === 'widget' ? "A widget's result couldn't be computed" : `${job.path} couldn't be calculated`));
+        }
+      }),
+    );
+  }
+}
+
+/** Whether loading this file may need an evaluator. */
+export function needsEvaluation(d: Doc | string, path: string, files: Snapshot, values: Props = {}): boolean {
+  const shared = new Shared();
+  runLoad(open(d, path), path, {
+    paths: () => files.paths(),
+    text: (p) => files.text(p),
+    ...(files.rev ? { rev: (p: string) => files.rev!(p) } : {}),
+    evaluates: () => true,
+  }, values, shared, true);
+  return shared.jobs.size > 0;
+}
+
+/** Like `load`, running the evaluations it needs. */
+export async function loadAsync(
+  d: Doc | string,
+  path: string,
+  files: Snapshot,
+  values: Props = {},
+  o: EvalOptions = {},
+): Promise<Evaluated> {
+  const opened = open(d, path);
+  const r = await rounds(files, o, (s, sh) => runLoad(opened, path, s, values, sh, o.outputs));
+  return { ...r, derived: r.derived ?? {}, outputs: r.outputs ?? {} };
+}
+
+/** Like `query`, running the evaluations it needs. */
+export const queryAsync = (q: Query, from: string, files: Snapshot, values: Props = {}, o: EvalOptions = {}): Promise<Found> =>
+  rounds(files, o, (s, sh) => runQuery(q, from, s, values, sh));
+
+/** One value of a file, as `data` would read it. */
+export async function readAsync(path: string, fragment: string, files: Snapshot, o: EvalOptions = {}): Promise<{ value: Json; problems: string[] }> {
+  const from = '\0';
+  const r = await rounds(files, o, (s, sh) => {
+    const run = new Run(from, s, {}, new Set(), sh);
+    const values = fill(run, { value: `/${encodePath(path)}${fragment ? `#${encodeURIComponent(fragment)}` : ''}` });
+    return loadedOf(run, values);
   });
+  return { value: r.values['value'] ?? null, problems: r.problems.map((p) => p.message) };
 }
 
 /** Like `load`, reading from a host only the files it needs. */
@@ -637,29 +1040,29 @@ export async function loadFrom(
   d: Doc | string,
   path: string,
   values: Props = {},
+  o: EvalOptions = {},
 ): Promise<Loaded> {
-  const doc = asDoc(d);
-  const sources = sourcesOf(doc);
-  if (!Object.keys(sources).length)
-    return load(doc, path, snapshot({}), values);
+  const opened = open(d, path);
+  const sources = sourcesOf(opened.doc);
+  const computesHere = opened.file || (o.outputs && o.evaluators?.widget);
+  if (!Object.keys(sources).length && !computesHere)
+    return load(d, path, snapshot({}), values);
   const list = await host.list();
   const revs = new Map(list.map((f) => [f.path, f.rev]));
   const texts = new Map<string, string | undefined>();
+  const opts = { ...o, cache: o.cache ?? evalCache() };
   for (;;) {
     const want = new Set<string>();
-    const out = load(
-      doc,
-      path,
-      {
-        paths: () => revs.keys(),
-        rev: (p) => revs.get(p),
-        text: (p) => {
-          if (!texts.has(p)) want.add(p);
-          return texts.get(p);
-        },
+    const snap: Snapshot = {
+      paths: () => revs.keys(),
+      rev: (p) => revs.get(p),
+      text: (p) => {
+        if (!texts.has(p)) want.add(p);
+        return texts.get(p);
       },
-      values,
-    );
+    };
+    let out = runLoad(opened, path, o.evaluators ? { ...snap, evaluates: (k) => Boolean(o.evaluators![k]) } : snap, values, new Shared(), o.outputs);
+    if (!want.size && o.evaluators) out = await rounds(snap, opts, (s, sh) => runLoad(opened, path, s, values, sh, o.outputs));
     if (!want.size) return out;
     const todo = [...want];
     for (let i = 0; i < todo.length; i += 16)

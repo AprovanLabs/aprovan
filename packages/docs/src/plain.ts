@@ -13,6 +13,7 @@ import {
   type BlockDefs,
 } from './blocks.js';
 import { asDoc } from './edit.js';
+import { EXTRA_PLAIN } from './typed/extra.js';
 import { isMedia, kindOf } from './files.js';
 import { own, type Json, type Props } from './json.js';
 import { lineEnd, lineStart, nextLine, stripPrefix } from './markdown.js';
@@ -68,7 +69,7 @@ const cell = (v: Json | undefined): string =>
       : format(v),
   );
 
-function table(
+export function plainTable(
   columns: string[],
   rows: Json[][],
   links: ({ col: number; to: string } | undefined)[] = [],
@@ -314,8 +315,8 @@ export function toPlain(d: Doc | string, options: PlainOptions = {}): string {
         const col = t.columns.indexOf('title');
         const data = own(p, 'data');
         if (!refs || col < 0 || !Array.isArray(data))
-          return table(t.columns, t.rows);
-        return table(
+          return plainTable(t.columns, t.rows);
+        return plainTable(
           t.columns,
           t.rows,
           t.rows.map((_, i) => {
@@ -327,7 +328,9 @@ export function toPlain(d: Doc | string, options: PlainOptions = {}): string {
         );
       }
     }
-    const custom = def ? options.fallback?.(n, p, body) : undefined;
+    const custom =
+      (def ? options.fallback?.(n, p, body) : undefined) ??
+      own(EXTRA_PLAIN, n.name)?.(n, p, body);
     return (custom ?? (body || label)).trim();
   };
 

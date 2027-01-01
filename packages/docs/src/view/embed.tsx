@@ -1,5 +1,10 @@
 // One way to show a file inside another, used by documents and whiteboards.
-import { createElement, useMemo, type ReactNode } from 'react';
+import { createElement, useContext, useMemo, type ReactNode } from 'react';
+import { BUILTIN_FILES } from './builtin.js';
+import { Layer, Seated, type Seating } from './placed.js';
+import { TypedView } from './placement.js';
+import { builtinData } from '../typed/names.js';
+import type { FileProps } from './context.js';
 import { extensionOf, isMarkdown, isMedia } from '../files.js';
 import type { FileEntry } from '../host.js';
 import type { Doc } from '../parse.js';
@@ -20,9 +25,23 @@ import { DocScope, Scoped, useScope, type ScopeProps } from './scope.js';
 
 const NONE: Props = {};
 
-/** The host's view for a file, if it has one. */
+const generic: FileView = {
+  shows: (f) => kindIn(f) === 'data' && Boolean(f.type ?? builtinData(f.path)),
+  render: ({ file, text, hash, within }: FileProps) => (
+    <TypedView
+      path={file.path}
+      source={text}
+      hash={hash}
+      within={within}
+    />
+  ),
+};
+
+/** The host's view for a file, or a built-in one. */
 export const viewFor = (docs: Index, file: FileEntry): FileView | undefined =>
-  docs.views.files?.find((v) => v.shows(file));
+  docs.views.files?.find((v) => v.shows(file)) ??
+  BUILTIN_FILES.find((v) => v.shows(file)) ??
+  (generic.shows(file) ? generic : undefined);
 
 export const hasHeading = (nodes: Doc['children']): boolean =>
   nodes.some((n) => n.type === 'heading');
@@ -101,7 +120,7 @@ function ExcerptBody({
   );
 }
 
-export interface FileContentProps {
+export interface FileContentProps extends Seating {
   file: FileEntry;
   hash?: string;
   inputs?: Props;
@@ -112,6 +131,7 @@ export interface FileContentProps {
   /** Shown when a document is empty. */
   empty?: ReactNode;
   limit?: number;
+  fallback?: ReactNode;
 }
 
 /** The content of any file, without a frame around it. */
@@ -125,6 +145,7 @@ export function FileContent({
   layer,
   empty,
   limit,
+  ...seat
 }: FileContentProps): ReactNode {
   const docs = useDocs();
   const kind = kindIn(file);
@@ -143,6 +164,8 @@ export function FileContent({
       inputs,
       update,
       text,
+      ...seat,
+      within,
       place,
       layer,
     });
@@ -227,6 +250,8 @@ export function Embed({
   fallback?: ReactNode;
 }): ReactNode {
   const s = useScope();
+  const seat = useContext(Seated) ?? {};
+  const layer = useContext(Layer);
   const known = at === undefined ? undefined : s.docs.get(at);
   const hit: { file: FileEntry; hash?: string } | undefined =
     at !== undefined
@@ -284,15 +309,21 @@ export function Embed({
   if (within.includes(file.path) || within.length > 1) return link;
   if (view?.live || view?.framed)
     return frame(
-      createElement(view.render, {
-        file,
-        hash,
-        inputs,
-        update,
-        text: '',
-        place: 'inline',
-        head,
-      }),
+      <Seated.Provider value={null}>
+        {createElement(view.render, {
+          ...seat,
+          file,
+          hash,
+          inputs,
+          update,
+          text: '',
+          within,
+          place: seat.context?.layout === 'box' ? 'card' : 'inline',
+          head,
+          fallback,
+          ...(layer ? { layer } : {}),
+        })}
+      </Seated.Provider>,
     );
   if (!view && (kind === 'widget' || kind === 'html' || kind === 'whiteboard'))
     return fallback ?? link;
@@ -300,12 +331,16 @@ export function Embed({
     return frame(
       <>
         {bar}
-        <FileContent
-          file={file}
-          hash={hash}
-          inputs={inputs}
-          update={update}
-        />
+        <Seated.Provider value={null}>
+          <FileContent
+            {...seat}
+            file={file}
+            hash={hash}
+            inputs={inputs}
+            update={update}
+            within={within}
+          />
+        </Seated.Provider>
       </>,
     );
   return frame(
@@ -321,7 +356,10 @@ export function Embed({
         </div>
       ) : (
         <div className="embed-body flush">
-          <FileContent file={file} />
+          <FileContent
+            file={file}
+            hash={hash}
+          />
         </div>
       )}
     </>,

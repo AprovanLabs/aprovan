@@ -203,7 +203,7 @@ describe('editable props', () => {
       { of: { type: 'string' } },
       { a: 'string' },
       { a: { type: 'date' } },
-      { a: { type: 'number', minimum: 1 } },
+      { a: { type: 'number', multipleOf: 1 } },
       { a: { enum: [] } },
       { a: { type: 'string', format: 'ref' } },
       { a: { items: { anyOf: [1] } } },

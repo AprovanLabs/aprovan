@@ -42,3 +42,19 @@ export {
   type Overlays,
 } from './render.js';
 export { DocScope, useScope, type Scope, type ScopeProps } from './scope.js';
+export {
+  FileScope,
+  Placed,
+  TypedView,
+  type FileScopeProps,
+  type PlacedProps,
+} from './placement.js';
+export {
+  ContextScope,
+  LIGHT,
+  useWidgetContext,
+  type PlacementInfo,
+  type Theme,
+  type WidgetContext,
+} from './placed.js';
+export { isBound } from './render.js';

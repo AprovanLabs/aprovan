@@ -1,6 +1,7 @@
 import type { FileKind } from './files.js';
 import { DocError, own, type Json, type Props } from './json.js';
 import type { Located } from './tree.js';
+import type { Evaluator, Job } from './typed/types.js';
 
 export interface FileEntry {
   path: string;
@@ -9,6 +10,8 @@ export interface FileEntry {
   id?: string;
   /** Defaults to what the extension says. */
   kind?: FileKind;
+  /** The document type, for typed files. */
+  type?: string;
   title?: string;
   summary?: string;
   /** False when this file can't be written. */
@@ -69,6 +72,10 @@ export interface HostData {
   problems: { name: string; message: string }[];
   /** Variables the queries read. */
   uses: string[];
+  /** Values the file itself adds to its scope. */
+  derived?: Props;
+  /** Computed widget outputs by placement id. */
+  outputs?: Record<string, Props>;
 }
 
 /** What an app supplies. Only listing and reading files are required. */
@@ -80,6 +87,8 @@ export interface Host {
    * the needed files through `files`.
    */
   data?(path: string, source: string, values: Props): Promise<HostData>;
+  /** Engines for computed data, used when `data` is absent. */
+  evaluators?: Partial<Record<Job['kind'], Evaluator>>;
   /** The address of a file, for links. */
   href?(path: string, hash?: string): string;
   navigate?(path: string, hash?: string): void;

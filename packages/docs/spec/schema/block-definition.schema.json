@@ -79,8 +79,13 @@
           }
         },
         "format": {
-          "enum": ["ref", "variable"]
-        }
+          "enum": ["ref", "variable", "block", "markdown"]
+        },
+        "key": { "type": "string" },
+        "title": { "type": "string" },
+        "default": {},
+        "minimum": { "type": "number" },
+        "maximum": { "type": "number" }
       }
     },
     "type": {

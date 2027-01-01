@@ -32,7 +32,7 @@
     "editable": {
       "n": {
         "type": "number",
-        "minimum": 0
+        "multipleOf": 0
       }
     },
     "expect": null

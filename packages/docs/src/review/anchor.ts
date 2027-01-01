@@ -2,6 +2,7 @@
 import { isMarkdown } from '../files.js';
 import { sections } from '../outline.js';
 import { blocksOf, parse, textOf } from '../parse.js';
+import { handled } from '../typed/index.js';
 import type { Span } from '../types.js';
 import { readSide, thingName } from './board.js';
 import { keyPath, readData, spansOf } from './data.js';
@@ -82,6 +83,19 @@ function viewOf(source: string, o: ReviewOptions): View {
         : undefined;
     };
     return { from: 0, searchable: false, find: place, around: () => undefined };
+  }
+  const typed = source.length <= MAX_SOURCE ? handled(o.path, source) : undefined;
+  if (typed && !typed.f.doc) {
+    const named = new Map(
+      typed.a.describe(typed.f).sections.map((s) => [s.id, { at: s.id, title: s.title }]),
+    );
+    return {
+      from: 0,
+      searchable: false,
+      places: [...named.values()],
+      find: (at) => named.get(at),
+      around: () => undefined,
+    };
   }
   if (source.length > MAX_DOC) return none;
   let places: Place[] = [];

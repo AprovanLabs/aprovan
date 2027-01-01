@@ -57,7 +57,7 @@ function carry(
   if (from === to) return onto;
   if (onto === from || onto === null || from === null || to === null) return to;
   const m = combine(from, onto, to, o);
-  return m.conflicts.length ? settle(m, 'theirs') : m.text;
+  return m.conflicts.length ? settle(m, 'theirs', o) : m.text;
 }
 
 /**

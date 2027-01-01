@@ -9,7 +9,9 @@ import {
 import { mergeBoards, settleBoard } from './board/model.js';
 import { wholeFile as whole, type Conflict, type Merged } from './conflict.js';
 import { headOf } from './edit.js';
-import { extensionOf, isMarkdown, kindOf } from './files.js';
+import { isMarkdown, kindOf } from './files.js';
+import { mergeTyped, settlePointers } from './typed/index.js';
+import { encodingOf } from './typed/names.js';
 import { equal, isProps, own, put, readProps, type Props } from './json.js';
 import { eolOf, nextLine } from './markdown.js';
 import { indented, nestedOf, splitNested, type Nested } from './nested.js';
@@ -383,7 +385,7 @@ function mergeMeta(
 
 const done = (o: Output): Merged => ({ text: o.text, conflicts: o.conflicts });
 
-function mergeDoc(base: string, mine: string, theirs: string): Merged {
+export function mergeDoc(base: string, mine: string, theirs: string): Merged {
   const docs = [parse(base), parse(mine), parse(theirs)] as const;
   if (docs.some((d) => d.readOnly)) return whole(base, mine, theirs);
   const eol = eolOf(mine || theirs || base);
@@ -446,12 +448,14 @@ export function merge(
 ): Merged {
   if (mine === theirs || theirs === base) return { text: mine, conflicts: [] };
   if (mine === base) return { text: theirs, conflicts: [] };
+  const typed = mergeTyped(options.path, base, mine, theirs);
+  if (typed) return typed;
   const kind = options.path === undefined ? 'document' : kindOf(options.path);
   if (isMarkdown(kind)) return mergeDoc(base, mine, theirs);
   if (kind === 'whiteboard') return mergeBoards(base, mine, theirs);
   if (kind === 'image' || kind === 'video') return whole(base, mine, theirs);
   if (kind === 'data') {
-    const lang = extensionOf(options.path!) === '.json' ? 'json' : 'yaml';
+    const lang = encodingOf(options.path!) === 'json' ? 'json' : 'yaml';
     const merged = mergeData(base, mine, theirs, lang);
     if (merged) return merged;
   }
@@ -464,6 +468,7 @@ export function merge(
 export function settle(
   merged: Merged,
   choose: 'mine' | 'theirs' | 'base' | ((c: Conflict, index: number) => string),
+  options: MergeOptions = {},
 ): string {
   const pick = (c: Conflict, i: number): string =>
     typeof choose === 'function' ? choose(c, i) : c[choose];
@@ -481,6 +486,8 @@ export function settle(
       const text = pick(c, i);
       if (text !== c.mine) chosen.set(c.key!, text);
     });
+    if (merged.conflicts[0].key?.startsWith('/'))
+      return settlePointers(merged.text, chosen, options.path);
     return settleData(merged.text, chosen);
   }
   let out = '';

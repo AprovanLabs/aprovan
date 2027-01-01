@@ -2,6 +2,7 @@
 // elsewhere. Shared by every editor.
 import type { Merged } from './conflict.js';
 import { isMarkdown, kindOf } from './files.js';
+import { suffixType } from './typed/names.js';
 import type { HostFiles, Version } from './host.js';
 import { merge } from './merge.js';
 import { DocError } from './types.js';
@@ -71,7 +72,11 @@ export class Saver {
     this.saved = this.text = version.text;
     this.pause = options.pause ?? 1500;
     const kind = kindOf(path);
-    const how = options.merge ?? (kind === 'whiteboard' || isMarkdown(kind));
+    const how =
+      options.merge ??
+      (kind === 'whiteboard' ||
+        isMarkdown(kind) ||
+        (kind === 'data' && Boolean(suffixType(path))));
     if (how)
       this.merge =
         how === true ? (b, m, t) => merge(b, m, t, { path: this.path }) : how;

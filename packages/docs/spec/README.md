@@ -1,4 +1,4 @@
-# Aprovan Docs specification 0.3
+# Aprovan Docs specification 0.4
 
 Aprovan Docs is a format for documents and whiteboards that mix Markdown with named blocks, shared variables, and embedded files such as live widgets. Documents stay ordinary files. Code written inside Markdown is never run.
 
@@ -9,6 +9,7 @@ This is a draft. While the specification is at 0.x it may change. Documents writ
 - [Schemas](schema/) describe blocks, frontmatter, block definitions, editable widget inputs, queries, and whiteboards.
 - [core-blocks.json](core-blocks.json) lists the core blocks and their props.
 - [Fixtures](fixtures/) pair input with expected output.
+- [Types and packages](types.md) describe typed files and `docpack.yaml`.
 
 ## 1. Files
 
@@ -129,7 +130,7 @@ A block definition says what a block accepts. Core blocks, host blocks, and late
 
 - `body`: `content` when the block shows its body, `fallback` (the default) when the body stands in for the block, `none` when it takes no body.
 - `forms`: which of `inline`, `leaf`, and `container` are allowed. Defaults to `leaf` and `container`.
-- `props`: a subset of JSON Schema with `type`, `enum`, `properties`, `required`, `additionalProperties`, `items`, `anyOf`, `description`, and `format`.
+- `props`: a subset of JSON Schema with `type`, `enum`, `properties`, `required`, `additionalProperties`, `items`, `anyOf`, `description`, `format`, `minimum`, `maximum`, `title`, `default`, and `key` ([types](types.md)).
 
 `format: "ref"` marks a reference to a file and `format: "variable"` marks the name of a variable. Neither is substituted.
 

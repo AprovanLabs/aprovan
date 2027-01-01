@@ -8,5 +8,5 @@
     "types": ["node"],
     "noImplicitReturns": false
   },
-  "include": ["src/view/**/*", "src/widgets/**/*", "src/editor/**/*", "src/canvas/**/*", "src/vite/**/*"]
+  "include": ["src/view/**/*", "src/widgets/**/*", "src/editor/**/*", "src/canvas/**/*", "src/vite/**/*", "src/sheetview/**/*", "src/stage/**/*"]
 }
