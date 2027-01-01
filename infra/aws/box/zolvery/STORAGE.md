@@ -167,8 +167,15 @@ the moment a deploy stops the server until the host next starts one,
 `/srv/zolvery/migrating` holds the name of the backup taken beforehand, and
 `status` shows it. If no deploy is running and that file is there, deploy with
 `--restore` and that name. Once the host starts a server the file is gone, and
-a failed backup stops `deploy --restore` again. The file also doesn't count
-while a server started by hand is running.
+a failed backup stops `deploy --restore` again.
+
+Starting the container by hand, or removing it, voids the file for good, even
+if the server has stopped again. The file records when the container last
+started, and `status`, the hourly cleanup, and the next deploy or restore
+delete it once that has changed. A server run some other way, such as
+`docker compose run --rm`, leaves no such record, so don't run one then.
+
+Naming a backup other than the recorded one prints a warning and goes ahead.
 
 ## Move back
 
