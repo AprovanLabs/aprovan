@@ -85,6 +85,8 @@ In a `type: date` column, ISO dates such as `2026-12-31` take part in date arith
 
 Values are unformatted. An error reads as `null`, with one problem per tab. A reference returns at most 10,000 rows. Inside the workbook, each tab id and name is in scope for widgets. Without a formula engine, formula cells read as `null`.
 
+A workbook's own `data` can read the outputs of a widget on it, as in `outlook: "#model.rows"`. That widget sees the cells calculated from the `data` entries before that one, and a `from` tab can show the result.
+
 ## Patches
 
 | Entry in `set` | Effect |

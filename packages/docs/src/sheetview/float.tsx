@@ -1,7 +1,7 @@
 import { Settings2, X } from 'lucide-react';
 import { memo, useMemo, useState, type ReactNode } from 'react';
 import { addr, parseAddr, type SheetWidget, type Spot } from '../sheet/index.js';
-import type { WidgetContext } from '../view/placed.js';
+import { Titled, type WidgetContext } from '../view/placed.js';
 import { Placed } from '../view/placement.js';
 import { GUTTER, ROW, type Layout } from './grid.js';
 
@@ -69,7 +69,9 @@ export const Float = memo(function Float({ w, layout, editable, onMove, onEdit, 
         )}
       </header>
       <div className="sheet-float-body doc-flow">
-        <Placed block={w.block} id={w.id} context={context} />
+        <Titled.Provider value={w.block.name === 'Chart'}>
+          <Placed block={w.block} id={w.id} context={context} />
+        </Titled.Provider>
       </div>
       {editable && <div className="sheet-float-size" onPointerDown={(e) => drag(e, true)} />}
     </section>

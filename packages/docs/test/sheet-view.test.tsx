@@ -4,6 +4,8 @@ import type { Host } from '../src/index.js';
 import { newSheet, parseRange } from '../src/sheet/index.js';
 import { load, snapshot } from '../src/data/index.js';
 import { readFile } from '../src/index.js';
+import { readWidgetDef } from '../src/widgetdef/index.js';
+import { startInputs } from '../src/sheetview/dialogs.js';
 import { dataOnly } from '../src/sheetview/calc.js';
 import { remember } from '../src/view/data.js';
 import { SheetEditor, SheetEmbed, sheetViews } from '../src/sheetview/index.js';
@@ -54,4 +56,22 @@ test('loads data through the host so values keep their origin', () => {
   seen = undefined;
   wrap(<SheetEditor path={path} version={{ text, rev: '1' }} />);
   expect(seen).toMatchObject({ inputs: { rows: [{ item: 'Ads', cost: 4000 }] }, bound: true });
+});
+
+test('shows a floating chart title once', () => {
+  const src = newSheet({ tabs: [{ id: 't', title: 'T', rows: [['item', 'cost'], ['Ads', 4]], widgets: [{ id: 'c', at: { anchor: 'D1', cols: 4, rows: 8 }, block: { name: 'Chart', props: { items: '$t', title: 'Spend' } } }] }] });
+  const html = wrap(<SheetEditor path={path} version={{ text: src, rev: '1' }} />);
+  expect(html).toContain('docs-chart');
+  expect(html.match(/>Spend</g)).toHaveLength(1);
+});
+
+test('starts a widget with the inputs it requires', () => {
+  const def = readWidgetDef({ inputs: { rows: { type: 'table', required: true }, n: { type: 'number', required: true }, k: { type: 'string', required: true, enum: ['a'] }, opt: { type: 'number' } } });
+  expect(startInputs(def, { table: 't', cell: 'top' })).toEqual({ rows: '$t', n: '$top', k: 'a' });
+  expect(startInputs(def, {})).toEqual({ rows: [], n: 0, k: 'a' });
+});
+
+test('keeps the whole source when data reads back a widget', () => {
+  const src = 'doc: 1\ndata:\n  o: "#w.sum"\nsheet:\n  tabs:\n    - { id: t, title: T }\n';
+  expect(dataOnly(readFile(path, src)!)).toBe(src);
 });
