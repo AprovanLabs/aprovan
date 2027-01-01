@@ -341,6 +341,27 @@ set_ai() {
   mv "$f.new" "$f"
 }
 
+# Sets APNS_KEY_ID and APNS_PRIVATE_KEY in zolvery.env to those in file $2, or
+# removes them when $2 holds none.
+set_apns() {
+  local f=$1 id
+  id="$(setting "$2" APNS_KEY_ID)"
+  { awk '!/^[[:space:]]*(export[[:space:]]+)?APNS_(KEY_ID|PRIVATE_KEY)[[:space:]]*[=:]/' "$f"
+    [ -z "$id" ] || printf 'APNS_KEY_ID=%s\nAPNS_PRIVATE_KEY=%s\n' "$id" "$(setting "$2" APNS_PRIVATE_KEY)"; } >"$f.new"
+  mv "$f.new" "$f"
+}
+# Refuses APNs settings Zolvery would not start with. $1 is the deploy's folder.
+apns_ready() {
+  local from=zolvery.env team=zolvery.env
+  [ ! -f "$1/zolvery.env" ] || team="$1/zolvery.env"
+  [ ! -f "$1/apns" ] || from="$1/apns"
+  [ -n "$(setting "$from" APNS_KEY_ID)$(setting "$from" APNS_PRIVATE_KEY)" ] || return 0
+  if ! [[ "$(setting "$from" APNS_KEY_ID)" =~ ^[A-Z0-9]{10}$ &&
+    "$(setting "$from" APNS_PRIVATE_KEY)" =~ ^[A-Za-z0-9+/]{100,400}={0,2}$ ]]; then die "bad APNs key"; fi
+  [[ "$(setting "$team" APPLE_TEAM_ID)" =~ ^[A-Z0-9]{10}$ ]] ||
+    die "APNs needs APPLE_TEAM_ID in zolvery.env. Set it, or add --apns off. Nothing changed"
+}
+
 frames() { docker compose -f compose.yml config --format json | jq -r '.services.zolvery.environment.FRAME_ORIGIN // ""'; }
 
 healthy() {
@@ -439,6 +460,7 @@ case "${1:-}" in
         capable "$old" "$next" || die "deploy $new without --storage first, so that a failed move can return to it"
       fi
     fi
+    apns_ready "$in"
     move=0 again=0
     [ ! -f moving ] || again=1
     [ "$was" = "$want" ] && [ "$again" = 0 ] || move=1
@@ -508,6 +530,12 @@ case "${1:-}" in
       ai="$(setting previous/zolvery.env OPENROUTER_API_KEY)"
       [ -z "$ai" ] || set_ai zolvery.env "$ai"
     fi
+    # The same holds for the APNs key.
+    if [ -f "$in/apns" ]; then
+      set_apns zolvery.env "$in/apns"
+    elif [ -f "$in/zolvery.env" ] && [ -n "$(setting previous/zolvery.env APNS_KEY_ID)" ]; then
+      set_apns zolvery.env previous/zolvery.env
+    fi
     if [ "$want" = cloud ]; then
       set_storage zolvery.env storage.env
     elif [ "$was" = cloud ]; then
@@ -550,6 +578,10 @@ case "${1:-}" in
         # No earlier key stays behind on the box.
         [ ! -f previous/zolvery.env ] || set_ai previous/zolvery.env ""
         if [ -n "$ai" ]; then echo "AI game building is on"; else echo "AI game building is off"; fi
+      fi
+      if [ -f "$in/apns" ]; then
+        [ ! -f previous/zolvery.env ] || set_apns previous/zolvery.env ""
+        if [ -s "$in/apns" ]; then echo "iPhone notifications are on"; else echo "iPhone notifications are off"; fi
       fi
       prune
       docker images zolvery --format '{{.Repository}}:{{.Tag}}' | grep -vxF -e "$new" -e "${old:-$new}" |
@@ -647,6 +679,7 @@ case "${1:-}" in
     fi
     [ ! -f leftover.at ] || echo "A copy remains in remote storage until $(date -u -d "@$(($(cat leftover.at) + LEFT_DAYS * 86400))" '+%F %R UTC')"
     if [ -n "$(setting zolvery.env OPENROUTER_API_KEY)" ]; then echo "AI game building: on"; else echo "AI game building: off"; fi
+    if [ -n "$(setting zolvery.env APNS_KEY_ID)" ]; then echo "iPhone notifications: on"; else echo "iPhone notifications: off"; fi
     docker ps -a --filter name=^zolvery --format '{{.Names}} {{.Status}}'
     if [ -s backup.ok ]; then echo "Last upload: $(cat backup.ok) at $(date -u -r backup.ok '+%F %R UTC')"; else echo "Last upload: never"; fi
     systemctl list-timers --no-pager "$UNIT.timer" zolvery-prune.timer || true
