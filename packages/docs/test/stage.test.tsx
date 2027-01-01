@@ -4,7 +4,7 @@ import { expect, test } from 'vitest';
 import type { Host } from '../src/index.js';
 import { clock, step } from '../src/stage/show.js';
 import { readDeck } from '../src/deck/model.js';
-import { Deck, DocsProvider, Document, type FileProps } from '../src/view/index.js';
+import { Deck, DocsProvider, Document, Excerpt, type FileProps } from '../src/view/index.js';
 
 const host: Host = {
   files: { list: async () => [], read: async () => ({ text: '', rev: '1' }), url: (p) => `/m/${p}` },
@@ -79,4 +79,5 @@ test('outside a staged deck', () => {
   expect(html).toContain('Inside');
   expect(html).not.toContain('no block');
   expect(show(<Deck doc={'# A\n\n## B'} />)).toContain('k-slide');
+  expect(show(<Excerpt doc={src} section="one" />)).toContain('Left');
 });
