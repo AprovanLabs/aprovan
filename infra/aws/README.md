@@ -23,10 +23,10 @@ pnpm turbo run build --filter '@aprovan/infra^...'
 cd infra/aws
 export CDK_DEFAULT_ACCOUNT=<account>
 pnpm diff web     # main, web, or ci
-pnpm deploy web
+pnpm run deploy web
 ```
 
-`diff` compares templates and creates nothing in AWS. `deploy` changes one
+`diff` compares templates and creates nothing in AWS. `run deploy` changes one
 stack and asks before applying. Both refuse when the stack doesn't exist.
 
 ## Before you change a stack

@@ -47,7 +47,9 @@ For example `aprovan-prd-use2-users` or `zolvery-prd-use2-storage`.
   clusters and CloudFront distributions, also get a `Name` tag.
 - Keep names within 63 characters.
 
-CDK code builds these names with `namer()` from `@aprovan/cdk`.
+CDK code builds these names and SSM paths with `namer()` from
+`@aprovan/cdk`. `infra/aws/naming.test.mjs` checks the names written in
+`infra/aws`.
 
 ## SSM parameters
 

@@ -1,6 +1,6 @@
 {
   "name": "@aprovan/cdk",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "license": "MIT",
   "description": "Shared Aprovan CDK naming, constants, and environment helpers",
   "type": "module",
@@ -16,6 +16,7 @@
   "scripts": {
     "build": "tsup",
     "lint": "eslint src",
+    "test": "node --test naming.test.mjs",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {

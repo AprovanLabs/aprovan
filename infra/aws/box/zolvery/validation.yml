@@ -22,7 +22,9 @@ Resources:
       DeletionProtectionEnabled: false
       RecoveryPeriodInDays: 0
       Tags:
-        - { Key: Name, Value: test-use2-zolvery }
+        - { Key: Name, Value: zolvery-tst-use2-storage }
+        - { Key: project, Value: zolvery }
+        - { Key: environment, Value: tst }
         - { Key: app, Value: zolvery }
 
   Files:

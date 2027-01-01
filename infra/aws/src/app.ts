@@ -9,8 +9,8 @@ import { WebStack } from "./stacks/web.js";
 const app = new cdk.App();
 const { environmentName, account } = resolveEnv();
 const env = { account, region: "us-east-2" };
-// The deployed stacks and resources carry this prefix. Without it CDK would
-// create a second, empty set of stacks.
+// The deployed stacks and resources carry this prefix. With another, CDK
+// would create a second, empty set of stacks.
 const names = namer({
   org: "aprovan",
   projectId: "aprovan",
