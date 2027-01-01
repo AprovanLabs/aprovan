@@ -25,7 +25,8 @@ connect to DSQL as admin.
   Objects never expire.
 - One IAM user. Its key works only from the box's static IPv4 address and
   allows `dsql:DbConnect` on that cluster, `s3:ListBucket` on that bucket, and
-  `s3:GetObject`, `s3:PutObject`, and `s3:DeleteObject` on its objects.
+  `s3:GetObject`, `s3:PutObject`, and `s3:DeleteObject` on its objects. It
+  also allows the [report emails](#report-emails).
 - The alarm `zolvery-storage-usage`, which emails the account's billing alert
   topic when the cluster uses more than 40,000 DPU in 24 hours, about $10 a
   month. It never cuts the site off.
@@ -210,6 +211,18 @@ Don't turn them on without counting their retention against the 30 days.
 
 `create` reads the whole database in one DSQL transaction, which may last five
 minutes.
+
+## Report emails
+
+Zolvery can email a count of new moderation reports through Amazon SES. The
+server's key may send only from `no-reply@zolvery.com` to `help@aprovan.com`. <!-- pragma: allowlist secret -->
+To turn this on, deploy with `--env` adding `ZOLVERY_MAIL_FROM` and
+`ZOLVERY_REPORT_EMAIL` set to those two addresses.
+
+To send elsewhere, change `ses:Recipients` in `storage.yml` and run
+`storage.sh setup --yes` first. Confirm that the address receives mail, because
+SES drops later mail to an address that bounced. On local storage the key is
+absent, so the server starts with email off. Validation storage can't send.
 
 ## Rotate the key
 
