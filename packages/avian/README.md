@@ -33,7 +33,7 @@ export default async function (input) {
 }
 ```
 
-`input` has `id`, `text`, `messages`, `instructions`, `session`, `metadata`, `files`, and `namespaces`.
+`input` has `id`, `text`, `messages`, `instructions`, `session`, `metadata`, `files`, `namespaces`, and `maxTurns`.
 
 Every connection appears as `tools.<namespace>.<operation>(args)`. These are built in:
 
@@ -54,10 +54,27 @@ Avian adds a few calls of its own:
 | `tools.avian.call({ call, args })` | Calls a tool by name |
 | `tools.avian.ask({ question, detail?, options? })` | Pauses the run until someone answers |
 | `tools.avian.now()` | The current time in milliseconds |
+| `tools.avian.run({ code, input?, timeoutMs? })` | Runs the body of an async function in its own sandbox and returns `{ value, logs? }` or `{ error, logs? }` |
+| `tools.avian.run({ program, input? })` | Runs another program inside this run and returns its result |
 
 Inside a program, `Date` stays at the run's start and `Math.random` is seeded, so a replay follows the same path. A failed call throws an error with `code` and `status`.
 
 If Avian stops in the middle of a call, it repeats reads, model calls, and idempotent writes. For any other call the program gets an error saying the outcome is unknown.
+
+## The default loop
+
+`programs/default.ts` gives the model one tool, `run`, which takes TypeScript. The loop runs that code, returns the outcome, and repeats until the model answers in plain text. Runs that share a `session` remember their recent turns. Long outcomes and long histories are trimmed.
+
+## Spending
+
+Avian allows $5 and 400 model calls per UTC day across all runs. A run that reaches either limit stops.
+
+```bash
+avian usage
+avian usage --usd 10 --calls 1000   # or off
+```
+
+`AVIAN_BUDGET_USD` and `AVIAN_MAX_CALLS` set the defaults. Cost is what the provider reports, or an estimate from list prices. Models without a known price count at `AVIAN_PRICE_PER_MTOK` dollars per million tokens, 5 by default. A run's cost is in `usage.costUsd`.
 
 ## Connections
 
@@ -88,6 +105,7 @@ The API speaks the `@utdk/agent/remote` contract, so `createRemoteAgentClient` f
 | `GET /runs/:id/events` | Server-sent events: `turn` for each step and `run` for each change of state |
 | `POST /runs/:id/cancel` | Cancels a run |
 | `POST /runs/:id/results` | Answers what a run waits for, with `{ results: [{ id, result }] }` |
+| `GET /usage` | Today's spending and limits |
 | `GET /health` | Liveness, without a token |
 
 `providerOptions.program` picks the program. Repeating an `idempotencyKey` returns the first run. Tools passed in `tools` are run by the caller: the run pauses in `awaiting_tools` until `/results` brings the outcome.

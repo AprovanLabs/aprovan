@@ -1,9 +1,6 @@
 // Compiles programs and runs them in Registry's QuickJS sandbox.
-import {
-  configureSandbox,
-  runScriptInSandbox,
-  ServiceError,
-} from '@aprovan/registry-server';
+import { Worker } from 'node:worker_threads';
+import { ServiceError, toToolError } from '@aprovan/registry-server';
 import { AgentError } from '@utdk/agent';
 import { transform } from 'esbuild';
 import type { ToolError } from '@utdk/protocol';
@@ -63,6 +60,26 @@ if (typeof __avian.exports.default !== 'function')
 globalThis.__workflowMain = __avian.exports.default;`;
 }
 
+/** Lowers the body of an async TypeScript function to JavaScript. */
+export async function compileBody(source: string): Promise<string> {
+  if (source.length > MAX_PROGRAM_CHARS)
+    throw new AgentError('The code is too large', 413);
+  try {
+    const { code } = await transform(
+      `globalThis.__workflowMain = async function (input) {
+${source}
+};`,
+      { loader: 'ts', target: 'es2020', logLevel: 'silent' },
+    );
+    return code;
+  } catch (e) {
+    throw new AgentError(
+      `The code does not compile: ${(e as Error).message}`,
+      400,
+    );
+  }
+}
+
 /**
  * Fixes the clock and chance, so a replay takes the path the first run took.
  * `tools.avian.now()` reads the real time.
@@ -89,18 +106,121 @@ export const steady = (at: number): string => `{
 }
 `;
 
-/** Registry's sandbox on this thread. */
-export function inProcess(concurrency: number): Sandbox {
-  configureSandbox({ concurrency });
+type Start = Pick<
+  Execution,
+  'source' | 'name' | 'input' | 'namespaces' | 'timeoutMs'
+>;
+export type ToWorker =
+  | ({ t: 'start'; id: number } & Start)
+  | { t: 'stop'; id: number }
+  | { t: 'answer'; call: number; data?: unknown; error?: ToolError };
+export type FromWorker =
+  | {
+      t: 'call';
+      id: number;
+      call: number;
+      ns: string;
+      op: string;
+      args: unknown[];
+      profile?: string;
+    }
+  | { t: 'log'; id: number; level: string; text: string }
+  | {
+      t: 'done';
+      id: number;
+      data?: unknown;
+      error?: { message: string; status?: number };
+    };
+
+const IDLE_MS = 30_000;
+
+/**
+ * Registry's sandbox in a worker thread, so busy programs don't hold up the
+ * server. The thread starts on demand and ends after sitting idle.
+ */
+export function inWorker(slots: number): Sandbox {
+  type Going = {
+    run: Execution;
+    end(m: Extract<FromWorker, { t: 'done' }>): void;
+  };
+  const going = new Map<number, Going>();
+  let worker: Worker | undefined;
+  let idle: NodeJS.Timeout | undefined;
+  let next = 0;
+
+  const rest = (): void => {
+    if (going.size || !worker) return;
+    worker.unref();
+    clearTimeout(idle);
+    idle = setTimeout(() => {
+      if (going.size) return;
+      void worker?.terminate();
+      worker = undefined;
+    }, IDLE_MS).unref();
+  };
+
+  const start = (): Worker => {
+    const w = new Worker(new URL('./sandbox-worker.js', import.meta.url), {
+      workerData: { slots },
+      // Programs need nothing from the environment.
+      env: {},
+      execArgv: ['--no-warnings'],
+    });
+    const post = (m: ToWorker): void => w.postMessage(m);
+    w.on('message', (m: FromWorker) => {
+      const g = going.get(m.id);
+      if (!g) return;
+      if (m.t === 'log') g.run.log(m.level, m.text);
+      else if (m.t === 'done') g.end(m);
+      else
+        g.run.dispatch(m.ns, m.op, m.args, m.profile).then(
+          (data) => post({ t: 'answer', call: m.call, data }),
+          (e) => post({ t: 'answer', call: m.call, error: toToolError(e) }),
+        );
+    });
+    const lost = (why: string): void => {
+      if (worker !== w) return;
+      worker = undefined;
+      for (const [id, g] of going)
+        g.end({
+          t: 'done',
+          id,
+          error: { message: `The sandbox stopped: ${why}` },
+        });
+    };
+    w.on('error', (e: Error) => lost(e.message));
+    w.on('exit', (c) => lost(`exit ${c}`));
+    return w;
+  };
+
   return (run) =>
-    runScriptInSandbox({
-      source: run.source,
-      filename: `${run.name}.js`,
-      input: run.input,
-      namespaces: run.namespaces,
-      dispatch: (ns, op, args, profile) => run.dispatch(ns, op, args, profile),
-      signal: run.signal,
-      log: (level, parts) => run.log(level, parts.join(' ')),
-      timeoutMs: run.timeoutMs,
+    new Promise((done, no) => {
+      clearTimeout(idle);
+      const w = (worker ??= start());
+      w.ref();
+      const id = next++;
+      const stop = (): void => w.postMessage({ t: 'stop', id });
+      going.set(id, {
+        run,
+        end: (m) => {
+          going.delete(id);
+          run.signal.removeEventListener('abort', stop);
+          rest();
+          if (m.error) no(Object.assign(new Error(m.error.message), m.error));
+          else done(m.data);
+        },
+      });
+      const { source, name, input, namespaces, timeoutMs } = run;
+      w.postMessage({
+        t: 'start',
+        id,
+        source,
+        name,
+        input,
+        namespaces,
+        timeoutMs,
+      });
+      if (run.signal.aborted) stop();
+      else run.signal.addEventListener('abort', stop, { once: true });
     });
 }

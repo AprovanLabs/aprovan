@@ -19,7 +19,8 @@ import {
 import { AgentError, type AgentMcpServer } from '@utdk/agent';
 import { listChatProviders } from '@utdk/llm/providers';
 import { localRuntimes } from './local.js';
-import type { Args, Tools } from './core.js';
+import { Spent, type Args, type Tools } from './core.js';
+import type { Spend } from './spend.js';
 import type { Store } from './store.js';
 import type { ToolDescriptor } from '@utdk/protocol';
 
@@ -132,8 +133,16 @@ export async function openRegistry(o: {
   dir: string;
   store: Store;
   outbound?: OutboundOptions;
-  charge?: ChargeHook;
+  spend?: Spend;
 }): Promise<Registry> {
+  const models = new Set(modelProviders());
+  const paid = (ns: string, provider: string, op: string): boolean =>
+    (ns === 'llm' || models.has(provider)) && op !== 'listModels';
+  const { spend } = o;
+  const charge: ChargeHook = (c) => {
+    if (!paid(c.namespace, c.provider, c.operation)) return;
+    spend!.charge();
+  };
   // Registry reads its encryption key from the environment, once per process.
   if (!process.env.CREDENTIALS_KMS_KEY_ID)
     process.env.CREDENTIALS_CIPHER_SECRET ||= secretIn(join(o.dir, 'secret'));
@@ -156,7 +165,7 @@ export async function openRegistry(o: {
         servers: true,
         advanced: true,
       }),
-      ...(o.charge ? { charge: o.charge } : {}),
+      ...(spend ? { charge } : {}),
       message: (reason, { namespace }) =>
         reason === 'not_connected' && namespace === 'llm'
           ? `No model is connected. Run: AVIAN_KEY=... avian connect ${modelProviders()[0]}`
@@ -273,13 +282,41 @@ export async function openRegistry(o: {
         const lent = ns.startsWith('mcp/') ? lentTo(c.run)?.[ns] : undefined;
         if (lent?.expiresAt !== undefined && lent.expiresAt <= Date.now())
           throw new AgentError(`Access to ${ns} has expired`, 403);
-        return (
-          await (lent ? lender(c.run) : t).call(caller(c.run), ns, op, args, {
-            signal: c.signal,
-            idempotencyKey: c.key,
-            ...(c.profile ? { profile: c.profile } : {}),
-          })
-        ).data;
+        const chat = ns === 'llm' && op === 'createChatCompletion';
+        let sent = args;
+        if (chat && args.max_tokens) {
+          const all = (await t.list()).filter((x) => x.namespace === 'llm');
+          const via = all.find((x) => x.name === (c.profile ?? 'default'));
+          // OpenAI's current models refuse the older name.
+          if (via?.provider === 'openai') {
+            const { max_tokens, ...rest } = args;
+            sent = { ...rest, max_completion_tokens: max_tokens };
+          }
+        }
+        let data: unknown;
+        try {
+          ({ data } = await (lent ? lender(c.run) : t).call(
+            caller(c.run),
+            ns,
+            op,
+            sent,
+            {
+              signal: c.signal,
+              idempotencyKey: c.key,
+              ...(c.profile ? { profile: c.profile } : {}),
+            },
+          ));
+        } catch (e) {
+          const no = spend?.refusal();
+          if (no && (e as Error).message?.includes(no)) throw new Spent(no);
+          throw e;
+        }
+        if (spend && paid(ns, ns, op) && data && typeof data === 'object') {
+          const usd = spend.record(data as Args, String(args.model ?? ''));
+          if (chat && usd)
+            return { ...data, usage: { ...(data as Args).usage, cost: usd } };
+        }
+        return data;
       },
     },
     list: () => t.list(),

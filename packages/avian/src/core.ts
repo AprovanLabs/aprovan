@@ -36,7 +36,8 @@ import {
 } from '@utdk/protocol';
 import {
   compile,
-  inProcess,
+  compileBody,
+  inWorker,
   refusal,
   steady,
   type Sandbox,
@@ -72,6 +73,13 @@ export interface Tools {
    * that run alone. Without this, runs refuse `mcp`.
    */
   lend?(run: string, servers: AgentMcpServer[]): Promise<void>;
+}
+
+/** Thrown by `Tools.call` to end the run, as when a budget is spent. */
+export class Spent extends AgentError {
+  constructor(message: string) {
+    super(message, 402);
+  }
 }
 
 export interface AvianOptions {
@@ -131,6 +139,8 @@ const MAX_TURNS_SHOWN = 200;
 const MAX_TURN_TEXT = 2000;
 const MAX_LOGS = 100;
 const MAX_RESTARTS = 5;
+const MAX_DEPTH = 3;
+const MAX_CODE_LOGS = 8000;
 const IDEMPOTENT = /^idempotency[-_]?key$/iu;
 // Writes whose repetition changes nothing.
 const REPEATABLE = new Set([
@@ -151,6 +161,8 @@ interface Step {
   error?: ToolError;
   /** The call began and its outcome is unknown. */
   open?: boolean;
+  /** For `avian.run`, the step after those its code made. */
+  end?: number;
 }
 
 interface Saved {
@@ -203,21 +215,33 @@ function replyText(data: unknown): string {
   const m = isObj(data) ? data.choices?.[0]?.message : undefined;
   if (!isObj(m)) return '';
   if (typeof m.content === 'string' && m.content) return m.content;
-  return Array.isArray(m.tool_calls)
-    ? m.tool_calls.map((c: Args) => String(c?.function?.name ?? '')).join(', ')
-    : '';
+  if (!Array.isArray(m.tool_calls)) return '';
+  return m.tool_calls
+    .map((c: Args) => {
+      // Code a model writes opens with a comment saying what it does.
+      try {
+        const code = JSON.parse(c.function.arguments).code;
+        const said = /^\s*\/\/+\s*#?\s*(.+)/u.exec(String(code))?.[1];
+        if (said) return said.trim();
+      } catch {
+        // Named below.
+      }
+      return String(c?.function?.name ?? '');
+    })
+    .join(', ');
 }
 
 /** Usage and turns, derived from the journal. */
 class Tally {
   usage = { turns: 0, toolCalls: 0, inputTokens: 0, outputTokens: 0 };
+  cost = 0;
   turns: AgentTurn[] = [];
   steps = 0;
 
   add(s: Step): void {
     const index = this.steps++;
     const call = s.via ?? s.call;
-    if (call === 'avian.now') return;
+    if (call === 'avian.now' || call === 'avian.run') return;
     let turn: AgentTurn;
     if (call === CHAT) {
       const u = isObj(s.data) && isObj(s.data.usage) ? s.data.usage : {};
@@ -225,6 +249,8 @@ class Tally {
         inputTokens: count(u.prompt_tokens),
         outputTokens: count(u.completion_tokens),
       };
+      const cost = count(u.cost);
+      this.cost += cost;
       this.usage.turns++;
       this.usage.inputTokens += usage.inputTokens;
       this.usage.outputTokens += usage.outputTokens;
@@ -233,7 +259,7 @@ class Tally {
         at: s.at,
         kind: 'assistant',
         text: (s.error?.message ?? replyText(s.data)).slice(0, MAX_TURN_TEXT),
-        usage,
+        usage: { ...usage, ...(cost ? { costUsd: cost } : {}) },
       };
     } else {
       this.usage.toolCalls++;
@@ -261,7 +287,11 @@ class Tally {
 
   show(): Pick<AgentRun, 'usage' | 'turns'> {
     return {
-      usage: { ...this.usage, totalTokens: this.tokens },
+      usage: {
+        ...this.usage,
+        totalTokens: this.tokens,
+        ...(this.cost ? { costUsd: this.cost } : {}),
+      },
       turns: [...this.turns],
     };
   }
@@ -323,7 +353,7 @@ function directory(namespaces: string[], known: ToolDescriptor[]) {
 export function createAvian(o: AvianOptions): Avian {
   const { store, tools } = o;
   const concurrency = o.concurrency ?? 4;
-  const sandbox = o.sandbox ?? inProcess(concurrency);
+  const sandbox = o.sandbox ?? inWorker(concurrency * (MAX_DEPTH + 1));
   const live = new Map<string, Live>();
   const waiting: Live[] = [];
   const capabilities = { ...CAPABILITIES, mcp: Boolean(tools.lend) };
@@ -430,163 +460,265 @@ export function createAvian(o: AvianOptions): Avian {
       const spaces = s.namespaces;
       const dir = directory(spaces, known);
 
-      const dispatch = async (
-        ns: string,
-        op: string,
-        given: unknown[],
-        profile?: string,
-      ): Promise<unknown> => {
-        if (signal.aborted) throw refusal(fail('Stopped', 499));
-        const call = `${ns}.${op}`;
-        const n = at++;
-        const before = past[n];
-        if (before && before.call !== call)
-          limit(
-            'error',
-            `The program took another path on replay: expected ${before.call}, got ${call}`,
-          );
-        if (before && !before.open) {
-          tally.add(before);
-          return answer(before);
-        }
-        replaying = false;
-        if (n >= MAX_STEPS)
-          limit('max_tool_calls', `A run makes at most ${MAX_STEPS} calls`);
-
-        const a = isObj(given[0]) ? given[0] : {};
-        const step: Step = { call, at: now() };
-        const keep = (more: Partial<Step>): unknown => {
-          const done = { ...step, ...more };
-          record(id, n, done);
-          const last = tally.turns.at(-1);
-          tally.add(done);
-          const turn = tally.turns.at(-1);
-          if (turn && turn !== last) tell(id, () => ({ turn }));
-          return answer(done);
-        };
-
-        // Which tool this step reaches, if any.
-        let target: [string, string] | undefined;
-        let input = a;
-        if (ns !== 'avian') target = [ns, op];
-        else if (op === 'call') {
-          try {
-            target = dir.split(a.call);
-          } catch (e) {
-            return keep({ error: toToolError(e) });
-          }
-          input = isObj(a.args) ? a.args : {};
-          step.via = target.join('.');
-        }
-        const name = step.via ?? call;
-
-        if (call === 'avian.ask') {
-          if (typeof a.question !== 'string' || !a.question.trim())
-            return keep({ error: fail('ask needs { question }') });
-          stop({
-            why: 'wait',
-            at: n,
-            name: 'ask',
-            step,
-            args: {
-              question: a.question.slice(0, 4000),
-              ...(typeof a.detail === 'string'
-                ? { detail: a.detail.slice(0, 8000) }
-                : {}),
-              ...(Array.isArray(a.options)
-                ? { options: a.options.slice(0, 20).map(String) }
-                : {}),
-            },
-          });
-        }
-        if (name === CHAT) {
-          if (tally.usage.turns >= maxTurns(args))
-            limit('max_turns', `The run used all ${maxTurns(args)} turns`);
-          const most = count(args.limits?.maxTokens);
-          if (most && tally.tokens >= most)
-            limit('max_tokens', `The run used all ${most} tokens`);
-          if (args.model && !input.model)
-            input = { ...input, model: args.model };
-        } else if (target) {
-          const most = count(args.limits?.maxToolCalls);
-          if (most && tally.usage.toolCalls >= most)
-            limit('max_tool_calls', `The run used all ${most} tool calls`);
-        }
-        if (target && lent.has(target[0])) {
-          if (!dir.get(...target))
-            return keep({ error: fail(`No tool ${name}`, 404) });
-          stop({ why: 'wait', at: n, name, args: input, step });
-        }
-
-        const t = target && dir.get(...target);
-        const props = t?.inputSchema?.properties;
-        const safe =
-          !target ||
-          t?.effect === 'observation' ||
-          (REPEATABLE.has(name) && input.ifMatch === undefined) ||
-          (isObj(props) && Object.keys(props).some((k) => IDEMPOTENT.test(k)));
-        if (before?.open && !safe)
-          return keep({
-            error: toolError(
-              'unavailable',
-              `Avian stopped during ${name}, so whether it happened is unknown. Check before trying again.`,
-            ),
-          });
-        if (!safe) record(id, n, { ...step, open: true });
-
-        const started = Date.now();
-        let outcome: Partial<Step>;
-        try {
-          let data: unknown;
-          if (target)
-            data = await tools.call(target[0], target[1], input, {
-              run: id,
-              key: `${id}-${n}`,
-              signal,
-              ...(profile && ns !== 'avian' ? { profile } : {}),
-            });
-          else if (op === 'now') data = Date.now();
-          else if (op === 'find') {
-            const most = Math.min(count(a.limit) || 10, 50);
-            const q = String(a.q ?? '');
-            const only = typeof a.namespace === 'string' ? a.namespace : '';
-            const space = only
-              ? (spaces.find(
-                  (x) => x === only || deriveToolsPath(x) === only,
-                ) ?? only)
-              : undefined;
-            const hits = q.trim()
-              ? searchTools(known, q, space, most)
-              : known
-                  .filter((k) => !space || k.namespace === space)
-                  .slice(0, most);
-            data = hits.map((k) => ({
-              call: dir.path(k),
-              summary: k.summary,
-              effect: k.effect,
-            }));
-          } else if (op === 'describe') {
-            const k = dir.get(...dir.split(a.call));
-            if (!k) throw new AgentError(`No tool ${String(a.call)}`, 404);
-            data = {
-              call: dir.path(k),
-              summary: (k.description ?? k.summary).slice(0, 2000),
-              effect: k.effect,
-              input: compactSchema(k.inputSchema),
-            };
-          } else throw new AgentError(`No ${call}`, 404);
-          outcome = { data: JSON.parse(JSON.stringify(data ?? null)) };
-        } catch (e) {
-          outcome = { error: toToolError(e) };
-        }
-        // An interrupted call stays open for the next attempt to settle.
-        if (signal.aborted && (outcome.error || l.halt?.why !== 'close'))
-          throw refusal(fail('Stopped', 499));
-        return keep({ ...outcome, ms: Date.now() - started });
+      const seed = Date.parse(s.run.startedAt);
+      const keepLog = (level: string, text: string): void => {
+        if (replaying || logs++ >= MAX_LOGS) return;
+        const meta = s.run.meta!;
+        const kept = (meta.logs as string[] | undefined) ?? [];
+        if (kept.length < MAX_LOGS)
+          meta.logs = [...kept, `${level}: ${text.slice(0, 1000)}`];
       };
 
+      /**
+       * Runs code or another program inside this run. Its calls join this
+       * journal, and a finished one replays as a single step.
+       */
+      const within = async (
+        n: number,
+        step: Step,
+        a: Args,
+        depth: number,
+      ): Promise<unknown> => {
+        const over = new AbortController();
+        let outcome: Partial<Step>;
+        try {
+          if (depth >= MAX_DEPTH)
+            throw new AgentError('Code is nested too deeply', 400);
+          if (typeof a.code === 'string') {
+            const source = await compileBody(a.code);
+            record(id, n, { ...step, open: true });
+            const left = budget - (Date.now() - began);
+            const own = count(a.timeoutMs);
+            const lines: string[] = [];
+            let size = 0;
+            let result: Args;
+            try {
+              const value = await sandbox({
+                source: steady(seed + n + 1) + source,
+                name: 'code',
+                input: a.input ?? null,
+                namespaces: ['avian', ...spaces],
+                dispatch: dispatcher(depth + 1, over.signal),
+                signal: AbortSignal.any([signal, over.signal]),
+                timeoutMs: Math.max(1, own ? Math.min(own, left) : left),
+                log: (level, text) => {
+                  keepLog(level, text);
+                  if (size > MAX_CODE_LOGS) return;
+                  size += text.length;
+                  lines.push(text.slice(0, MAX_CODE_LOGS));
+                },
+              });
+              result = { value: value ?? null };
+            } catch (e) {
+              const late = (e as { status?: number })?.status === 504;
+              if (late && !(own && own < left)) throw e;
+              result = {
+                error: late ? 'The code took too long' : said(e),
+              };
+            }
+            outcome = {
+              data: { ...result, ...(lines.length ? { logs: lines } : {}) },
+            };
+          } else {
+            if (typeof a.program !== 'string' || !PROGRAM_NAME.test(a.program))
+              throw new AgentError('run needs { code } or { program }', 400);
+            const text = await o.program(a.program);
+            if (text === undefined)
+              throw new AgentError(`No program ${a.program}`, 404);
+            const source = await compile(text);
+            record(id, n, { ...step, open: true });
+            const data = await sandbox({
+              source: steady(seed + n + 1) + source,
+              name: a.program,
+              input: a.input ?? null,
+              namespaces: ['avian', ...spaces],
+              dispatch: dispatcher(depth + 1, over.signal),
+              signal: AbortSignal.any([signal, over.signal]),
+              timeoutMs: Math.max(1, budget - (Date.now() - began)),
+              log: keepLog,
+            });
+            outcome = { data: data ?? null };
+          }
+        } catch (e) {
+          if ((e as { status?: number })?.status === 504 && !l.halt)
+            limit('wall_clock', 'The run took too long');
+          outcome = { error: toToolError(e) };
+        } finally {
+          over.abort();
+        }
+        if (signal.aborted) throw refusal(fail('Stopped', 499));
+        const done = { ...step, ...outcome, end: at };
+        record(id, n, done);
+        tally.add(done);
+        return answer(done);
+      };
+
+      const dispatcher =
+        (depth: number, over?: AbortSignal) =>
+        async (
+          ns: string,
+          op: string,
+          given: unknown[],
+          profile?: string,
+        ): Promise<unknown> => {
+          if (signal.aborted || over?.aborted)
+            throw refusal(fail('Stopped', 499));
+          const call = `${ns}.${op}`;
+          const n = at++;
+          const before = past[n];
+          if (before && before.call !== call)
+            limit(
+              'error',
+              `The program took another path on replay: expected ${before.call}, got ${call}`,
+            );
+          if (before && !before.open) {
+            tally.add(before);
+            for (; at < (before.end ?? 0); at++) tally.add(past[at]!);
+            return answer(before);
+          }
+          replaying = false;
+          if (n >= MAX_STEPS)
+            limit('max_tool_calls', `A run makes at most ${MAX_STEPS} calls`);
+
+          const a = isObj(given[0]) ? given[0] : {};
+          const step: Step = { call, at: now() };
+          if (call === 'avian.run') return within(n, step, a, depth);
+          const keep = (more: Partial<Step>): unknown => {
+            if (over?.aborted && !signal.aborted)
+              throw refusal(fail('Stopped', 499));
+            const done = { ...step, ...more };
+            record(id, n, done);
+            const last = tally.turns.at(-1);
+            tally.add(done);
+            const turn = tally.turns.at(-1);
+            if (turn && turn !== last) tell(id, () => ({ turn }));
+            return answer(done);
+          };
+
+          // Which tool this step reaches, if any.
+          let target: [string, string] | undefined;
+          let input = a;
+          if (ns !== 'avian') target = [ns, op];
+          else if (op === 'call') {
+            try {
+              target = dir.split(a.call);
+            } catch (e) {
+              return keep({ error: toToolError(e) });
+            }
+            input = isObj(a.args) ? a.args : {};
+            step.via = target.join('.');
+          }
+          const name = step.via ?? call;
+
+          if (call === 'avian.ask') {
+            if (typeof a.question !== 'string' || !a.question.trim())
+              return keep({ error: fail('ask needs { question }') });
+            stop({
+              why: 'wait',
+              at: n,
+              name: 'ask',
+              step,
+              args: {
+                question: a.question.slice(0, 4000),
+                ...(typeof a.detail === 'string'
+                  ? { detail: a.detail.slice(0, 8000) }
+                  : {}),
+                ...(Array.isArray(a.options)
+                  ? { options: a.options.slice(0, 20).map(String) }
+                  : {}),
+              },
+            });
+          }
+          if (name === CHAT) {
+            if (tally.usage.turns >= maxTurns(args))
+              limit('max_turns', `The run used all ${maxTurns(args)} turns`);
+            const most = count(args.limits?.maxTokens);
+            if (most && tally.tokens >= most)
+              limit('max_tokens', `The run used all ${most} tokens`);
+            if (args.model && !input.model)
+              input = { ...input, model: args.model };
+          } else if (target) {
+            const most = count(args.limits?.maxToolCalls);
+            if (most && tally.usage.toolCalls >= most)
+              limit('max_tool_calls', `The run used all ${most} tool calls`);
+          }
+          if (target && lent.has(target[0])) {
+            if (!dir.get(...target))
+              return keep({ error: fail(`No tool ${name}`, 404) });
+            stop({ why: 'wait', at: n, name, args: input, step });
+          }
+
+          const t = target && dir.get(...target);
+          const props = t?.inputSchema?.properties;
+          const safe =
+            !target ||
+            t?.effect === 'observation' ||
+            (REPEATABLE.has(name) && input.ifMatch === undefined) ||
+            (isObj(props) &&
+              Object.keys(props).some((k) => IDEMPOTENT.test(k)));
+          if (before?.open && !safe)
+            return keep({
+              error: toolError(
+                'unavailable',
+                `Avian stopped during ${name}, so whether it happened is unknown. Check before trying again.`,
+              ),
+            });
+          if (!safe) record(id, n, { ...step, open: true });
+
+          const started = Date.now();
+          let outcome: Partial<Step>;
+          try {
+            let data: unknown;
+            if (target)
+              data = await tools.call(target[0], target[1], input, {
+                run: id,
+                key: `${id}-${n}`,
+                signal: over ? AbortSignal.any([signal, over]) : signal,
+                ...(profile && ns !== 'avian' ? { profile } : {}),
+              });
+            else if (op === 'now') data = Date.now();
+            else if (op === 'find') {
+              const most = Math.min(count(a.limit) || 10, 50);
+              const q = String(a.q ?? '');
+              const only = typeof a.namespace === 'string' ? a.namespace : '';
+              const space = only
+                ? (spaces.find(
+                    (x) => x === only || deriveToolsPath(x) === only,
+                  ) ?? only)
+                : undefined;
+              const hits = q.trim()
+                ? searchTools(known, q, space, most)
+                : known
+                    .filter((k) => !space || k.namespace === space)
+                    .slice(0, most);
+              data = hits.map((k) => ({
+                call: dir.path(k),
+                summary: k.summary,
+                effect: k.effect,
+              }));
+            } else if (op === 'describe') {
+              const k = dir.get(...dir.split(a.call));
+              if (!k) throw new AgentError(`No tool ${String(a.call)}`, 404);
+              data = {
+                call: dir.path(k),
+                summary: (k.description ?? k.summary).slice(0, 2000),
+                effect: k.effect,
+                input: compactSchema(k.inputSchema),
+              };
+            } else throw new AgentError(`No ${call}`, 404);
+            outcome = { data: JSON.parse(JSON.stringify(data ?? null)) };
+          } catch (e) {
+            if (e instanceof Spent) limit('error', e.message);
+            outcome = { error: toToolError(e) };
+          }
+          // An interrupted call stays open for the next attempt to settle.
+          if (signal.aborted && (outcome.error || l.halt?.why !== 'close'))
+            throw refusal(fail('Stopped', 499));
+          return keep({ ...outcome, ms: Date.now() - started });
+        };
+
       const out = await sandbox({
-        source: steady(Date.parse(s.run.startedAt)) + s.source,
+        source: steady(seed) + s.source,
         name: s.program,
         input: {
           id,
@@ -600,18 +732,13 @@ export function createAvian(o: AvianOptions): Avian {
           metadata: args.metadata ?? {},
           files: args.files ?? [],
           namespaces: spaces.map(deriveToolsPath),
+          maxTurns: maxTurns(args),
         },
         namespaces: ['avian', ...spaces],
-        dispatch,
+        dispatch: dispatcher(0),
         signal,
         timeoutMs: Math.max(1, budget),
-        log: (level, text) => {
-          if (replaying || logs++ >= MAX_LOGS) return;
-          const meta = s.run.meta!;
-          const kept = (meta.logs as string[] | undefined) ?? [];
-          if (kept.length < MAX_LOGS)
-            meta.logs = [...kept, `${level}: ${text.slice(0, 1000)}`];
-        },
+        log: keepLog,
       });
       s.spent += Date.now() - began;
       if (!l.halt) {
