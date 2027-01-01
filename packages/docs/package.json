@@ -86,6 +86,7 @@
       "import": "./dist/sheet.js",
       "default": "./dist/sheet.js"
     },
+    "./ironcalc.wasm": "./dist/ironcalc.wasm",
     "./widget-def": {
       "types": "./dist/types/widgetdef/index.d.ts",
       "import": "./dist/widget-def.js",

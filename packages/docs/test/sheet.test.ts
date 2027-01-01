@@ -158,7 +158,7 @@ describe('engine', () => {
     expect(ins.tabs[1]!.rows![0]).toEqual(['=T!A3', '=1+1']);
     expect(ins.names!['mid']).toBe('T!$A$3');
     expect(ins.tabs[0]!.styles![0]!.at).toBe('A3:A4');
-    const del = c.reshapeSheet(book, 't', { axis: 'row', at: 1, n: 1 });
+    const del = c.reshapeSheet(book, 't', { axis: 'row', at: 1, n: -1 });
     expect(del.tabs[0]!.rows![2]).toEqual(['=SUM(A1:A2)']);
     expect(del.tabs[1]!.rows![0]![0]).toContain('#REF!');
     expect(del.names).toBeUndefined();

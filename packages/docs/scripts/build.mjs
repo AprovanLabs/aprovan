@@ -1,8 +1,10 @@
 // Bundles the library with its dependencies and collects their licenses.
 // The core needs nothing from its environment. The views need only the
 // peer dependencies.
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { createRequire } from 'node:module';
+import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 
@@ -102,6 +104,10 @@ const styles = [
   .map((f) => readFileSync(join(root, f), 'utf8'));
 writeFileSync(join(root, 'dist/styles.css'), styles.join('\n'));
 
+// The formula engine's wasm, which hosts hand to `initCalc`.
+const engine = dirname(createRequire(import.meta.url).resolve('@ironcalc/wasm-xlsx'));
+copyFileSync(join(engine, 'wasm_bg.wasm'), join(root, 'dist/ironcalc.wasm'));
+
 const dirs = new Set();
 for (const file of Object.keys(metafile.inputs)) {
   const m = /^(.*node_modules\/(?:@[^/]+\/)?[^/]+)\//u.exec(file);
@@ -117,7 +123,9 @@ const notices = [...dirs]
       file && existsSync(join(dir, file))
         ? readFileSync(join(dir, file), 'utf8').trim()
         : `License: ${license}`;
-    return `## ${name} ${version}\n\n${text}\n`;
+    const more = join(dir, 'THIRD-PARTY-NOTICES.md');
+    const extra = existsSync(more) ? `\n${readFileSync(more, 'utf8').trim()}\n` : '';
+    return `## ${name} ${version}\n\n${text}\n${extra}`;
   })
   .sort();
 writeFileSync(

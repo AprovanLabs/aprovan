@@ -1,7 +1,7 @@
 // Unpacks the tarball into an empty project and runs it with no Node APIs,
 // no DOM, and no network.
 import assert from 'node:assert/strict';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -24,6 +24,7 @@ try {
     'dist/board.js',
     'dist/vite.js',
     'dist/styles.css',
+    'dist/ironcalc.wasm',
     'dist/extensions.js',
     'dist/THIRD-PARTY-NOTICES.md',
     'dist/types/index.d.ts',
@@ -53,6 +54,9 @@ try {
     data.query({ match: '^b' }, 'a.md', data.snapshot({ 'b.md': 'x' })).refs[0],
     'b.md',
   );
+  const calc = await import(pathToFileURL(join(home, 'dist/sheet-calc.js')).href);
+  await calc.initCalc(readFileSync(join(home, 'dist/ironcalc.wasm')));
+  assert.equal(calc.calculate({ tabs: [{ id: 't', title: 'T', rows: [['=1+2']] }] }).grids[0].values[0][0], 3);
   assert.ok(
     createRequire(join(app, 'x.js')).resolve(`${pkg.name}/spec/README.md`),
   );

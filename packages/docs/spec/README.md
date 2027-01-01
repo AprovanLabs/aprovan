@@ -11,6 +11,7 @@ This is a draft. While the specification is at 0.x it may change. Documents writ
 - [Fixtures](fixtures/) pair input with expected output.
 - [Types and packages](types.md) describe typed files and `docpack.yaml`.
 - [Staged decks](slides.md) add a fixed stage, layouts, and themes to decks.
+- [Sheets](sheets.md) describes workbooks with formulas.
 
 ## 1. Files
 

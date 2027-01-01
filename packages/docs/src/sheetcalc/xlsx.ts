@@ -163,7 +163,13 @@ export function readXlsx(bytes: Uint8Array, taken: string[] = []): XlsxImport {
       let far = false;
       const found = props.slice(0, SHEET_LIMITS.tabs).map((p, i) => {
         const at: [number, number][] = [];
-        for (let c = 1; c <= MAX_COL; c++) {
+        let last = SHEET_LIMITS.width;
+        attempt(() => {
+          m.setSelectedSheet(i);
+          m.onNavigateToSheetCorner(true, false);
+          last = m.getSelectedCell()[2] ?? last;
+        });
+        for (let c = 1; c <= Math.min(last, MAX_COL); c++) {
           const rs = m.getRowsWithData(i, c);
           for (const r of rs) {
             if (c > SHEET_LIMITS.width || r > SHEET_LIMITS.height) {

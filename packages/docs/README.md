@@ -214,6 +214,20 @@ readPack(manifest, 'launch').title;
 
 `loadAsync`, `queryAsync`, and `readAsync` in `@aprovan/docs/data` run evaluators for computed data. In views, `FileScope` and `Placed` put a block in any typed file, and `TypedView` shows a file generically.
 
+### Sheets
+
+`.sheet.yaml` and `.sheet.json` workbooks ([spec/sheets.md](spec/sheets.md)) work with `patchFile`, `merge`, and `diff`. `@aprovan/docs/sheet-model` reads and edits them without an engine. `@aprovan/docs/sheet-calc` calculates formulas with IronCalc and converts CSV and xlsx. Hand it the bytes of `@aprovan/docs/ironcalc.wasm`; it caps the engine's memory.
+
+```ts
+import { calcClient, compileCalc, evaluatorFor } from '@aprovan/docs/sheet-calc';
+
+const client = calcClient({ spawn: () => port, wasm: () => compileCalc(bytes, 160) });
+await loadAsync(source, path, files, {}, { evaluators: { sheet: evaluatorFor(client) } });
+// In the worker: const serve = serveCalc((m) => postMessage(m));
+```
+
+`SheetEditor` in `@aprovan/docs/sheet` edits a workbook. Call `setSheetEngine({ wasm, worker })` first. Embedded sheets then show as tables. Pages need `'wasm-unsafe-eval'` in their content security policy.
+
 ### Extensions
 
 `@aprovan/docs/extensions` reads optional `.extension.json` bundles and enforces what their views may reach. [`@aprovan/docs-books`](../docs-books) is an example.
@@ -359,6 +373,9 @@ Cards use the same `Views` as documents. Elements with a `choice` get a control,
 | `/data` | `load`, `loadAsync`, `queryAsync`, `readAsync`, `loadFrom`, `loadSources`, `query`, `affects`, `snapshot`, `readData`, `select`, `passes`, `natural`, `countWords` |
 | `/edit` | `Editor`, `DeckEditor`, `preloadEditor` |
 | `/board` | `Board`, `BoardPreview`, `boards`, `setBoardAssets` |
+| `/sheet-model` | `sheetAdapter`, `readSheet`, `sheetOf`, `writeSheet`, `newSheet`, `patchSheet`, `reshape`, `evaluationOf` |
+| `/sheet-calc` | `initCalc`, `compileCalc`, `calculate`, `calcClient`, `serveCalc`, `evaluatorFor`, `readCsv`, `writeCsv`, `readXlsx`, `writeXlsx` |
+| `/sheet` | `SheetEditor`, `SheetEmbed`, `setSheetEngine`, `sheetViews` |
 | `/vite` | `boardAssets` |
 | `/extensions` | `readExtension`, `readManifest`, `viewFor`, `prepareView`, `writeMeta`, `createPath`, `fromTemplate`, `viewCalls`, `EXTENSION_RUNTIME` |
 | `/board-model` | `parseBoard`, `writeBoard`, `expandBoard`, `shortenBoard`, `patchBoard`, `mergeBoards`, `blockIn`, `embedIn`, `embedFields`, `boardRefs`, `relinkBoard`, `followBoardMoves`, `describeBoard`, `framesOf`, `cardSize`, `boxOf`, `freeSpot`, `choiceIn`, `boardAnswers`, `chooseOnBoard`, `showValue` |

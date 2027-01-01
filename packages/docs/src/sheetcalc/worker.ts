@@ -133,7 +133,9 @@ export function calcClient(o: CalcClientOptions): CalcClient {
     finish(new DocError('unavailable', why));
   };
   const send = (): void => {
-    timer = clock.setTimeout(() => die(`Calculating took longer than ${limit / 1000} seconds`), limit);
+    // Converting a whole file does more work than calculating it.
+    const ms = busy!.op === 'readXlsx' || busy!.op === 'writeXlsx' ? limit * 4 : limit;
+    timer = clock.setTimeout(() => die(`Calculating took longer than ${ms / 1000} seconds`), ms);
     port!.post({ op: busy!.op, id: ++n, args: busy!.args });
   };
   const start = (): void => {
