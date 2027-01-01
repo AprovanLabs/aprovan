@@ -341,25 +341,42 @@ set_ai() {
   mv "$f.new" "$f"
 }
 
-# Sets APNS_KEY_ID and APNS_PRIVATE_KEY in zolvery.env to those in file $2, or
-# removes them when $2 holds none.
-set_apns() {
-  local f=$1 id
-  id="$(setting "$2" APNS_KEY_ID)"
-  { awk '!/^[[:space:]]*(export[[:space:]]+)?APNS_(KEY_ID|PRIVATE_KEY)[[:space:]]*[=:]/' "$f"
-    [ -z "$id" ] || printf 'APNS_KEY_ID=%s\nAPNS_PRIVATE_KEY=%s\n' "$id" "$(setting "$2" APNS_PRIVATE_KEY)"; } >"$f.new"
+# The Apple keys deploy.sh manages: the flag and file name, then the prefix of
+# their settings.
+APPLE_KEYS="apns:APNS apple-signin:APPLE_SIGNIN"
+# The settings of prefix $1, as alternatives for a pattern.
+apple_names() {
+  if [ "$1" = APNS ]; then echo 'APNS_(KEY_ID|PRIVATE_KEY)'; else echo "$1_(CLIENT_ID|KEY_ID|PRIVATE_KEY)"; fi
+}
+apple_label() { if [ "$1" = APNS ]; then echo "iPhone notifications"; else echo "Sign in with Apple key"; fi; }
+# Replaces the settings of prefix $2 in env file $1 with those in file $3, or
+# removes them when $3 holds none.
+set_apple() {
+  local f=$1 names
+  names="$(apple_names "$2")"
+  { awk -v re="^[[:space:]]*(export[[:space:]]+)?${names}[[:space:]]*[=:]" '$0 !~ re' "$f"
+    if [ -n "$(setting "$3" "$2_KEY_ID")" ]; then grep -E "^$names=" "$3"; fi; } >"$f.new"
   mv "$f.new" "$f"
 }
-# Refuses APNs settings Zolvery would not start with. $1 is the deploy's folder.
-apns_ready() {
-  local from=zolvery.env team=zolvery.env
-  [ ! -f "$1/zolvery.env" ] || team="$1/zolvery.env"
-  [ ! -f "$1/apns" ] || from="$1/apns"
-  [ -n "$(setting "$from" APNS_KEY_ID)$(setting "$from" APNS_PRIVATE_KEY)" ] || return 0
-  if ! [[ "$(setting "$from" APNS_KEY_ID)" =~ ^[A-Z0-9]{10}$ &&
-    "$(setting "$from" APNS_PRIVATE_KEY)" =~ ^[A-Za-z0-9+/]{100,400}={0,2}$ ]]; then die "bad APNs key"; fi
-  [[ "$(setting "$team" APPLE_TEAM_ID)" =~ ^[A-Z0-9]{10}$ ]] ||
-    die "APNs needs APPLE_TEAM_ID in zolvery.env. Set it, or add --apns off. Nothing changed"
+# Refuses Apple settings Zolvery would not start with. $1 is the deploy's folder.
+apple_ready() {
+  local k flag pre from env=zolvery.env
+  [ ! -f "$1/zolvery.env" ] || env="$1/zolvery.env"
+  for k in $APPLE_KEYS; do
+    flag=${k%%:*} pre=${k#*:} from=zolvery.env
+    [ ! -f "$1/$flag" ] || from="$1/$flag"
+    if [ -z "$(setting "$from" "${pre}_KEY_ID")$(setting "$from" "${pre}_PRIVATE_KEY")$(setting "$from" "${pre}_CLIENT_ID")" ]; then
+      if [ "$pre" = APPLE_SIGNIN ] && grep -qiw apple <<<"$(setting "$env" SIGN_IN_PROVIDERS)"; then
+        die "SIGN_IN_PROVIDERS includes apple, which needs --apple-signin on. Nothing changed"
+      fi
+      continue
+    fi
+    if ! [[ "$(setting "$from" "${pre}_KEY_ID")" =~ ^[A-Z0-9]{10}$ &&
+      "$(setting "$from" "${pre}_PRIVATE_KEY")" =~ ^[A-Za-z0-9+/]{100,400}={0,2}$ ]]; then die "bad key for --$flag"; fi
+    [ "$pre" = APNS ] || [[ "$(setting "$from" "${pre}_CLIENT_ID")" =~ ^[A-Za-z0-9.-]{3,155}$ ]] || die "bad client for --$flag"
+    [[ "$(setting "$env" APPLE_TEAM_ID)" =~ ^[A-Z0-9]{10}$ ]] ||
+      die "--$flag needs APPLE_TEAM_ID in zolvery.env. Set it, or add --$flag off. Nothing changed"
+  done
 }
 
 frames() { docker compose -f compose.yml config --format json | jq -r '.services.zolvery.environment.FRAME_ORIGIN // ""'; }
@@ -460,7 +477,7 @@ case "${1:-}" in
         capable "$old" "$next" || die "deploy $new without --storage first, so that a failed move can return to it"
       fi
     fi
-    apns_ready "$in"
+    apple_ready "$in"
     move=0 again=0
     [ ! -f moving ] || again=1
     [ "$was" = "$want" ] && [ "$again" = 0 ] || move=1
@@ -530,12 +547,14 @@ case "${1:-}" in
       ai="$(setting previous/zolvery.env OPENROUTER_API_KEY)"
       [ -z "$ai" ] || set_ai zolvery.env "$ai"
     fi
-    # The same holds for the APNs key.
-    if [ -f "$in/apns" ]; then
-      set_apns zolvery.env "$in/apns"
-    elif [ -f "$in/zolvery.env" ] && [ -n "$(setting previous/zolvery.env APNS_KEY_ID)" ]; then
-      set_apns zolvery.env previous/zolvery.env
-    fi
+    # The same holds for the Apple keys.
+    for k in $APPLE_KEYS; do
+      if [ -f "$in/${k%%:*}" ]; then
+        set_apple zolvery.env "${k#*:}" "$in/${k%%:*}"
+      elif [ -f "$in/zolvery.env" ] && [ -n "$(setting previous/zolvery.env "${k#*:}_KEY_ID")" ]; then
+        set_apple zolvery.env "${k#*:}" previous/zolvery.env
+      fi
+    done
     if [ "$want" = cloud ]; then
       set_storage zolvery.env storage.env
     elif [ "$was" = cloud ]; then
@@ -579,10 +598,11 @@ case "${1:-}" in
         [ ! -f previous/zolvery.env ] || set_ai previous/zolvery.env ""
         if [ -n "$ai" ]; then echo "AI game building is on"; else echo "AI game building is off"; fi
       fi
-      if [ -f "$in/apns" ]; then
-        [ ! -f previous/zolvery.env ] || set_apns previous/zolvery.env ""
-        if [ -s "$in/apns" ]; then echo "iPhone notifications are on"; else echo "iPhone notifications are off"; fi
-      fi
+      for k in $APPLE_KEYS; do
+        [ -f "$in/${k%%:*}" ] || continue
+        [ ! -f previous/zolvery.env ] || set_apple previous/zolvery.env "${k#*:}" ""
+        if [ -s "$in/${k%%:*}" ]; then echo "$(apple_label "${k#*:}"): on"; else echo "$(apple_label "${k#*:}"): off"; fi
+      done
       prune
       docker images zolvery --format '{{.Repository}}:{{.Tag}}' | grep -vxF -e "$new" -e "${old:-$new}" |
         xargs -r docker rmi >/dev/null 2>&1 || true
@@ -679,7 +699,9 @@ case "${1:-}" in
     fi
     [ ! -f leftover.at ] || echo "A copy remains in remote storage until $(date -u -d "@$(($(cat leftover.at) + LEFT_DAYS * 86400))" '+%F %R UTC')"
     if [ -n "$(setting zolvery.env OPENROUTER_API_KEY)" ]; then echo "AI game building: on"; else echo "AI game building: off"; fi
-    if [ -n "$(setting zolvery.env APNS_KEY_ID)" ]; then echo "iPhone notifications: on"; else echo "iPhone notifications: off"; fi
+    for k in $APPLE_KEYS; do
+      if [ -n "$(setting zolvery.env "${k#*:}_KEY_ID")" ]; then echo "$(apple_label "${k#*:}"): on"; else echo "$(apple_label "${k#*:}"): off"; fi
+    done
     docker ps -a --filter name=^zolvery --format '{{.Names}} {{.Status}}'
     if [ -s backup.ok ]; then echo "Last upload: $(cat backup.ok) at $(date -u -r backup.ok '+%F %R UTC')"; else echo "Last upload: never"; fi
     systemctl list-timers --no-pager "$UNIT.timer" zolvery-prune.timer || true
