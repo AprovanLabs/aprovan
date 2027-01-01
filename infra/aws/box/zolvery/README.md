@@ -124,6 +124,45 @@ in `zolvery.env` and in the container's environment, and it is in the box's
 daily snapshots. Zolvery's own backups leave it out. If a key leaks, revoke it
 at OpenRouter.
 
+## iPhone notifications
+
+Zolvery sends notifications to its iPhone app through Apple's push service
+(APNs) once a deploy gives it an APNs key. Storing the key changes nothing.
+
+1. Create an APNs key in the Apple Developer account that covers both Sandbox
+   and Production, and download its `.p8` file.
+2. Store the key's ten-character id and the file in SSM Parameter Store in the
+   box's region as SecureStrings in the Standard tier, with the default KMS
+   key. The file may be stored whole or as its base64 body on one line:
+
+   ```bash
+   aws ssm put-parameter --region REGION --type SecureString --tier Standard \
+     --name /zolvery-secrets/prd/apns-key-id --value KEYID
+   aws ssm put-parameter --region REGION --type SecureString --tier Standard \
+     --name /zolvery-secrets/prd/apns-private-key --value file://AuthKey_KEYID.p8
+   ```
+
+   These names sit outside the prefix that the website deploy role can read.
+3. Deploy a release with APNs support whose settings include `APPLE_TEAM_ID`,
+   given with `--env` in this deploy or an earlier one:
+
+   ```bash
+   box/zolvery/deploy.sh deploy ~/zolvery --apns on --yes
+   ```
+
+`deploy` checks that the id and key are well formed, then sets `APNS_KEY_ID`
+and `APNS_PRIVATE_KEY` in `zolvery.env` on the box. It doesn't ask Apple
+whether the key is valid. If Apple refuses it, `docker logs zolvery-zolvery-1`
+shows `APNs answered 403`. The server connects out to `api.push.apple.com` and
+`api.sandbox.push.apple.com` on port 443.
+
+The key is kept, replaced, and removed like the AI key: later deploys keep it,
+`--env` files must leave both settings out, `--apns on` replaces it, and
+`--apns off` removes it. A deploy that would leave the key without
+`APPLE_TEAM_ID` is refused before anything changes. The credentials that run
+`deploy` need `ssm:DescribeParameters` and `ssm:GetParameter` for both
+parameters. If a key leaks, revoke it in the Apple Developer account.
+
 ## Backups
 
 The timer `zolvery-backup.timer` runs daily at 07:30 UTC. It takes a backup
@@ -250,5 +289,5 @@ Hosting adds nothing to the box's fixed price. S3 Standard costs $0.023 per GB
 a month, so twenty-five 100 MB backups cost about $0.06. Requests, uploads
 from the box, and the expiry function are negligible.
 
-The Standard SSM parameter for the AI key is free. AI game building spends
+The Standard SSM parameters for the AI and APNs keys are free. AI game building spends
 up to Zolvery's daily budget at OpenRouter, $2 by default.

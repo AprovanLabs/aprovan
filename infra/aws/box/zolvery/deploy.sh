@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Hosts Zolvery on the shared box. See README.md. Changes need --yes.
 #   deploy.sh setup [--yes]                        Tenant, backup bucket and key, proxy, timer
-#   deploy.sh deploy CHECKOUT [--env FILE] [--ai on|off] [--restore NAME] [--yes]
+#   deploy.sh deploy CHECKOUT [--env FILE] [--ai on|off] [--apns on|off] [--restore NAME] [--yes]
 #                                                  Build and roll out a Zolvery checkout
 #     --storage cloud|local                        Move its data to or from DSQL and S3
 #   deploy.sh serve [--yes]                        Start the proxy once DNS points here
@@ -17,15 +17,19 @@ STACK=prd-use2-zolvery-backups
 DOMAIN=zolvery.com
 IP_NAME=prd-use2-box-ip
 AI_PARAM=/aprovan/prd/zolvery/open-router-api-key # pragma: allowlist secret
+# Outside the prefix the website deploy role can read.
+APNS_ID_PARAM=/zolvery-secrets/prd/apns-key-id
+APNS_KEY_PARAM=/zolvery-secrets/prd/apns-private-key
 die() { echo "zolvery: $*" >&2; exit 1; }
 usage() { sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
 
-yes=0 envfile="" from="" ai="" storage="" args=()
+yes=0 envfile="" from="" ai="" apns="" storage="" args=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --yes) yes=1 ;;
     --env) envfile="${2:?--env needs a file}"; shift ;;
     --ai) ai="${2:-}"; [[ "$ai" =~ ^(on|off)$ ]] || die "--ai needs on or off"; shift ;;
+    --apns) apns="${2:-}"; [[ "$apns" =~ ^(on|off)$ ]] || die "--apns needs on or off"; shift ;;
     --storage) storage="${2:-}"; [[ "$storage" =~ ^(cloud|local)$ ]] || die "--storage needs cloud or local"; shift ;;
     --restore) from="${2:?--restore needs a backup name}"; shift ;;
     *) args+=("$1") ;;
@@ -36,6 +40,7 @@ set -- "${args[@]}"
 cmd="${1:-}"
 [ $# -eq 0 ] || shift
 [ -z "$ai" ] || [ "$cmd" = deploy ] || die "--ai goes with deploy"
+[ -z "$apns" ] || [ "$cmd" = deploy ] || die "--apns goes with deploy"
 [ -z "$storage" ] || [ "$cmd" = deploy ] || die "--storage goes with deploy"
 
 umask 077
@@ -83,21 +88,24 @@ pointed() {
 # True once the frame host has a valid certificate. Its root answers 404.
 framed() { curl -sS -o /dev/null --max-time 10 --resolve "frames.$DOMAIN:443:$1" "https://frames.$DOMAIN/" 2>/dev/null; }
 
-# Checks that the AI key is stored as intended, without reading it.
-ai_stored() {
+# Checks that a secret is stored as intended, without reading it.
+stored() {
   local kind
   kind="$(aws ssm describe-parameters --region "$REGION" --output json \
-    --parameter-filters "Key=Name,Option=Equals,Values=$AI_PARAM" |
-    jq -r '.Parameters[0] // empty | "\(.Type) \(.Tier)"')" || die "could not look up $AI_PARAM"
-  [ -n "$kind" ] || die "$AI_PARAM is not in SSM in $REGION"
-  [ "$kind" = "SecureString Standard" ] || die "$AI_PARAM must be a SecureString in the Standard tier. It is $kind"
+    --parameter-filters "Key=Name,Option=Equals,Values=$1" |
+    jq -r '.Parameters[0] // empty | "\(.Type) \(.Tier)"')" || die "could not look up $1"
+  [ -n "$kind" ] || die "$1 is not in SSM in $REGION"
+  [ "$kind" = "SecureString Standard" ] || die "$1 must be a SecureString in the Standard tier. It is $kind"
+}
+# Prints a secret, for capture only.
+secret() {
+  aws ssm get-parameter --region "$REGION" --name "$1" --with-decryption --output json |
+    jq -er '.Parameter | select(.Type == "SecureString") | .Value | gsub("^\\s+|\\s+$"; "")'
 }
 # Reads the AI key into $TMP/in/ai once OpenRouter confirms it has a credit limit.
 ai_key() {
   local key code limit
-  key="$(aws ssm get-parameter --region "$REGION" --name "$AI_PARAM" --with-decryption --output json |
-    jq -er '.Parameter | select(.Type == "SecureString") | .Value | gsub("^\\s+|\\s+$"; "")')" ||
-    die "could not read $AI_PARAM"
+  key="$(secret "$AI_PARAM")" || die "could not read $AI_PARAM"
   # Plain characters only, so the value can't add settings or be expanded by Compose.
   [[ "$key" =~ ^[A-Za-z0-9_-]{20,200}$ ]] || die "$AI_PARAM does not look like an OpenRouter key"
   code="$(printf 'header = "Authorization: Bearer %s"\n' "$key" |
@@ -111,6 +119,25 @@ ai_key() {
   rm -f "$TMP/ai.json"
   echo "OpenRouter accepts the key. Its credit limit is $limit."
   printf '%s\n' "$key" >"$TMP/in/ai"
+}
+# Reads the APNs key into $TMP/in/apns as the two settings Zolvery takes.
+apns_key() {
+  local id raw key
+  id="$(secret "$APNS_ID_PARAM")" || die "could not read $APNS_ID_PARAM"
+  [[ "$id" =~ ^[A-Z0-9]{10}$ ]] || die "$APNS_ID_PARAM is not a ten-character APNs key id"
+  raw="$(secret "$APNS_KEY_PARAM")" || die "could not read $APNS_KEY_PARAM"
+  # Accepts the .p8 file as PEM, with \n for line breaks, or its base64 body,
+  # and writes the body on one line of plain characters.
+  key="$(printf '%s' "$raw" | node -e '
+    const { createPrivateKey } = require("node:crypto");
+    const body = require("node:fs").readFileSync(0, "utf8")
+      .replace(/\\n/g, "\n").replace(/-----(BEGIN|END) PRIVATE KEY-----/g, "").replace(/\s+/g, "");
+    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(body)) process.exit(1);
+    let key;
+    try { key = createPrivateKey({ key: Buffer.from(body, "base64"), format: "der", type: "pkcs8" }); } catch { process.exit(1); }
+    if (key.asymmetricKeyType !== "ec" || key.asymmetricKeyDetails?.namedCurve !== "prime256v1") process.exit(1);
+    process.stdout.write(body);' 2>/dev/null)" || die "$APNS_KEY_PARAM is not the .p8 key Apple issued"
+  printf 'APNS_KEY_ID=%s\nAPNS_PRIVATE_KEY=%s\n' "$id" "$key" >"$TMP/in/apns"
 }
 
 case "$cmd" in
@@ -142,7 +169,7 @@ case "$cmd" in
     ;;
 
   deploy)
-    src="${1:?usage: deploy CHECKOUT [--env FILE] [--ai on|off] [--yes]}"
+    src="${1:?usage: deploy CHECKOUT [--env FILE] [--ai on|off] [--apns on|off] [--yes]}"
     [ -f "$src/deploy/Dockerfile" ] || die "$src is not a Zolvery checkout"
     [ -z "$(git -C "$src" status --porcelain)" ] || die "$src has uncommitted changes"
     tag="zolvery:$(git -C "$src" rev-parse --short=12 HEAD)"
@@ -158,6 +185,8 @@ case "$cmd" in
       fi
       ! grep -Eq '^[[:space:]]*(export[[:space:]]+)?OPENROUTER_API_KEY[[:space:]]*[=:][[:space:]]*[^[:space:]]' "$envfile" ||
         die "leave OPENROUTER_API_KEY out of $envfile. Use --ai on or --ai off"
+      ! grep -Eq '^[[:space:]]*(export[[:space:]]+)?APNS_(KEY_ID|PRIVATE_KEY)[[:space:]]*[=:][[:space:]]*[^[:space:]]' "$envfile" ||
+        die "leave APNS_KEY_ID and APNS_PRIVATE_KEY out of $envfile. Use --apns on or --apns off"
       managed="$(sed -n 's/^\([A-Z0-9_]*\)=.*/\1/p' "$HERE/storage.env" | paste -sd'|' -)"
       ! grep -Eq "^[[:space:]]*(export[[:space:]]+)?($managed|ZOLVERY_DSQL_[A-Z_]*|ZOLVERY_S3_[A-Z_]*|AWS_[A-Z_]*)[[:space:]]*[=:][[:space:]]*[^[:space:]]" "$envfile" ||
         die "leave storage settings and AWS keys out of $envfile. Use --storage cloud or --storage local"
@@ -165,8 +194,19 @@ case "$cmd" in
     fi
     note=""
     case "$ai" in
-      on) ai_stored; note=", turning on AI game building with the key in $AI_PARAM" ;;
+      on) stored "$AI_PARAM"; note=", turning on AI game building with the key in $AI_PARAM" ;;
       off) : >"$TMP/in/ai"; note=", turning off AI game building" ;;
+    esac
+    case "$apns" in
+      on)
+        grep -rqs APNS_PRIVATE_KEY "$src/apps/server/src" || die "$tag predates APNs support"
+        [ -z "$envfile" ] || grep -Eq '^APPLE_TEAM_ID=[A-Z0-9]{10}$' "$envfile" ||
+          die "--apns on needs APPLE_TEAM_ID in $envfile"
+        stored "$APNS_ID_PARAM"
+        stored "$APNS_KEY_PARAM"
+        note="$note, turning on iPhone notifications with the key in $APNS_KEY_PARAM"
+        ;;
+      off) : >"$TMP/in/apns"; note="$note, turning off iPhone notifications" ;;
     esac
     case "$storage" in
       cloud) "$HERE/storage.sh" env >/dev/null; note="$note, keeping its data in Aurora DSQL and S3 (moved there if it is local)" ;;
@@ -174,6 +214,7 @@ case "$cmd" in
     esac
     approve "Build $tag here and roll it out on the box$note${from:+, replacing its data with $from}."
     [ "$ai" != on ] || ai_key
+    [ "$apns" != on ] || apns_key
     [ -z "$storage" ] || echo "$storage" >"$TMP/in/storage"
     [ "$storage" != cloud ] || "$HERE/storage.sh" inject "$TMP/in"
     [ -z "$from" ] || fetch "$from"
