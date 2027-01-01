@@ -1,9 +1,10 @@
 // Avian on the command line.
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { chmodSync, mkdtempSync, rmSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
+import { createInterface } from 'node:readline';
 import { parseArgs } from 'node:util';
 import { demoReply, fakeModel } from './demo.js';
 import {
@@ -11,8 +12,10 @@ import {
   openAvian,
   secretIn,
   serve,
+  SIGN_IN_RETURN,
   type Access,
   type Args,
+  type Bot,
   type Connection,
   type Home,
 } from './index.js';
@@ -24,10 +27,14 @@ const HELP = `Avian, a programmable agent loop on Registry
       Connect a model (${modelProviders().join(', ')}) or a service.
       The key comes from AVIAN_KEY, or standard input with --key-stdin.
   avian connect <name> --mcp <url> [--access all]
-      Connect an MCP server.
+      Connect an MCP server. Without a key, sign in through a browser.
   avian connections                 List connections
   avian disconnect <connection>
-  avian run "<task>" [--program p] [--session s] [--model m] [--turns n]
+  avian run "<task>" [--bot b] [--program p] [--session s] [--model m] [--turns n]
+  avian bots [<name>]               List bots, or show one
+  avian bots set <name> [--program p] [--instructions text|@file] [--model m]
+      [--uses a,b|all] [--title t] [--about text]
+  avian bots remove <name>
   avian runs [<id>]                 List runs, or show one
   avian answer <id> "<text>"        Answer a run's question
   avian cancel <id>
@@ -48,6 +55,7 @@ interface Io {
   err: string;
   code: number;
   key?: string;
+  signIn?: string;
 }
 const io = new AsyncLocalStorage<Io>();
 
@@ -64,6 +72,42 @@ const complain = (s: string): void => {
 };
 
 class Usage extends Error {}
+/** A connection that waits for a person to sign in. */
+class SignIn extends Error {
+  constructor(readonly url: string) {
+    super('Sign in first');
+  }
+}
+
+/** Shows where to sign in and waits for the address the browser lands on. */
+async function signIn(url: string): Promise<string> {
+  const back = new URL(SIGN_IN_RETURN);
+  process.stderr.write(
+    `Open this address to sign in:\n\n${url}\n\nIf the page you land on doesn't load, paste its address here.\n`,
+  );
+  const server = createServer();
+  const lines = createInterface({ input: process.stdin });
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await new Promise<string>((done, no) => {
+      timer = setTimeout(() => no(new Error('The sign-in timed out')), 600_000);
+      server.on('request', (req, res) => {
+        const at = new URL(req.url ?? '/', back);
+        if (at.pathname !== back.pathname) return void res.writeHead(404).end();
+        res.end('You can close this page and return to Avian.');
+        done(at.href);
+      });
+      server.on('error', () => undefined);
+      server.listen(Number(back.port), back.hostname);
+      lines.on('line', (l) => l.trim() && done(l.trim()));
+    });
+  } finally {
+    clearTimeout(timer);
+    lines.close();
+    server.close();
+    server.closeIdleConnections();
+  }
+}
 const need = (v: string | undefined, what: string): string => {
   if (!v) throw new Usage(`${what} is missing. See avian help.`);
   return v;
@@ -96,6 +140,10 @@ function show(r: AgentRun | undefined, json: boolean): void {
     if (q.options) out(q.options.map((x: string) => `- ${x}`).join('\n'));
     return out(`\nAnswer with: avian answer ${r.id} "<answer>"`);
   }
+  if (r.meta?.wakeAt)
+    return out(
+      `Run ${r.id} sleeps until ${r.meta.wakeAt} and continues while avian serve runs.`,
+    );
   complain(`Run ${r.id} ${r.status}${r.error ? `: ${r.error.message}` : ''}`);
 }
 
@@ -109,6 +157,11 @@ const flags = {
   program: { type: 'string' },
   session: { type: 'string' },
   turns: { type: 'string' },
+  bot: { type: 'string' },
+  instructions: { type: 'string' },
+  uses: { type: 'string' },
+  title: { type: 'string' },
+  about: { type: 'string' },
   usd: { type: 'string' },
   calls: { type: 'string' },
   port: { type: 'string' },
@@ -182,7 +235,61 @@ async function command(
             ...(f.as ? { interface: f.as } : {}),
             ...(Object.keys(options).length ? { options } : {}),
           });
+      if ('signIn' in c) throw new SignIn(c.signIn);
       return out(json ? c : `Connected ${line(c).replace(/\t/gu, ' ')}`);
+    }
+    case 'finish-sign-in': {
+      const c = await registry.finishSignIn(need(one, 'An address'));
+      return out(json ? c : `Connected ${line(c).replace(/\t/gu, ' ')}`);
+    }
+    case 'bots': {
+      const { bots } = avian;
+      const [name] = rest;
+      if (one === 'remove') {
+        if (!bots.remove(need(name, 'A bot name')))
+          throw new Error(`No bot ${name}`);
+        return out(`Removed ${name}`);
+      }
+      if (one === 'set') {
+        const id = need(name, 'A bot name');
+        const next: Args = { ...bots.get(id) };
+        for (const k of [
+          'program',
+          'instructions',
+          'model',
+          'title',
+          'about',
+        ] as const)
+          if (f[k] !== undefined) next[k] = f[k];
+        if (f.uses === 'all') delete next.uses;
+        else if (f.uses !== undefined) {
+          next.uses = f.uses
+            .split(',')
+            .map((u) => u.trim())
+            .filter(Boolean);
+          for (const u of next.uses) await registry.find(u);
+        }
+        if (next.program && !home.programs().includes(next.program))
+          throw new Error(`No program ${next.program}`);
+        const bot = bots.put(id, next as Partial<Bot>);
+        return out(json ? bot : `Saved ${id}`);
+      }
+      if (one) {
+        const bot = bots.get(one);
+        if (!bot) throw new Error(`No bot ${one}`);
+        return out(bot);
+      }
+      const all = bots.list();
+      if (json) return out(all);
+      return out(
+        all.length
+          ? all
+              .map(
+                (b) => `${b.name}\t${b.program}\t${b.about ?? b.title ?? ''}`,
+              )
+              .join('\n')
+          : 'No bots yet. Add one with: avian bots set <name>',
+      );
     }
     case 'connections': {
       const all = await registry.list();
@@ -225,7 +332,14 @@ async function command(
             ...(f.model ? { model: f.model } : {}),
             ...(f.session ? { session: f.session } : {}),
             ...(turns ? { limits: { maxTurns: turns } } : {}),
-            ...(program ? { providerOptions: { program } } : {}),
+            ...(program || f.bot
+              ? {
+                  providerOptions: {
+                    ...(program ? { program } : {}),
+                    ...(f.bot ? { bot: f.bot } : {}),
+                  },
+                }
+              : {}),
           }),
         ),
         json,
@@ -244,7 +358,7 @@ async function command(
           ? all
               .map(
                 (r) =>
-                  `${r.id}  ${r.startedAt.slice(0, 16)}  ${r.status.padEnd(14)}  ${r.meta?.program}  ${(r.error?.message ?? r.output ?? '').replace(/\s+/gu, ' ').slice(0, 60)}`,
+                  `${r.id}  ${r.startedAt.slice(0, 16)}  ${r.status.padEnd(14)}  ${r.meta?.bot ?? r.meta?.program}  ${(r.error?.message ?? r.output ?? '').replace(/\s+/gu, ' ').slice(0, 60)}`,
               )
               .join('\n')
           : 'No runs yet.',
@@ -353,12 +467,17 @@ async function host(home: Home, f: Flags): Promise<void> {
         const [cmd, ...args] = positionals;
         await command(home, cmd ?? '', args, values);
       } catch (e) {
+        if (e instanceof SignIn) {
+          got.signIn = e.url;
+          return;
+        }
         const [message, code] = failed(e);
         got.err += `${message}\n`;
         got.code = code;
       }
     });
-    res.end(JSON.stringify({ out: got.out, err: got.err, code: got.code }));
+    const { key: _k, ...sent } = got;
+    res.end(JSON.stringify(sent));
   });
   // Socket paths are short. Without one the API still serves.
   const local = await new Promise<boolean>((done) => {
@@ -383,8 +502,17 @@ async function host(home: Home, f: Flags): Promise<void> {
   await server.close();
 }
 
-export async function main(argv: string[]): Promise<void> {
+/** Reads `--instructions @file` where the file is. */
+const inline = (argv: string[]): string[] =>
+  argv.map((a, i) =>
+    argv[i - 1] === '--instructions' && a.startsWith('@')
+      ? readFileSync(a.slice(1), 'utf8')
+      : a,
+  );
+
+export async function main(given: string[]): Promise<void> {
   try {
+    const argv = inline(given);
     let parsed: ReturnType<typeof parse>;
     try {
       parsed = parse(argv);
@@ -401,6 +529,19 @@ export async function main(argv: string[]): Promise<void> {
           ? await readKey(parsed.values['key-stdin'])
           : undefined;
       const got = await forward(dir, { argv, key });
+      if (got?.signIn) {
+        const back = await signIn(got.signIn);
+        Object.assign(
+          got,
+          await forward(dir, {
+            argv: [
+              'finish-sign-in',
+              back,
+              ...(parsed.values.json ? ['--json'] : []),
+            ],
+          }),
+        );
+      }
       if (got) {
         process.stdout.write(got.out);
         process.stderr.write(got.err);
@@ -431,7 +572,16 @@ export async function main(argv: string[]): Promise<void> {
     });
     try {
       if (cmd === 'serve') await host(home, parsed.values);
-      else await command(home, cmd, args, parsed.values);
+      else
+        await command(home, cmd, args, parsed.values).catch(async (e) => {
+          if (!(e instanceof SignIn)) throw e;
+          await command(
+            home,
+            'finish-sign-in',
+            [await signIn(e.url)],
+            parsed.values,
+          );
+        });
     } finally {
       await home.close();
     }

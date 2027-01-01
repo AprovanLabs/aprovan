@@ -14,7 +14,7 @@ import {
   type AgentRunStatus,
 } from '@utdk/agent';
 import { createAgentHandler } from '@utdk/agent/remote';
-import type { Change, Avian } from './core.js';
+import type { Args, Avian, Change } from './core.js';
 import type { Spend } from './spend.js';
 import type { AddressInfo } from 'node:net';
 
@@ -45,6 +45,46 @@ async function read(req: IncomingMessage): Promise<Buffer> {
     parts.push(part as Buffer);
   }
   return Buffer.concat(parts);
+}
+
+async function json(req: Request): Promise<Args> {
+  let v: unknown;
+  try {
+    v = JSON.parse((await req.text()) || '{}');
+  } catch {
+    throw new AgentError('Send JSON', 400);
+  }
+  if (!v || typeof v !== 'object' || Array.isArray(v))
+    throw new AgentError('Send a JSON object', 400);
+  return v as Args;
+}
+
+/** Named things kept over HTTP. */
+interface Collection {
+  list(): unknown[];
+  get(name: string): unknown;
+  put(name: string, value: Args): unknown;
+  remove(name: string): unknown;
+}
+
+async function collection(
+  c: Collection,
+  req: Request,
+  name: string | undefined,
+): Promise<Response> {
+  const none = () => refuse(404, `No ${name}`);
+  if (name === undefined)
+    return req.method === 'GET'
+      ? reply(c.list())
+      : refuse(405, 'Method not allowed');
+  if (req.method === 'GET') {
+    const v = await c.get(name);
+    return v ? reply(v) : none();
+  }
+  if (req.method === 'PUT') return reply(await c.put(name, await json(req)));
+  if (req.method === 'DELETE')
+    return (await c.remove(name)) ? reply({ removed: true }) : none();
+  return refuse(405, 'Method not allowed');
 }
 
 /** Answers one request. Whoever calls it has authenticated the caller. */
@@ -117,6 +157,9 @@ export function handler(
   return async (req) => {
     try {
       const url = new URL(req.url);
+      const [, kind, name] =
+        /^\/(bots)(?:\/([\w-]+))?$/u.exec(url.pathname) ?? [];
+      if (kind) return await collection(avian.bots, req, name);
       if (req.method === 'GET') {
         if (spend && url.pathname === '/usage') return reply(spend.usage());
         if (url.pathname === '/runs') {

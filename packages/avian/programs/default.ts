@@ -11,6 +11,8 @@ type Input = {
   files?: { path: string; content: string; encoding?: string }[];
   namespaces?: string[];
   maxTurns?: number;
+  /** Namespaces to leave out of the prompt. */
+  hide?: string[];
 };
 
 const KEPT = 30; // Turns recalled from earlier runs of a session.
@@ -69,6 +71,8 @@ Calls:
 - tools.avian.describe({ call }) -> { summary, effect, input } shows a call's arguments. Use it before a call you don't know.
 - tools.avian.call({ call, args }) runs a call by the name find returned. You can also write it directly, as tools.service.operation(args).
 - tools.avian.ask({ question, detail?, options? }) asks the person and returns their answer. Ask only when you can't reasonably go on. Make the question understandable on its own.
+- tools.avian.sleep({ for: "30m" }) or ({ until: "<ISO time>" }) pauses durably and continues on the next line.
+- tools.avian.call({ call, args, retry: { attempts: 3, delay: "5s" } }) tries a failing call again.
 - tools.avian.now() returns the current time in milliseconds. Date inside code stays at the start of the run.
 ${namespaces
   .filter((n) => KNOWN[n])
@@ -157,12 +161,6 @@ function toChat(system: string, turns: Turn[]): object[] {
   return out;
 }
 
-const passing = (e: any): boolean =>
-  e?.status === 429 ||
-  e?.status >= 500 ||
-  ['rate_limited', 'unavailable', 'upstream_error', 'timeout'].includes(
-    e?.code,
-  );
 const late = (e: any): boolean =>
   e?.status === 504 ||
   e?.status === 408 ||
@@ -170,13 +168,16 @@ const late = (e: any): boolean =>
   /timed? ?out|timeout/iu.test(String(e?.message));
 
 async function send(body: object): Promise<any> {
-  for (let i = 1; ; i++) {
-    try {
-      return await tools.llm.createChatCompletion(body);
-    } catch (e: any) {
-      if (i >= 3 || !passing(e) || late(e)) throw e;
-      await (globalThis as any).sleep(i * 2000);
-    }
+  try {
+    return await tools.llm.createChatCompletion(body);
+  } catch (e: any) {
+    if (late(e) || !(e?.status === 429 || e?.status >= 500)) throw e;
+    await tools.avian.sleep({ for: 1500 });
+    return tools.avian.call({
+      call: 'llm.createChatCompletion',
+      args: body,
+      retry: { attempts: 2, delay: 2000 },
+    });
   }
 }
 
@@ -272,7 +273,8 @@ export default async function loop(input: Input): Promise<string> {
       text: m.content + (i === given.length - 1 ? attached : ''),
     });
 
-  const system = [guide(namespaces), input.instructions]
+  const shown = namespaces.filter((n) => !input.hide?.includes(n));
+  const system = [guide(shown), input.instructions]
     .filter(Boolean)
     .join('\n\n');
   const rounds = input.maxTurns ?? 32;
