@@ -62,6 +62,11 @@ these is set. Later deploys keep them, and `--env` files must leave them out.
 - `zolvery-backup migrate [--yes]` brings the schema up to date. Releases
   without it exit with 2, which is how the host recognizes them. A release
   with it must not exit with 2 for `migrate`, even when it refuses.
+- Every release with `migrate` accepts `restore --yes --rebuild-schema`. When
+  the remote schema is newer than that release, even partway through a
+  migration, it checks the whole archive, drops every table, builds its own
+  schema, and fills it. Otherwise the flag changes nothing. The host passes
+  it on every restore with such a release.
 - A remote `restore --yes` removes the local database and files. A local one
   removes `/data/storage.json`. Both keep the record of deleted accounts in
   `/data/deletions.jsonl`.
@@ -139,6 +144,22 @@ box/zolvery/storage.sh test -- docker run --rm \
 Later deploys need no flag. Each one backs up, stops the server, runs
 `migrate --yes`, and starts the new release. A release without remote storage
 is refused.
+
+## Return to an earlier release
+
+If a deploy fails, the host restores the backup it took beforehand with the
+previous release and its settings, then starts that release. To go back later,
+deploy the earlier commit with `--restore NAME`, naming the backup uploaded
+before the upgrade. The host restores before it runs `migrate --yes`.
+
+When a newer release has changed the schema, that restore drops every table
+and builds the schema again. This takes about as long as the first build of
+the schema, and the site is down meanwhile.
+
+A restore that stops halfway leaves the server stopped. Run it again to finish:
+`deploy.sh restore NAME --yes` for the release now configured, or
+`deploy.sh deploy CHECKOUT --restore NAME --yes` for another. Both go ahead
+without a fresh backup, since the half-restored data can't be read.
 
 ## Move back
 

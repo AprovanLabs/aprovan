@@ -77,7 +77,8 @@ A deploy saves and uploads a backup, swaps the server, and waits for
 `/health`. If the new release fails, it restores that backup and the previous
 release. Migrations only go forward, so to return to an earlier commit later,
 deploy it with `--restore NAME`, naming the backup uploaded before the upgrade.
-That discards everything since.
+That discards everything since. On remote storage this can rebuild the schema.
+See [STORAGE.md](STORAGE.md#return-to-an-earlier-release).
 
 `serve` waits for DNS so that failed certificate requests don't use up Let's
 Encrypt's limits. No script here changes DNS.

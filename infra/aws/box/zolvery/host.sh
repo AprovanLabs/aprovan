@@ -70,6 +70,28 @@ capable() {
   [ "$rc" != 2 ] && [ "$rc" -lt 125 ]
 }
 
+# Replaces the data with backup $2, using the release that will run on it.
+# A release with `migrate` gets --rebuild-schema, so that it can replace a
+# remote schema a newer release left behind. The flag does nothing otherwise.
+# Older releases refuse it. Call this before any `migrate` of that release.
+refill() {
+  local img=$1 f=$2 rc=0
+  if capable "$img" ""; then
+    tool "$img" restore --yes --rebuild-schema <"$f" || rc=$?
+    # 2 means the arguments were refused before anything was read or changed.
+    [ "$rc" = 2 ] || return "$rc"
+    echo "zolvery: $img has no --rebuild-schema. Restoring without it" >&2
+  fi
+  tool "$img" restore --yes <"$f"
+}
+
+# True when a restore stopped halfway through replacing the data.
+cut_short() {
+  local vol
+  vol="$(docker volume inspect -f '{{.Mountpoint}}' zolvery_data 2>/dev/null)" || return 1
+  [ -e "$vol/.backup/swapping" ]
+}
+
 # Builds the remote schema while the server still runs locally, which saves
 # minutes of downtime. `migrate` refuses beside a local database, so it gets an
 # empty volume. Only for a cluster no server uses.
@@ -395,8 +417,9 @@ case "${1:-}" in
       # Nothing may change between the last backup and the move.
       [ "$move" = 0 ] || app stop
       resume() { [ "$move" = 0 ] || app up -d --wait --wait-timeout 120 || true; die "$1"; }
-      if [ "$was" = cloud ] && [ "$want" = local ] && [ -f "$in/restore.tar.gz" ] && ! saved="$(save "$old")"; then
-        # Leaving broken remote storage for a chosen backup must stay possible.
+      if [ "$was" = cloud ] && [ -f "$in/restore.tar.gz" ] && ! saved="$(save "$old")"; then
+        # Leaving broken remote storage, or finishing a restore cut short, must stay possible.
+        [ "$want" = local ] || cut_short || resume "could not back up the current data, so nothing changed"
         echo "zolvery: could not back up remote storage. Continuing with the chosen backup" >&2
         saved="" escape=1
       else
@@ -446,7 +469,7 @@ case "${1:-}" in
       # A copy left by an earlier rollback goes before the new one arrives.
       if [ "$move" = 1 ] && [ "$want" = cloud ] && [ -f leftover.at ]; then clear_leftover || return 1; fi
       if [ -n "$from" ]; then
-        app stop && tool "$new" restore --yes <"$from" || return 1
+        app stop && refill "$new" "$from" || return 1
       fi
       # Schema changes can outlast the wait for health below.
       [ "$want" = local ] || { app stop && tool "$new" migrate --yes </dev/null; } || return 1
@@ -470,13 +493,19 @@ case "${1:-}" in
     fi
     app logs --no-color --tail 30 >&2 || true
     app stop || true
+    [ "$escape" = 0 ] || [ "$move" = 1 ] ||
+      die "$new failed. The server is stopped. Deploy again with --restore $(cat "$in/restore.name" 2>/dev/null || echo NAME)"
     [ "$again" = 0 ] && [ "$escape" = 0 ] || die "$new failed. The move is still unfinished. Deploy with --storage and --restore $(cat moving)"
     if [ "$move" = 1 ] && [ "$want" = cloud ]; then abandon; fi
     undo
     VIA="$(live)"
     if [ -n "$old" ]; then
       # Migrations only go forward, so the old release needs the old data.
-      tool "$old" restore --yes <"$saved" || die "$new failed and its data could not be restored from $saved"
+      refill "$old" "$saved" || {
+        again_with="restore ${saved##*/} --yes"
+        [ ! -f moving ] || again_with="deploy CHECKOUT --storage $was --restore ${saved##*/} --yes"
+        die "$new failed and its data could not be restored from $saved. The server is stopped. To finish, run: deploy.sh $again_with"
+      }
       rm -f moving
       [ "$was" = local ] || forget_leftover
       app up -d --wait --wait-timeout 120 || die "$new failed and $old did not start again"
@@ -524,7 +553,7 @@ case "${1:-}" in
     if docker volume inspect zolvery_data >/dev/null 2>&1 && ! save "$img" >/dev/null; then
       echo "zolvery: the current data could not be saved" >&2
     fi
-    tool "$img" restore --yes <"$f" || die "the restore failed. The server is stopped"
+    refill "$img" "$f" || die "the restore failed. The server is stopped. Run the restore again to finish it"
     app up -d --wait --wait-timeout 120
     prune
     ;;
