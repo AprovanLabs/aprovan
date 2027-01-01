@@ -48,6 +48,8 @@ export interface Scope {
   file?: TypedFile;
   /** Block names imported by this file and its package. */
   imports?: Record<string, string>;
+  /** Asks for the computed outputs of this file's widgets. */
+  wantOutputs?: () => void;
   /** True inside an `Each` over data. */
   itemBound?: boolean;
 }
@@ -235,7 +237,9 @@ export function Holding({
     () => ({ ...defaults(doc.state), ...changed, ...held }),
     [doc.state, changed, held],
   );
-  const data = useData(docs, doc, path, controls, held_, outputs);
+  const [wanted, setWanted] = useState(false);
+  const wantOutputs = useCallback(() => setWanted(true), []);
+  const data = useData(docs, doc, path, controls, held_, outputs || wanted);
   const chain = within.join('\n');
   const scope = useMemo<Scope>(
     () => ({
@@ -249,9 +253,10 @@ export function Holding({
       within: chain ? chain.split('\n') : TOP,
       editing,
       imports,
+      wantOutputs,
       ...(held_ ? { file: held_ } : {}),
     }),
-    [docs, path, doc, controls, data, set, writer, chain, editing, imports, held_],
+    [docs, path, doc, controls, data, set, writer, chain, editing, imports, held_, wantOutputs],
   );
   return (
     <ScopeContext.Provider value={scope}>

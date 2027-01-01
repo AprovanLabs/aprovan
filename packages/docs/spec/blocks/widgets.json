@@ -1,0 +1,54 @@
+{
+  "Chart": {
+    "description": "A bar, line, or area chart of records.",
+    "body": "fallback",
+    "props": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "bar",
+            "line",
+            "area"
+          ]
+        },
+        "items": {
+          "type": "array"
+        },
+        "x": {
+          "type": "string"
+        },
+        "y": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "format": {
+          "enum": [
+            "text",
+            "number",
+            "integer",
+            "percent",
+            "usd",
+            "ratio"
+          ]
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

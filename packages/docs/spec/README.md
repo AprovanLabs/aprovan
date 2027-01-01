@@ -12,6 +12,7 @@ This is a draft. While the specification is at 0.x it may change. Documents writ
 - [Types and packages](types.md) describe typed files and `docpack.yaml`.
 - [Staged decks](slides.md) add a fixed stage, layouts, and themes to decks.
 - [Sheets](sheets.md) describes workbooks with formulas.
+- [Widgets](widgets.md) describes widget definitions, computed outputs, fallbacks, and `Chart`.
 
 ## 1. Files
 
@@ -75,7 +76,7 @@ Frontmatter is a YAML 1.2 mapping between `---` lines at the very start of the f
 
 A single string is accepted for `tags` and `links`. Every other key belongs to hosts and tools and must be preserved. Frontmatter that can't be read is reported and treated as empty.
 
-An `import` value starting with `./`, `../`, or `/` is a reference to a file. Other values, such as `@acme/charts#Chart`, name a package and are left to the host. Core block names can't be imported.
+An `import` value starting with `./`, `../`, or `/` is a reference to a file. Other values, such as `@acme/gauges#Gauge`, name a package and are left to the host. Core block names can't be imported.
 
 ## 4. Blocks
 

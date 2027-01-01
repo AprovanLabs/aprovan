@@ -156,6 +156,8 @@ const ready = matches({ bind: 'spikes', is: 'recall' }, valuesOf(next));
 
 ### Widget inputs
 
+`@aprovan/docs/widget-def` reads `export const widget` ([spec](spec/widgets.md)). Pass `define` to `widgets()` and add `WIDGET_RUNTIME` to those frames, or use `useSeat` in your own view. `widgetEvaluator(run)` plugs a sandbox into `loadAsync`.
+
 A widget declares the inputs people may change. `updateProps` saves a change to the saved variable a prop is bound to, or else rewrites the prop on the block or card.
 
 ```ts
@@ -369,7 +371,8 @@ Cards use the same `Views` as documents. Elements with a `choice` get a control,
 | Output and checks | `toPlain`, `validate` |
 | Hosting | `Host`, `callService`, `Saves`, `Saver`, `Writer`, `Rewrite` |
 | `/view` | `DocsProvider`, `Document`, `Deck`, `Embed`, `Excerpt`, `FileContent`, `DocScope`, `FileScope`, `Placed`, `ContextScope`, `TypedView`, `Nodes`, `BlockContent`, `useDocs`, `useScope`, `useSaver` |
-| `/widgets` | `widgets`, `blockCalls`, `Scheduler`, `Slots`, `Pause` |
+| `/widgets` | `widgets`, `useSeat`, `WidgetFallback`, `blockCalls`, `Scheduler`, `Slots`, `Pause` |
+| `/widget-def` | `readWidgetDef`, `widgetOf`, `prepareInputs`, `checkOutputs`, `editableOf`, `fallbackOf`, `widgetEvaluator`, `WIDGET_RUNTIME`, `chartOf` |
 | `/data` | `load`, `loadAsync`, `queryAsync`, `readAsync`, `loadFrom`, `loadSources`, `query`, `affects`, `snapshot`, `readData`, `select`, `passes`, `natural`, `countWords` |
 | `/edit` | `Editor`, `DeckEditor`, `preloadEditor` |
 | `/board` | `Board`, `BoardPreview`, `boards`, `setBoardAssets` |

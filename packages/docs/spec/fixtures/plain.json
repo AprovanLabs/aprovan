@@ -161,13 +161,13 @@
       "Secret.",
       ":::",
       "",
-      ":::Chart",
+      ":::Gauge",
       "Sales rose.",
       ":::",
       "",
-      "::Chart[Sales chart]",
+      "::Gauge[Sales chart]",
       "",
-      "::Chart"
+      "::Gauge"
     ],
     "expect": ["Sales rose.", "", "Sales chart"]
   },

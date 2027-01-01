@@ -417,6 +417,23 @@ function route(
   return { source: out, visit, held };
 }
 
+/** The inputs among `names` that `routeUpdate` would accept now. */
+export function writableOf(
+  block: Pick<Block, 'props'>,
+  names: string[],
+  o: { state: Record<string, unknown>; fixed: Iterable<string>; can: boolean; present?: boolean },
+): string[] {
+  if (!o.can) return [];
+  const fixed = new Set(o.fixed);
+  return names.filter((k) => {
+    const path = bindingOf(own(block.props, k));
+    if (path === undefined) return true;
+    const root = rootOf(path);
+    if (fixed.has(root)) return false;
+    return o.present || path === root || !Object.hasOwn(o.state, root);
+  });
+}
+
 /** `routeUpdate` on source text. */
 export function routeIn(
   path: string,

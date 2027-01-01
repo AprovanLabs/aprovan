@@ -21,7 +21,7 @@ import {
   type Props,
 } from '../json.js';
 import { anchor, describe } from '../outline.js';
-import { isBlock, parse, textOf, type Doc, type Node } from '../parse.js';
+import { blocksOf, isBlock, parse, textOf, type Doc, type Node } from '../parse.js';
 import { encodePath, formatRef, resolveRef } from '../refs.js';
 import {
   QUERY_KEYS,
@@ -35,6 +35,7 @@ import {
   defaults,
   lookup,
   namedBy,
+  placeholders,
   rootOf,
   toNumber,
   toText,
@@ -54,7 +55,7 @@ import { adapterFor, readFile, typedData } from '../typed/index.js';
 import { shellOf } from '../typed/model.js';
 import { builtinData, suffixType, typedStem } from '../typed/names.js';
 import type { Evaluation, Evaluator, Job, Placement, TypedFile } from '../typed/types.js';
-import { computes } from '../widgetdef/index.js';
+import { computes, outputKey } from '../widgetdef/index.js';
 import { natural, readData, select } from './read.js';
 
 export const LIMITS = {
@@ -460,7 +461,7 @@ function typedAt(run: Run, f: TypedFile, hash: string): Json {
 
 /** The widget job behind a placement, when its widget computes. */
 function widgetJob(run: Run, f: TypedFile, p: Placement, values: Props): Job | undefined {
-  if (!p.id || !run.snap.evaluates?.('widget')) return undefined;
+  if (!run.snap.evaluates?.('widget')) return undefined;
   const b = p.block;
   let ref: string | undefined;
   if (b.name === 'Embed') {
@@ -482,7 +483,12 @@ function widgetJob(run: Run, f: TypedFile, p: Placement, values: Props): Job | u
   const source = run.snap.text(t.path);
   if (source === undefined || !computes(source, p)) return undefined;
   run.files.add(t.path);
-  const { of: _, ...inputs } = propsOf(b, values);
+  const inputs = propsOf(b, values);
+  if (b.name === 'Embed') delete inputs['of'];
+  // A control that feeds this widget changes its result.
+  if (run.trail.length === 1)
+    for (const dep of reads(b.props))
+      if (Object.hasOwn(f.state, dep) && !f.state[dep]!.saved) run.uses.add(dep);
   return {
     key: `widget:${t.path}:${stamp(run, t.path, source)}:${revOf(JSON.stringify(inputs))}`,
     kind: 'widget',
@@ -509,7 +515,7 @@ function outputAt(run: Run, path: string, hash: string): Json | undefined {
   if (text === undefined || !text.includes(id!)) return undefined;
   const f = readFile(path, text);
   if (!f || f.type === 'whiteboard') return undefined;
-  const p = adapterFor(f).blocks(f).find((x) => x.id === id);
+  const p = id ? adapterFor(f).blocks(f).find((x) => x.id === id) : undefined;
   if (!p) return undefined;
   let values: Props;
   let at = run;
@@ -536,6 +542,7 @@ function reads(v: Json, out = new Set<string>()): Set<string> {
   if (typeof v === 'string') {
     const p = bindingOf(v);
     if (p) out.add(rootOf(p));
+    else for (const x of placeholders(v)) out.add(rootOf(x.path));
   } else if (Array.isArray(v)) v.forEach((x) => reads(x, out));
   else if (isProps(v)) Object.values(v).forEach((x) => reads(x, out));
   return out;
@@ -915,8 +922,10 @@ function runLoad(o: Opened, path: string, files: Snapshot, values: Props, shared
       for (const p of adapterFor(f).blocks(f)) {
         try {
           const job = widgetJob(run, f, p, run.values);
-          const v = job && outputsOf(run, job);
-          if (v) put(computed, p.id, v);
+          const e = job && evaluated(run, job);
+          // The placement shows its own failure. Only a limit is told here.
+          if (e && e.problems.includes(TOO_MUCH) && !run.problems.some((x) => x.message === TOO_MUCH)) run.warn(TOO_MUCH);
+          if (e) put(computed, outputKey(p.id, p.block), e.values);
         } catch (e) {
           run.warn(firstLine(e));
         }
@@ -963,6 +972,7 @@ export function evalCache(max = 200): EvalCache {
   };
 }
 
+const TOO_MUCH = 'There is too much to compute here';
 const failed = (why: string): Evaluation => ({ values: {}, read: () => null, problems: [why] });
 
 async function rounds<T>(files: Snapshot, o: EvalOptions, pass: (s: Snapshot, sh: Shared) => T): Promise<T> {
@@ -983,7 +993,7 @@ async function rounds<T>(files: Snapshot, o: EvalOptions, pass: (s: Snapshot, sh
     await Promise.all(
       [...shared.jobs.values()].map(async (job) => {
         if (n >= LIMITS.rounds || (job.kind === 'widget' && ++widgets > LIMITS.jobs)) {
-          here.set(job.key, failed('There is too much to compute here'));
+          here.set(job.key, failed(TOO_MUCH));
           return;
         }
         try {
@@ -1082,4 +1092,27 @@ export async function loadFrom(
         }),
       );
   }
+}
+
+/**
+ * Whether the placement `id` in a file reads data, derived values, or an
+ * item drawn from them. Undefined when the file has no such placement.
+ */
+export function boundAt(path: string, source: string, id: string): boolean | undefined {
+  const f = readFile(path, source);
+  if (!f) return undefined;
+  if (f.type === 'whiteboard') return false;
+  const a = adapterFor(f);
+  const p = a.blocks(f).find((x) => x.id === id);
+  if (!p) return undefined;
+  const names = new Set([...Object.keys(sourcesOf(shellOf(f))), ...(a.derives?.(f) ?? [])]);
+  const hit = (v: Json): boolean =>
+    [...reads(v)].some((n) => names.has(n) || (n !== 'item' && !Object.hasOwn(f.state, n) && Boolean(a.evaluates?.(f))));
+  if (hit(p.block.props)) return true;
+  if (!f.doc || !reads(p.block.props).has('item')) return false;
+  const all = blocksOf(f.doc.children);
+  const node = all.find((b) => b.id === id);
+  return Boolean(
+    node && all.some((b) => b.name === 'Each' && b.start <= node.start && b.end >= node.end && hit(b.props)),
+  );
 }

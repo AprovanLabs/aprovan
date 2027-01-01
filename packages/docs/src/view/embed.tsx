@@ -322,7 +322,7 @@ export function Embed({
   const bar = <div className="embed-head">{head}</div>;
   const frame = (inner: ReactNode): ReactNode => (
     <section
-      className="embed"
+      className={seat.context?.layout === 'box' ? 'embed boxed' : 'embed'}
       aria-label={`Embedded ${file.path}`}
     >
       {inner}

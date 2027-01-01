@@ -223,7 +223,7 @@ const fits = (v: Json, t: SchemaType): boolean =>
   t === 'integer' ? Number.isInteger(v) : typeOf(v) === t;
 
 /** Converts text from an attribute to the type a schema asks for. */
-function coerce(v: Json, s: Schema): Json {
+export function coerce(v: Json, s: Schema): Json {
   if (s.anyOf) {
     for (const alt of s.anyOf) {
       const c = coerce(v, alt);
