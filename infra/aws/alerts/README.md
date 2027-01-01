@@ -38,6 +38,15 @@ Add a webhook destination with the address from `alerts/alerts.sh url`. To try
 an alert without emailing anyone, use `alerts/alerts.sh url check` and read
 `alerts/alerts.sh status`.
 
+### Alerts on events
+
+Log alerts can't read events. For an event, use a PostHog destination
+filtered on the event and its threshold. It posts
+`{"alerts":[{"status":"firing","labels":{"alertname":"..."},"annotations":{"summary":"..."}}]}`
+to the same address and uses masking to send once per period.
+`zolvery-voice-cap` works this way: it fires once per Zolvery day when
+`today_cap_used` on `zolvery voice usage` passes 0.8.
+
 ## The relay
 
 PostHog's log alerts can't send email. The stack `aprovan-prd-use2-alerts` in
@@ -48,7 +57,7 @@ checks. Both stay inside the free tiers.
 ```bash
 alerts/alerts.sh setup --yes    # first run needs POSTHOG_PROJECT_TOKEN
 alerts/alerts.sh status
-alerts/alerts.sh rotate --yes   # then update every webhook in PostHog
+alerts/alerts.sh rotate --yes   # then update every webhook and destination in PostHog
 node --test alerts/relay.test.mjs
 ```
 

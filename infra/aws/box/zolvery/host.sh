@@ -333,8 +333,21 @@ vet() {
 }
 
 # The single-line keys deploy.sh manages: the flag and file name, then the setting.
-PLAIN_KEYS="ai:OPENROUTER_API_KEY flags:POSTHOG_SECRET_KEY"
-plain_label() { if [ "$1" = ai ]; then echo "AI game building"; else echo "Feature flag reading"; fi; }
+PLAIN_KEYS="ai:OPENROUTER_API_KEY flags:POSTHOG_SECRET_KEY metrics:POSTHOG_PROJECT_TOKEN"
+plain_label() {
+  case "$1" in
+    ai) echo "AI game building" ;;
+    flags) echo "Feature flag reading" ;;
+    metrics) echo "Voice usage reporting" ;;
+  esac
+}
+# How a key must start.
+plain_prefix() {
+  case "$1" in
+    flags) echo phs_ ;;
+    metrics) echo phc_ ;;
+  esac
+}
 # Sets key $2 in zolvery.env to $3, or removes it when empty.
 set_plain() {
   local f=$1
@@ -546,7 +559,7 @@ case "${1:-}" in
       if [ -f "$in/${k%%:*}" ]; then
         key="$(cat "$in/${k%%:*}")"
         [[ "$key" =~ ^[A-Za-z0-9_-]{0,200}$ ]] || { back; die "bad ${k#*:}"; }
-        [ "${k%%:*}" != flags ] || [[ -z "$key" || "$key" == phs_* ]] || { back; die "bad ${k#*:}"; }
+        [[ -z "$key" || "$key" == "$(plain_prefix "${k%%:*}")"* ]] || { back; die "bad ${k#*:}"; }
         set_plain zolvery.env "${k#*:}" "$key"
       elif [ -f "$in/zolvery.env" ]; then
         key="$(setting previous/zolvery.env "${k#*:}")"
