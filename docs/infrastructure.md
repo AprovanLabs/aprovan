@@ -63,6 +63,8 @@ Secrets use `/` instead of `-` to separate groups:
 - `docs-prd-use2-domain`: docs.aprovan.com
 - `aprovan-glb-billing`: A monthly AWS Budgets alert for the whole organization (`infra/aws/templates/billing.yml`, `us-east-2`). It emails when forecast spend passes $50 and when actual spend passes $50, $100, $500, and $1,000.
 - `aprovan-prd-use2-alerts`: Emails PostHog server health alerts (`infra/aws/alerts`)
+- `lahilo-prd-use2-web`: Static hosting for Lahilo (`infra/aws/lahilo`)
+- `lahilo-prd-use2-domain`: DNS record for the Lahilo site
 - `aprovan-prd-use2-core`: Shared Aprovan resources
 
 ### Legacy Stacks
@@ -72,7 +74,6 @@ Secrets use `/` instead of `-` to separate groups:
 - `Client-Production-Domain`: Domain registration for `aprovan.com`
 - `Docs-Production-Domain`: Domain registration for `docs.aprovan.com`
 - `Lotus-Production-Domain`: Domain registration for `lotus.aprovan.com`
-- `Lahilo-Production-Domain`: Domain registration for `lahilo.aprovan.com`
 - `Extron-Production-Domain`: Domain registration for `extron.aprovan.com`
 - `Lahilo-Production`: Lahilo
 

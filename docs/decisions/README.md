@@ -13,6 +13,7 @@ immutable; change course by superseding.
 | [0010](0010-alerts.md) | Free alerts: AWS Budgets for spending, PostHog for server health | accepted |
 | [0011](0011-rules-sandbox-bytecode-cache.md) | An optional bytecode cache for the rules sandbox | accepted |
 | [0012](0012-avian.md) | Avian, a standalone agent loop on Registry | accepted |
+| [0013](0013-lahilo-static-hosting.md) | Lahilo is a static site on its own CloudFront distribution | accepted |
 
 Decisions 0001 through 0004 covered the retired Chat app and remain at the
 `legacy-chat-final` tag.
