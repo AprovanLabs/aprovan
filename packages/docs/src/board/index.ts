@@ -40,3 +40,4 @@ export {
 export { showValue, type Answer, type Value } from '../answer.js';
 export { DocError } from '../types.js';
 export type { Conflict, Merged } from '../conflict.js';
+export { boardFrames, frameIn, type BoardFrame } from './frames.js';

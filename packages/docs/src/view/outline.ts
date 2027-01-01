@@ -1,3 +1,4 @@
+import { isStaged, readDeck } from '../deck/model.js';
 import { sections, slides, type Section, type Slide } from '../outline.js';
 import { isBlock, textOf, walk, type Doc, type Node } from '../parse.js';
 
@@ -56,9 +57,12 @@ export function partOf(
 ): Node[] {
   const gone = hiddenIn(doc.children, doc, hide);
   let nodes = doc.children.filter((n) => !gone.has(n));
-  const s = section
-    ? outlineOf(doc).sections.find((x) => x.id === section)
-    : undefined;
+  const staged = section && isStaged(doc) ? readDeck(doc)!.slides.find((x) => x.id === section && (x.stable || !x.heading)) : undefined;
+  const s = staged
+    ? { bodyStart: staged.heading?.end ?? staged.start, end: staged.end }
+    : section
+      ? outlineOf(doc).sections.find((x) => x.id === section)
+      : undefined;
   let hit: Node | undefined;
   if (section && !s)
     walk(doc.children, (n) => {

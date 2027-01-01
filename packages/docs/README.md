@@ -296,6 +296,17 @@ Controls bound to saved variables write through `host.files.write`, or through a
 
 A `Host` supplies files and navigation. `Views` adds what the app draws itself: `blocks` by name and `files` for kinds of files. The same views serve documents, decks, and whiteboards. `Overlays` attach a color, a mark, and trailing content to sections. `Saves` in the core keeps autosave and conflicts for open files. `parse(source, { lenient: true })` also reads unquoted lists and `::When` … `::`.
 
+### Staged decks
+
+A deck with a `deck` mapping in its frontmatter ([spec/slides.md](spec/slides.md)) is drawn by the same `<Deck>` on a fixed stage, with a presenter view and printing. `<DeckEditor>` from `@aprovan/docs/edit` takes the props of `<Editor>` and edits it slide by slide.
+
+```ts
+import { newDeck, patchFile, readDeck } from '@aprovan/docs';
+
+const source = patchFile('talk.slides.md', newDeck('Talk'), { set: [{ id: 'first', layout: 'split' }] });
+readDeck(source)?.slides.length;
+```
+
 ### Edit documents
 
 `@aprovan/docs/edit` is a block editor that loads on demand. Source nobody touched is saved exactly as written.
@@ -330,6 +341,7 @@ Cards use the same `Views` as documents. Elements with a `choice` get a control,
 | Files | `kindOf`, `extensionOf`, `stemOf`, `isMarkdown`, `isMedia`, `mediaType`, `revOf` |
 | References | `resolveRef`, `formatRef`, `encodePath`, `normalizePath`, `relativePath`, `refsOf`, `relink`, `followMoves`, `fileTree` |
 | Outline | `describe`, `sections`, `anchor`, `slides`, `slug` |
+| Decks | `readDeck`, `isStaged`, `newDeck`, `layoutOf`, `themeOf`, `designTokens`, `addSlide`, `setSlide`, `setLayout`, `moveSlide`, `duplicateSlide`, `removeSlide`, `setSlot`, `setDeck` |
 | Variables | `defaults`, `lookup`, `fill`, `format`, `resolveValue`, `bindingOf`, `misfit` |
 | Answers | `answers`, `setValue`, `setValues`, `showValue`, `valuesOf`, `matches` |
 | Widget inputs | `readEditable`, `updateProps`, `routeUpdate`, `routeIn` |
@@ -345,7 +357,7 @@ Cards use the same `Views` as documents. Elements with a `choice` get a control,
 | `/view` | `DocsProvider`, `Document`, `Deck`, `Embed`, `Excerpt`, `FileContent`, `DocScope`, `FileScope`, `Placed`, `ContextScope`, `TypedView`, `Nodes`, `BlockContent`, `useDocs`, `useScope`, `useSaver` |
 | `/widgets` | `widgets`, `blockCalls`, `Scheduler`, `Slots`, `Pause` |
 | `/data` | `load`, `loadAsync`, `queryAsync`, `readAsync`, `loadFrom`, `loadSources`, `query`, `affects`, `snapshot`, `readData`, `select`, `passes`, `natural`, `countWords` |
-| `/edit` | `Editor`, `preloadEditor` |
+| `/edit` | `Editor`, `DeckEditor`, `preloadEditor` |
 | `/board` | `Board`, `BoardPreview`, `boards`, `setBoardAssets` |
 | `/vite` | `boardAssets` |
 | `/extensions` | `readExtension`, `readManifest`, `viewFor`, `prepareView`, `writeMeta`, `createPath`, `fromTemplate`, `viewCalls`, `EXTENSION_RUNTIME` |

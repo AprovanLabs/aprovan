@@ -1,12 +1,16 @@
 import {
   lazy,
+  useContext,
   Suspense,
   useEffect,
   useRef,
   useState,
   type ReactNode,
 } from 'react';
-import { kindIn, type FileView } from '../view/context.js';
+import { frameIn } from '../board/frames.js';
+import { live, readBoard } from '../board/model.js';
+import { kindIn, type FileProps, type FileView } from '../view/context.js';
+import { Layer, Staging, type WidgetContext } from '../view/placed.js';
 import { Guard } from '../view/parts.js';
 import type { BoardProps } from './types.js';
 
@@ -40,10 +44,24 @@ const LazyPreview = lazy(() =>
   load(() => import('./preview.js')).then((m) => ({ default: m.Preview })),
 );
 
-/** A still picture of a whiteboard, drawn once it nears the screen. */
-export function BoardPreview(props: { path: string; text: string }): ReactNode {
+const LazyFrame = lazy(() =>
+  load(() => import('./frame.js')).then((m) => ({ default: m.Frame })),
+);
+
+/** A still picture of a whiteboard, or of one of its frames, drawn once it nears the screen. */
+export function BoardPreview({
+  frame,
+  context,
+  ...props
+}: {
+  path: string;
+  text: string;
+  frame?: string;
+  context?: Partial<WidgetContext>;
+}): ReactNode {
   const box = useRef<HTMLDivElement>(null);
-  const [near, setNear] = useState(false);
+  const still = useContext(Staging) === 'still';
+  const [near, setNear] = useState(still);
   useEffect(() => {
     if (near || !box.current) return;
     const io = new IntersectionObserver(
@@ -67,7 +85,15 @@ export function BoardPreview(props: { path: string; text: string }): ReactNode {
           }
         >
           <Suspense fallback={wait}>
-            <LazyPreview {...props} />
+            {frame ? (
+              <LazyFrame
+                {...props}
+                frame={frame}
+                context={context}
+              />
+            ) : (
+              <LazyPreview {...props} />
+            )}
           </Suspense>
         </Guard>
       ) : (
@@ -106,13 +132,27 @@ export function Board(props: BoardProps): ReactNode {
   );
 }
 
+function Embedded({ file, text, hash, context, layer }: FileProps): ReactNode {
+  let frame = hash;
+  // Outside a slide, a fragment naming something else shows the whole board.
+  if (hash && !context) {
+    const d = readBoard(text);
+    if (d && !frameIn(live(d) as { id: string; type: string }[], hash)) frame = undefined;
+  }
+  return (
+    <Layer.Provider value={layer}>
+      <BoardPreview
+        path={file.path}
+        text={text}
+        frame={frame}
+        context={context}
+      />
+    </Layer.Provider>
+  );
+}
+
 /** Shows embedded whiteboards. Add it to `views.files`. */
 export const boards: FileView = {
   shows: (f) => kindIn(f) === 'whiteboard',
-  render: ({ file, text }) => (
-    <BoardPreview
-      path={file.path}
-      text={text}
-    />
-  ),
+  render: Embedded,
 };

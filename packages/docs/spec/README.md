@@ -10,6 +10,7 @@ This is a draft. While the specification is at 0.x it may change. Documents writ
 - [core-blocks.json](core-blocks.json) lists the core blocks and their props.
 - [Fixtures](fixtures/) pair input with expected output.
 - [Types and packages](types.md) describe typed files and `docpack.yaml`.
+- [Staged decks](slides.md) add a fixed stage, layouts, and themes to decks.
 
 ## 1. Files
 

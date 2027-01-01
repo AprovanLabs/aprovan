@@ -1,0 +1,28 @@
+{
+  "size": [1280, 720],
+  "slides": [
+    { "id": "launch-review", "layout": "title", "number": 1, "areas": [{ "slot": "main", "rect": [88, 408, 1104, 232] }] },
+    {
+      "id": "spend",
+      "layout": "split",
+      "number": 2,
+      "areas": [
+        { "slot": "main", "rect": [88, 176, 524, 472] },
+        { "id": "chart", "slot": "right", "rect": [668, 176, 524, 472] }
+      ]
+    },
+    {
+      "id": "model",
+      "layout": "blank",
+      "number": 3,
+      "background": "#101828",
+      "areas": [
+        { "slot": "main", "rect": [88, 64, 1104, 584] },
+        { "id": "warning", "rect": [840, 280, 360, 160] }
+      ]
+    },
+    { "id": "backup", "layout": "content", "number": 0, "areas": [{ "slot": "main", "rect": [88, 176, 1104, 472] }] }
+  ],
+  "refs": ["../design/design.md", "assets/logo.png"],
+  "theme": { "scheme": "dark", "background": "#0f172a", "text": "#f8fafc", "accent": "#38bdf8", "muted": "#38bdf8" }
+}

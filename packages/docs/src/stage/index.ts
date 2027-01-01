@@ -1,6 +1,5 @@
-// Views for staged decks. The slides slice fills this in.
-import type { ReactNode } from 'react';
-import type { BlockProps, FileView } from '../view/context.js';
+// Views for staged decks.
+import type { FileView } from '../view/context.js';
 
-export const STAGE_VIEWS: Record<string, (p: BlockProps) => ReactNode> = {};
+export { STAGE_VIEWS } from './blocks.js';
 export const stageViews: FileView[] = [];

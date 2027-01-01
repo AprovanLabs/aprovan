@@ -1,5 +1,7 @@
 // One way to show a file inside another, used by documents and whiteboards.
 import { createElement, useContext, useMemo, type ReactNode } from 'react';
+import { isStaged } from '../deck/model.js';
+import { SlideEmbed } from '../stage/embed.js';
 import { BUILTIN_FILES } from './builtin.js';
 import { Layer, Seated, type Seating } from './placed.js';
 import { TypedView } from './placement.js';
@@ -169,6 +171,21 @@ export function FileContent({
       place,
       layer,
     });
+  if (kind === 'deck' && isStaged(docs.read(text)))
+    return (
+      <DocScope
+        doc={version!}
+        path={file.path}
+        within={within}
+      >
+        <SlideEmbed
+          doc={docs.read(text)}
+          path={file.path}
+          title={titleOf(file)}
+          hash={hash}
+        />
+      </DocScope>
+    );
   if (isMarkdown(kind))
     return (
       <Excerpt
@@ -207,6 +224,21 @@ function Body({
   if (!version) return <Muted>{error ?? 'Loading…'}</Muted>;
   const doc = docs.read(version.text);
   const title = titleOf(file);
+  if (kindIn(file) === 'deck' && isStaged(doc))
+    return (
+      <DocScope
+        doc={version}
+        path={file.path}
+        within={within}
+      >
+        <SlideEmbed
+          doc={doc}
+          path={file.path}
+          title={title}
+          hash={hash}
+        />
+      </DocScope>
+    );
   if (kindIn(file) === 'deck' && !hash)
     return (
       <DocScope
@@ -339,6 +371,7 @@ export function Embed({
             inputs={inputs}
             update={update}
             within={within}
+            {...(layer ? { layer } : {})}
           />
         </Seated.Provider>
       </>,

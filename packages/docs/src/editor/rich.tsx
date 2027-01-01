@@ -59,6 +59,8 @@ import type { Selection as Picked } from './types.js';
 export interface RichHandle {
   reset: (doc: JSONContent) => void;
   focus: () => void;
+  /** Adds a block after the caret. */
+  insert?: (label: string, source: string) => void;
 }
 
 type Insert = (source: string) => void;
@@ -91,6 +93,10 @@ interface Props {
   embed?: Embedding;
   actions?: (selected: Picked) => ReactNode;
   ref?: Ref<RichHandle>;
+  /** Names the text being edited. */
+  label?: string;
+  /** Edits part of a slide, where a `##` heading would start another. */
+  part?: boolean;
 }
 
 // ---- Slash menu ----
@@ -251,7 +257,15 @@ function extra(embed: Props['embed'], views: Views, how: Reading): Block[] {
   ];
 }
 
-function slashAt(state: EditorState, more: Block[]): Slash | null {
+const PART_BLOCKS = BLOCKS.filter(
+  (b) => b.label !== 'Heading 1' && b.label !== 'Heading 2',
+);
+
+function slashAt(
+  state: EditorState,
+  more: Block[],
+  base: Block[] = BLOCKS,
+): Slash | null {
   const { selection } = state;
   const { $from } = selection;
   if (!selection.empty || $from.parent.type.name !== 'paragraph') return null;
@@ -267,7 +281,7 @@ function slashAt(state: EditorState, more: Block[]): Slash | null {
   if (!m) return null;
   const q = m[1].toLowerCase();
   const named = (b: Block): boolean => b.label.toLowerCase().includes(q);
-  const items = [...BLOCKS, ...($from.depth === 1 ? more : [])]
+  const items = [...base, ...($from.depth === 1 ? more : [])]
     .filter((b) => `${b.label} ${b.words}`.toLowerCase().includes(q))
     .sort((a, b) => Number(named(b)) - Number(named(a)));
   return items.length
@@ -524,6 +538,11 @@ function Tool({
   );
 }
 
+function scaleOf(box: HTMLElement, r: DOMRect): number {
+  const k = box.offsetWidth ? r.width / box.offsetWidth : 1;
+  return Math.abs(k - 1) < 0.01 || k <= 0 ? 1 : k;
+}
+
 function place(
   editor: Editor,
   box: HTMLElement,
@@ -533,12 +552,15 @@ function place(
   const a = editor.view.coordsAtPos(from);
   const b = editor.view.coordsAtPos(to);
   const r = box.getBoundingClientRect();
-  const mid = a.top === b.top ? (a.left + b.left) / 2 : a.left + 80;
+  // Inside a scaled slide, screen pixels and layout pixels differ.
+  const k = scaleOf(box, r);
+  const width = r.width / k;
+  const mid = (a.top === b.top ? (a.left + b.left) / 2 - r.left : a.left - r.left + 80) / k;
   return {
-    left: Math.max(0, Math.min(mid - r.left - 110, r.width - 290)),
-    top: a.top - r.top,
-    below: b.bottom - r.top,
-    x: Math.max(0, Math.min(a.left - r.left, r.width - 220)),
+    left: Math.max(0, Math.min(mid - 110, width - 290)),
+    top: (a.top - r.top) / k,
+    below: (b.bottom - r.top) / k,
+    x: Math.max(0, Math.min((a.left - r.left) / k, width - 220)),
     up: b.bottom + 320 > window.innerHeight && a.top > 360,
   };
 }
@@ -671,6 +693,21 @@ export function Rich(props: Props): ReactNode {
       },
       addProseMirrorPlugins() {
         return [
+          ...(props.part
+            ? [
+                new Plugin({
+                  appendTransaction: (trs, _old, state) => {
+                    if (!trs.some((t) => t.docChanged)) return null;
+                    const tr = state.tr;
+                    state.doc.forEach((n, at) => {
+                      if (n.type.name === 'heading' && n.attrs.level === 2)
+                        tr.setNodeMarkup(at, undefined, { ...n.attrs, level: 3 });
+                    });
+                    return tr.docChanged ? tr : null;
+                  },
+                }),
+              ]
+            : []),
           new Plugin<DecorationSet>({
             key: liveKey,
             state: {
@@ -730,7 +767,7 @@ export function Rich(props: Props): ReactNode {
         class: 'prose',
         role: 'textbox',
         'aria-multiline': 'true',
-        'aria-label': 'Page content',
+        'aria-label': props.label ?? 'Page content',
       },
       scrollMargin: { top: 60, bottom: 120, left: 0, right: 0 },
       scrollThreshold: { top: 40, bottom: 110, left: 0, right: 0 },
@@ -881,6 +918,7 @@ export function Rich(props: Props): ReactNode {
           );
       },
       focus: () => editor.commands.focus('end'),
+      insert: (label, source) => insertBlock(editor, raw(label, source)),
     }),
     [editor],
   );
@@ -981,7 +1019,11 @@ export function Rich(props: Props): ReactNode {
     editor,
     selector: ({ editor: e }) => {
       const { selection } = e.state;
-      const slash = slashAt(e.state, more);
+      const slash = slashAt(
+          e.state,
+          more,
+          latest.current.part ? PART_BLOCKS : BLOCKS,
+        );
       return {
         from: selection.from,
         to: selection.to,
@@ -1081,8 +1123,9 @@ export function Rich(props: Props): ReactNode {
         const el = editor.view.nodeDOM($from.before(d));
         if (el instanceof HTMLElement)
           tableTop =
-            el.getBoundingClientRect().top -
-            box.current!.getBoundingClientRect().top;
+            (el.getBoundingClientRect().top -
+              box.current!.getBoundingClientRect().top) /
+            scaleOf(box.current!, box.current!.getBoundingClientRect());
       }
   }
 
@@ -1201,7 +1244,7 @@ export function Rich(props: Props): ReactNode {
               <Tool
                 label="Heading"
                 icon={Heading2}
-                run={() => c().toggleHeading({ level: 2 }).run()}
+                run={() => c().toggleHeading({ level: props.part ? 3 : 2 }).run()}
               />
               <Tool
                 label="Bulleted list"

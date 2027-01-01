@@ -1,0 +1,66 @@
+{
+  "Slide": {
+    "description": "Sets the layout, background, and visibility of a slide.",
+    "body": "none",
+    "forms": [
+      "leaf"
+    ],
+    "props": {
+      "type": "object",
+      "properties": {
+        "layout": {
+          "enum": [
+            "title",
+            "section",
+            "content",
+            "split",
+            "full",
+            "blank"
+          ]
+        },
+        "background": {
+          "type": "string",
+          "format": "ref",
+          "description": "A #rrggbb color or an image."
+        },
+        "hidden": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "Area": {
+    "description": "Places content in a slot of a slide, or at a rectangle on its stage.",
+    "body": "content",
+    "forms": [
+      "container"
+    ],
+    "props": {
+      "type": "object",
+      "properties": {
+        "slot": {
+          "enum": [
+            "main",
+            "right"
+          ]
+        },
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "w": {
+          "type": "number",
+          "minimum": 1
+        },
+        "h": {
+          "type": "number",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

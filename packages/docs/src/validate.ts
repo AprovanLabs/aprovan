@@ -9,7 +9,9 @@ import {
   readsVariable,
   type BlockDefs,
 } from './blocks.js';
+import { deckSettings, readDeck } from './deck/model.js';
 import { asDoc } from './edit.js';
+import { kindOf } from './files.js';
 import { isProps, own, type Json, type Props } from './json.js';
 import { refsOf } from './links.js';
 import type { Span } from './markdown.js';
@@ -271,6 +273,11 @@ export function validate(
   visit(doc.children, base, false);
 
   const from = options.path ?? '';
+  if (options.path !== undefined && kindOf(from) === 'deck' && own(doc.meta, 'deck') !== undefined) {
+    const deck = readDeck(doc);
+    if (deck) out.push(...deck.problems);
+    else deckSettings(doc, out);
+  }
   for (const r of refsOf(doc, options)) {
     const t = resolveRef(from, r.ref);
     const hit = options.tree?.locate(from, r.ref);
