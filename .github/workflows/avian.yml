@@ -1,0 +1,42 @@
+name: Avian
+
+# Builds the Avian image and starts it. Releases are cut by hand with
+# `pnpm --filter @aprovan/avian release --yes`.
+
+on:
+  pull_request:
+    paths: &paths
+      - "packages/avian/**"
+      - ".github/workflows/avian.yml"
+  push:
+    branches: [main]
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: avian-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f packages/avian/Dockerfile -t avian:local .
+      - run: docker run --rm avian:local demo
+      - name: Serve with Compose
+        working-directory: packages/avian/deploy
+        run: |
+          docker network create aprovan-workspace_inside
+          docker compose -f compose.yml -f compose.workspace.yml config --quiet
+          docker compose up -d --no-build
+          for i in $(seq 30); do curl -fs http://127.0.0.1:4100/health && break; sleep 1; done
+          token=$(docker compose exec -T avian cat /data/token)
+          curl -fs -H "authorization: Bearer $token" http://127.0.0.1:4100/capabilities
+          docker compose exec -T avian avian bots set smoke
+          curl -fs -H "authorization: Bearer $token" http://127.0.0.1:4100/bots | grep smoke
+          docker compose down -v

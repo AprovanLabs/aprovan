@@ -620,8 +620,10 @@ export async function main(given: string[]): Promise<void> {
     const usd = amount(env.AVIAN_BUDGET_USD);
     const calls = amount(env.AVIAN_MAX_CALLS);
     const price = amount(env.AVIAN_PRICE_PER_MTOK);
+    const concurrency = Number(env.AVIAN_CONCURRENCY) || undefined;
     const home = await openAvian({
       dir,
+      ...(concurrency ? { concurrency } : {}),
       spend: {
         ...(usd !== undefined ? { usd } : {}),
         ...(calls !== undefined ? { calls } : {}),

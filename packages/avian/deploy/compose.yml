@@ -1,0 +1,31 @@
+# Avian on its own. From this folder:
+#   docker compose up -d --build
+#   docker compose exec -e AVIAN_KEY avian avian connect openrouter
+name: avian
+
+services:
+  avian:
+    image: ${AVIAN_IMAGE:-avian:local}
+    build:
+      context: ../../..
+      dockerfile: packages/avian/Dockerfile
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 256
+    mem_limit: ${AVIAN_MEMORY:-768m}
+    stop_grace_period: 20s
+    env_file:
+      - path: avian.env
+        required: false
+    ports: ['127.0.0.1:${AVIAN_HOST_PORT:-4100}:4100']
+    volumes: [data:/data]
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: '3' }
+
+volumes:
+  data: {}

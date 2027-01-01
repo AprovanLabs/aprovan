@@ -1,0 +1,14 @@
+# Joins Avian to the network of a self-hosted Aprovan Workspace:
+#   docker compose -f compose.yml -f compose.workspace.yml up -d
+# Workspace reaches Avian at http://avian:4100, and Avian reaches
+# Workspace at http://coordinator:4310.
+services:
+  avian:
+    environment:
+      AVIAN_PRIVATE_ORIGINS: ${AVIAN_PRIVATE_ORIGINS:-http://coordinator:4310}
+    networks: [default, workspace]
+
+networks:
+  workspace:
+    external: true
+    name: ${WORKSPACE_NETWORK:-aprovan-workspace_inside}
