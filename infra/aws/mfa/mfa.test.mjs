@@ -182,7 +182,7 @@ test("rehearsal stays out of production", () => {
   assert.throws(() => w.c({ rehearse: "us-east-2_y" }), /mfa-rehearsal/);
   w.pool.Name = "mfa-rehearsal";
   setup(w.c({ rehearse: "us-east-2_y", origin: "http://localhost:3000" }), true, quiet, ["a"]);
-  assert.deepEqual(Object.keys(w.params), ["/aprovan/rehearsal/us-east-2_y/laurelin-client-id"]);
+  assert.deepEqual(Object.keys(w.params), ["/aprovan/tst/laurelin/rehearsal-us-east-2-y-client-id"]);
   assert.deepEqual(w.clients.at(-1).CallbackURLs, ["http://localhost:3000/auth/callback"]);
 });
 

@@ -6,29 +6,31 @@ import type { Construct } from "constructs";
 export interface CiStackProps extends StackProps {
   environmentName: string;
   names: Namer;
-  /**
-   * GitHub repositories (owner/name) allowed to assume the deploy role. Each is
-   * matched against the OIDC `sub` claim as `repo:<owner>/<name>:*`.
-   */
-  repositories: string[];
+  /** The shared aprovan.com distribution, which lives in another region. */
+  distributionId: string;
 }
 
 const GITHUB_OIDC_URL = "https://token.actions.githubusercontent.com";
 
+// Only workflows on Registry's main branch. GitHub may send either the
+// classic subject or the one with immutable ids.
+const SUBJECTS = [
+  "repo:AprovanLabs/registry:ref:refs/heads/main",
+  "repo:AprovanLabs@98067664/registry@1194733705:ref:refs/heads/main",
+];
+
 /**
- * GitHub Actions OIDC provider and the deploy role sibling repos assume to ship
- * their web/infra from CI — no long-lived AWS keys. The role is intentionally
- * scoped to what the registry deploy scripts need:
- *   - sync the static site into the shared aprovan.com bucket + invalidate it
- *   - read the SSM discovery/identity parameters
- *   - drive `cdk deploy` through the CDK bootstrap roles
+ * GitHub Actions OIDC provider and the role Registry's workflows assume. It
+ * can publish the Registry site under `registry/` and read Registry's test
+ * credentials. Every other SSM parameter is out of its reach, so secrets can
+ * live under `/aprovan/`.
  */
 export class CiStack extends Stack {
   readonly deployRole: iam.Role;
 
   constructor(scope: Construct, id: string, props: CiStackProps) {
     super(scope, id, props);
-    const { environmentName, names, repositories } = props;
+    const { environmentName, names, distributionId } = props;
     const { account } = this;
 
     const provider = new iam.OpenIdConnectProvider(this, "GitHubOidc", {
@@ -36,57 +38,36 @@ export class CiStack extends Stack {
       clientIds: ["sts.amazonaws.com"],
     });
 
-    // Newer GitHub repos emit immutable org/repo IDs in `sub`
-    // (repo:ORG@ORG_ID/NAME@REPO_ID:...), which do not match classic
-    // repo:ORG/NAME:* patterns. Allow both forms.
-    const subjectPatterns = [
-      ...repositories.map((repo) => `repo:${repo}:*`),
-      ...repositories.flatMap((repo) => {
-        const [owner, name] = repo.split("/");
-        if (!owner || !name) return [];
-        // Known IDs for AprovanLabs repos that already emit immutable subs.
-        const known: Record<string, string> = {
-          "AprovanLabs/aprovan": "repo:AprovanLabs@98067664/aprovan@1314502878:*",
-          "AprovanLabs/registry": "repo:AprovanLabs@98067664/registry@1194733705:*",
-        };
-        const key = `${owner}/${name}`;
-        return known[key] ? [known[key]] : [];
-      }),
-    ];
-
     const principal = new iam.OpenIdConnectPrincipal(provider, {
       StringEquals: {
         "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
-      },
-      StringLike: {
-        "token.actions.githubusercontent.com:sub": subjectPatterns,
+        "token.actions.githubusercontent.com:sub": SUBJECTS,
       },
     });
 
-    const webBucketName = names.global("web");
+    const webBucket = `arn:aws:s3:::${names.global("web")}`;
 
     this.deployRole = new iam.Role(this, "RegistryDeployRole", {
       roleName: names.regional("registry-deploy"),
       description:
-        "Assumed by GitHub Actions to deploy the registry web app + infra",
+        "Assumed by GitHub Actions to deploy the registry web app and run its nightly checks",
       assumedBy: principal,
     });
 
-    // Static site → shared aprovan.com bucket.
+    // Static site → registry/ in the shared aprovan.com bucket.
     this.deployRole.addToPolicy(
       new iam.PolicyStatement({
-        sid: "SyncWebBucket",
-        actions: [
-          "s3:PutObject",
-          "s3:DeleteObject",
-          "s3:GetObject",
-          "s3:GetBucketLocation",
-          "s3:ListBucket",
-        ],
-        resources: [
-          `arn:aws:s3:::${webBucketName}`,
-          `arn:aws:s3:::${webBucketName}/*`,
-        ],
+        sid: "SyncRegistrySite",
+        actions: ["s3:PutObject", "s3:DeleteObject", "s3:GetObject"],
+        resources: [`${webBucket}/registry/*`],
+      }),
+    );
+    this.deployRole.addToPolicy(
+      new iam.PolicyStatement({
+        sid: "ListRegistrySite",
+        actions: ["s3:ListBucket"],
+        resources: [webBucket],
+        conditions: { StringLike: { "s3:prefix": ["registry/", "registry/*"] } },
       }),
     );
 
@@ -98,32 +79,41 @@ export class CiStack extends Stack {
           "cloudfront:CreateInvalidation",
           "cloudfront:GetInvalidation",
         ],
-        resources: [`arn:aws:cloudfront::${account}:distribution/*`],
-      }),
-    );
-
-    // Discovery + shared identity parameters the deploy scripts read, plus the
-    // CDK bootstrap version parameter the CLI checks.
-    // Get for discovery; Put so CI can pin /aprovan/<env>/workspace/image
-    // before `cdk deploy` (scripts/deploy-infra.sh).
-    this.deployRole.addToPolicy(
-      new iam.PolicyStatement({
-        sid: "ReadDeployParameters",
-        actions: ["ssm:GetParameter", "ssm:GetParameters", "ssm:PutParameter"],
         resources: [
-          `arn:aws:ssm:*:${account}:parameter/aprovan/*`,
-          `arn:aws:ssm:*:${account}:parameter/cdk-bootstrap/*`,
+          `arn:aws:cloudfront::${account}:distribution/${distributionId}`,
         ],
       }),
     );
 
-    // `cdk deploy` performs all privileged actions by assuming the bootstrap
-    // roles, so the CI role only needs to assume those.
+    const parameter = (region: string, path: string) =>
+      `arn:aws:ssm:${region}:${account}:parameter/aprovan/${path}`;
+    const webParameters = ["bucket", "distribution-id"].map((name) =>
+      parameter("us-east-1", `${environmentName}/web/${name}`),
+    );
+    const testCredentials = parameter(this.region, "tst/registry/utdk/*");
+
     this.deployRole.addToPolicy(
       new iam.PolicyStatement({
-        sid: "AssumeCdkBootstrapRoles",
-        actions: ["sts:AssumeRole", "sts:TagSession"],
-        resources: [`arn:aws:iam::${account}:role/cdk-hnb659fds-*`],
+        sid: "ReadWebParameters",
+        actions: ["ssm:GetParameter"],
+        resources: webParameters,
+      }),
+    );
+    // Read by packages/utdk-e2e in the registry repo.
+    this.deployRole.addToPolicy(
+      new iam.PolicyStatement({
+        sid: "ReadTestCredentials",
+        actions: ["ssm:GetParameter", "ssm:GetParameters"],
+        resources: [testCredentials],
+      }),
+    );
+    // Keeps a later, broader grant from exposing other parameters.
+    this.deployRole.addToPolicy(
+      new iam.PolicyStatement({
+        sid: "NoOtherParameters",
+        effect: iam.Effect.DENY,
+        actions: ["ssm:*"],
+        notResources: [...webParameters, testCredentials],
       }),
     );
 

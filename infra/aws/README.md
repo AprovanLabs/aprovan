@@ -6,7 +6,10 @@ This CDK app owns what the Aprovan sites share.
 | --- | --- | --- |
 | `main` | `aprovan-prd-use2-main` | Cognito user pool, shared sign-in client, identity tables, `/aprovan/prd/env` |
 | `web` | `aprovan-prd-glb-web` | CloudFront distribution and the shared web bucket |
-| `ci` | `aprovan-prd-use2-ci` | Deploy role that GitHub Actions assumes |
+| `ci` | `aprovan-prd-use2-ci` | Role that Registry's workflows on `main` assume |
+
+[Naming conventions](../../docs/infrastructure.md) apply to every resource
+and SSM parameter.
 
 The shared box ([box/README.md](box/README.md)) and MFA setup
 ([mfa/README.md](mfa/README.md)), alerts ([alerts/README.md](alerts/README.md)),
@@ -38,6 +41,8 @@ stack and asks before applying. Both refuse when the stack doesn't exist.
   `/aprovan/prd/lab/function-url` in `us-east-1`. Every Lab publish rewrites those routes with
   `configure-cloudfront-lab-gate.sh` in the experiments repo, so change both
   together.
+- `ci` names the distribution by id. Update it if the distribution is ever
+  replaced.
 - After a deploy, check the homepage, `/lab/`, and `/api/lab/`.
 
 ## Sign-in pages

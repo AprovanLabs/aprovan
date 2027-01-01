@@ -104,7 +104,8 @@ aws cognito-idp admin-add-user-to-group --user-pool-id "$POOL" \
 
 Keep the name `mfa-rehearsal`, the only one `--rehearse` accepts. Then run
 each command with `--rehearse "$POOL"`. The recorded client id goes
-under `/aprovan/rehearsal/`.
+to `/aprovan/tst/laurelin/rehearsal-<pool>-client-id`, with the pool id in
+lowercase and hyphens.
 
 ```bash
 mfa() { node infra/aws/mfa/mfa.mjs "$@" --rehearse "$POOL" --origin http://localhost:3000; }
@@ -123,7 +124,7 @@ mfa reset you@example.com --yes
 mfa rollback --yes
 aws cognito-idp delete-user-pool-domain --user-pool-id "$POOL" --domain "$DOMAIN"
 aws cognito-idp delete-user-pool --user-pool-id "$POOL"
-aws ssm delete-parameter --name "/aprovan/rehearsal/$POOL/laurelin-client-id"
+aws ssm delete-parameter --name "/aprovan/tst/laurelin/rehearsal-$(tr 'A-Z_' 'a-z-' <<<"$POOL")-client-id"
 ```
 
 ## Recover

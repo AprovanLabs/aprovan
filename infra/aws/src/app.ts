@@ -26,18 +26,10 @@ new WebStack(app, names.global("web"), {
   ...shared,
 });
 
-const deployRepositories = (
-  process.env["DEPLOY_REPOSITORIES"] ??
-  "AprovanLabs/aprovan,AprovanLabs/registry"
-)
-  .split(",")
-  .map((repo) => repo.trim())
-  .filter(Boolean);
-
 new CiStack(app, names.regional("ci"), {
   env,
   ...shared,
-  repositories: deployRepositories,
+  distributionId: "EB7K1CRX3HQ2W",
 });
 
 for (const stack of app.node.children.filter(cdk.Stack.isStack)) {
