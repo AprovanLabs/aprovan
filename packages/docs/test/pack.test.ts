@@ -78,6 +78,23 @@ describe('packages', () => {
     expect(r.manifest.title).toBe('p');
   });
 
+  it('carries sheets and decks', async () => {
+    const fixture = (p: string): string =>
+      readFileSync(new URL(`../spec/fixtures/${p}`, import.meta.url), 'utf8');
+    const r = await importPack(
+      await make({
+        'p/budget.sheet.yaml': fixture('sheets/budget.sheet.yaml'),
+        'p/review.slides.md': fixture('slides/review.slides.md'),
+      }),
+      { newId: () => 'fresh1' },
+    );
+    expect(r.skipped).toEqual([]);
+    const text = (p: string): string => r.files.find((f) => f.path === p)!.content as string;
+    expect(text('budget.sheet.yaml')).toContain('id: fresh1');
+    expect(text('budget.sheet.yaml')).toContain('=SUM(Costs!C:C)');
+    expect(parse(text('review.slides.md')).meta['id']).toBe('fresh1');
+  });
+
   it('refuses unsafe archives', async () => {
     const z = await make({ 'p/a.md': 'hello '.repeat(200) });
     const no = (x: Uint8Array, why: string) => expect(unzip(x, PACK_LIMITS)).rejects.toThrow(why);
