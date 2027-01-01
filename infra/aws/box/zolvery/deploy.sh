@@ -16,13 +16,13 @@ REGION=us-east-2 # pragma: allowlist secret
 STACK=prd-use2-zolvery-backups
 DOMAIN=zolvery.com
 IP_NAME=prd-use2-box-ip
-AI_PARAM=/aprovan/prd/zolvery/open-router-api-key # pragma: allowlist secret
+# Shared with other apps.
+AI_PARAM=/aprovan/prd/shared/openrouter-api-key # pragma: allowlist secret
 FLAGS_PARAM=/aprovan/prd/zolvery/posthog-secret-key # pragma: allowlist secret
 # The write-only project token that alerts share. See ../../alerts/README.md.
 METRICS_PARAM=/aprovan/prd/alerts/posthog-token # pragma: allowlist secret
-# Outside the prefix the website deploy role can read.
 # Each Apple key is NAME-key-id and NAME-private-key here.
-APPLE_PARAMS=/zolvery-secrets/prd
+APPLE_PARAMS=/aprovan/prd/zolvery
 APPLE_SIGNIN_CLIENT=app.aprovan.zolvery.signin # pragma: allowlist secret
 die() { echo "zolvery: $*" >&2; exit 1; }
 usage() { sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
