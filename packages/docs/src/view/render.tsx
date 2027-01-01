@@ -50,6 +50,9 @@ import {
   type Update,
 } from './context.js';
 import { refBinding } from '../sources.js';
+import { importedFile } from '../pack/manifest.js';
+import { BUILTIN_BLOCKS } from './builtin.js';
+import { readsAny, Seated, useWidgetContext, type Seating } from './placed.js';
 import { CONTROL_VIEWS, readable } from './controls.js';
 import { boundPath, DataProblems, grantedPath, recordPath } from './data.js';
 import { Embed } from './embed.js';
@@ -366,7 +369,59 @@ export interface Mark extends Overlay, Span {
 
 const Overlaid = createContext<Overlays | null>(null);
 
+/** Whether a value reads data, derived values, or an item drawn from them. */
+export function isBound(s: Scope, v: Json): boolean {
+  if (!s.data) return false;
+  const names = new Set(Object.keys(s.data.values));
+  if (s.itemBound) names.add('item');
+  return readsAny(v, names);
+}
+
+/** The file an imported block name stands for. */
+const imported = (s: Scope, name: string): string | undefined =>
+  isCore(name) || (s.docs.views.blocks && own(s.docs.views.blocks, name))
+    ? undefined
+    : importedFile(s.imports && own(s.imports, name));
+
+function Imported({
+  of,
+  props,
+  children,
+  update,
+}: Inner & { of: string }): ReactNode {
+  return (
+    <Embed
+      of={of}
+      inputs={props}
+      update={update}
+      fallback={children}
+    />
+  );
+}
+
+/** Draws an embed or imported block with what its view should know. */
+function seat(
+  s: Scope,
+  block: Block,
+  id: string | undefined,
+  context: Seating['context'] | null,
+  drawn: ReactNode,
+): ReactNode {
+  const outputs = id !== undefined && s.data?.outputs ? own(s.data.outputs, id) : undefined;
+  const value: Seating = {
+    placement: { from: s.path, ...(id ? { id } : {}) },
+    bound: isBound(s, block.props),
+    ...(context ? { context } : {}),
+    ...(outputs ? { outputs } : {}),
+  };
+  return <Seated.Provider value={value}>{drawn}</Seated.Provider>;
+}
+
+const coreView = (name: string): ((p: Inner) => ReactNode) | undefined =>
+  own(CORE, name) ?? (own(BUILTIN_BLOCKS, name) as ((p: Inner) => ReactNode) | undefined);
+
 function Placed({ node, doc }: { node: BlockNode; doc: Doc }): ReactNode {
+  const context = useWidgetContext();
   const s = useScope();
   const extra = s.docs.views.blocks;
   const refs = s.data?.refs;
@@ -389,8 +444,26 @@ function Placed({ node, doc }: { node: BlockNode; doc: Doc }): ReactNode {
     />
   ) : null;
   const view = isCore(node.name)
-    ? own(CORE, node.name)
+    ? coreView(node.name)
     : extra && own(extra, node.name)?.render;
+  const from = view ? undefined : imported(s, node.name);
+  if (from)
+    return seat(
+      s,
+      node,
+      node.id,
+      context,
+      <Imported
+        of={from}
+        block={node}
+        props={props}
+        scope={s}
+        doc={doc}
+        update={update}
+      >
+        {body}
+      </Imported>,
+    );
   if (!view)
     return body && defOf(node.name, extra)?.body !== 'none' ? (
       body
@@ -400,7 +473,7 @@ function Placed({ node, doc }: { node: BlockNode; doc: Doc }): ReactNode {
         <pre>{sourceOf(doc, node).trim()}</pre>
       </Problem>
     );
-  const drawn = createElement(view as (p: Inner) => ReactNode, {
+  const inner = createElement(view as (p: Inner) => ReactNode, {
     block: node,
     props,
     children: body,
@@ -408,6 +481,8 @@ function Placed({ node, doc }: { node: BlockNode; doc: Doc }): ReactNode {
     doc,
     update,
   });
+  const drawn =
+    node.name === 'Embed' ? seat(s, node, node.id, context, inner) : inner;
   const o = over && node.id !== undefined && own(over, node.id);
   return o ? (
     <Marked
@@ -425,11 +500,15 @@ function Placed({ node, doc }: { node: BlockNode; doc: Doc }): ReactNode {
 export function BlockContent({
   block,
   update,
+  id,
 }: {
   block: Block;
   update?: Update;
+  /** Marks a placement in a file, which resolves imports and bound refs. */
+  id?: string;
 }): ReactNode {
   const s = useScope();
+  const context = useWidgetContext();
   const extra = s.docs.views.blocks;
   const doc = useMemo(
     () => (block.body ? s.docs.read(block.body) : s.doc),
@@ -444,7 +523,7 @@ export function BlockContent({
     end: 0,
   };
   const view = isCore(block.name)
-    ? own(CORE, block.name)
+    ? coreView(block.name)
     : extra && own(extra, block.name)?.render;
   const body = node.children.length ? (
     <Nodes
@@ -452,18 +531,26 @@ export function BlockContent({
       doc={doc}
     />
   ) : null;
-  if (!view)
+  const placed = id !== undefined;
+  const from = view || !placed ? undefined : imported(s, block.name);
+  if (!view && !from)
     return body ?? <Problem>There's no block called {block.name}.</Problem>;
+  const given = {
+    block: node,
+    props: propsOf(block, s.values, extra, placed ? s.data?.refs : undefined),
+    children: body,
+    scope: s,
+    doc,
+    update,
+  };
+  const drawn = from
+    ? createElement(Imported, { ...given, of: from })
+    : createElement(view as (p: Inner) => ReactNode, given);
   return (
     <Guard fallback={<Problem>{block.name} couldn't be shown.</Problem>}>
-      {createElement(view as (p: Inner) => ReactNode, {
-        block: node,
-        props: propsOf(block, s.values, extra),
-        children: body,
-        scope: s,
-        doc,
-        update,
-      })}
+      {placed && (from || block.name === 'Embed')
+        ? seat(s, block, id, context, drawn)
+        : drawn}
     </Guard>
   );
 }
@@ -640,7 +727,11 @@ const CORE: Record<string, (v: Inner) => ReactNode> = {
         {eachItems(block, scope.values).map((item, i) => (
           <ScopeContext.Provider
             key={i}
-            value={{ ...scope, values: { ...scope.values, item } }}
+            value={{
+              ...scope,
+              values: { ...scope.values, item },
+              itemBound: isBound(scope, own(block.props, 'items') ?? null),
+            }}
           >
             <Nodes
               nodes={block.children ?? []}
@@ -665,7 +756,10 @@ const CORE: Record<string, (v: Inner) => ReactNode> = {
 export const knows = (
   name: string,
   extra?: Record<string, BlockView>,
-): boolean => Object.hasOwn(CORE, name) || Boolean(extra && own(extra, name));
+): boolean =>
+  Object.hasOwn(CORE, name) ||
+  Object.hasOwn(BUILTIN_BLOCKS, name) ||
+  Boolean(extra && own(extra, name));
 
 /** One piece of source inside the editor. */
 export function Piece({ source }: { source: string }): ReactNode {

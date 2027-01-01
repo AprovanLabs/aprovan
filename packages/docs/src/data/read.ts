@@ -1,5 +1,5 @@
 import { parseAllDocuments } from 'yaml';
-import { extensionOf } from '../files.js';
+import { encodingOf } from '../typed/names.js';
 import {
   DocError,
   firstLine,
@@ -12,7 +12,7 @@ import {
 /** Reads a JSON or YAML file. Several YAML documents become a list. */
 export function readData(path: string, text: string): Json {
   try {
-    if (extensionOf(path) === '.json') return plain(JSON.parse(text));
+    if (encodingOf(path) === 'json') return plain(JSON.parse(text));
     const docs = parseAllDocuments(text, { logLevel: 'error', schema: 'core' });
     const all = (Array.isArray(docs) ? docs : [docs]).map((d) => {
       if (d.errors[0]) throw d.errors[0];

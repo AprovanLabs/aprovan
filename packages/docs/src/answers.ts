@@ -17,6 +17,8 @@ import {
 import { eolOf } from './markdown.js';
 import { patchNested } from './nested.js';
 import { sections } from './outline.js';
+import { adapterFor, typedData } from './typed/index.js';
+import { shellOf, viaShell } from './typed/model.js';
 import {
   isBlock,
   parse,
@@ -133,6 +135,10 @@ export function answers(source: string | Doc, o?: AnswerOptions): Answer[] {
   const kind = kindFor(o);
   if (kind === 'whiteboard')
     return boardAnswers(typeof source === 'string' ? source : source.source);
+  if (kind === 'data' && typeof source === 'string') {
+    const f = typedData(o?.path, source);
+    return f ? docAnswers(shellOf(f)) : [];
+  }
   if (!isMarkdown(kind)) return [];
   return docAnswers(typeof source === 'string' ? parse(source) : source);
 }
@@ -141,6 +147,10 @@ export function answers(source: string | Doc, o?: AnswerOptions): Answer[] {
 export function valuesOf(source: string, o?: AnswerOptions): Props {
   const kind = kindFor(o);
   if (isMarkdown(kind)) return defaults(parse(source).state);
+  if (kind === 'data') {
+    const f = typedData(o?.path, source);
+    return f ? defaults(f.state) : {};
+  }
   const out: Props = {};
   if (kind === 'whiteboard')
     for (const a of boardAnswers(source)) put(out, a.name, a.value);
@@ -155,6 +165,13 @@ export function setValues(
 ): string {
   const kind = kindFor(o);
   if (kind === 'whiteboard') return chooseOnBoard(source, values);
+  const typed = kind === 'data' ? typedData(o?.path, source) : undefined;
+  if (typed)
+    return viaShell(
+      typed,
+      (s) => setValues(s, values),
+      (f, c) => adapterFor(f).setMeta(f, c),
+    );
   if (!isMarkdown(kind))
     throw new DocError('invalid', `${o?.path} can't hold answers`);
   const doc = editable(source);

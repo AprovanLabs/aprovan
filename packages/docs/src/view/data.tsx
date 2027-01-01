@@ -4,6 +4,8 @@ import type { FileEntry, HostData } from '../host.js';
 import { own, put, type Json, type Props } from '../json.js';
 import type { Doc } from '../parse.js';
 import { boundRef, isFileRecord, sourcesOf } from '../sources.js';
+import { adapterFor } from '../typed/index.js';
+import type { TypedFile } from '../typed/types.js';
 import { messageOf, type Index } from './context.js';
 
 /** The data of one open document. */
@@ -16,6 +18,9 @@ export interface Shown {
   problems: HostData['problems'];
   /** True until the first result arrives. */
   waiting: boolean;
+  /** Names in `values` that the file derives itself. */
+  derived?: string[];
+  outputs?: Record<string, Props>;
 }
 
 /** The path a granted reference leads to. */
@@ -72,19 +77,37 @@ export function useData(
   doc: Doc,
   path: string,
   controls: Props,
+  file?: TypedFile,
+  outputs = false,
 ): Shown | undefined {
-  const has = path !== '' && own(doc.meta, 'data') !== undefined;
+  const typed = file && !file.doc ? file : undefined;
+  const has =
+    path !== '' && (own(doc.meta, 'data') !== undefined || Boolean(typed) || outputs);
   const key = useMemo(
-    () => (has ? keyOf(path, doc) : ''),
+    () =>
+      !has
+        ? ''
+        : typed
+          ? `${path}\0${typed.source}`
+          : outputs
+            ? `${path}\0${doc.source}`
+            : keyOf(path, doc),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [has, path, doc.meta, doc.state],
+    [has, path, doc.meta, doc.state, typed, outputs && doc.source],
   );
   const names = useMemo(
     () => (key ? Object.keys(sourcesOf(doc)) : NONE),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [key],
   );
-  const on = names.length > 0;
+  const derives = useMemo(() => {
+    if (!typed) return { names: NONE, on: false };
+    const a = adapterFor(typed);
+    const n = a.derives?.(typed) ?? NONE;
+    return { names: n, on: n.length > 0 || Boolean(a.evaluates?.(typed)) };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  const on = names.length > 0 || derives.on || (outputs && has);
   const [got, setGot] = useState<{ path: string; d: HostData }>();
   const d = !on
     ? undefined
@@ -96,8 +119,8 @@ export function useData(
   const pick = (uses: string[] = []): string =>
     JSON.stringify(uses.map((k) => own(controls, k) ?? null));
   const asked = pick(d?.uses);
-  const now = useRef({ docs, doc, controls, pick });
-  now.current = { docs, doc, controls, pick };
+  const now = useRef({ docs, doc, controls, pick, typed, outputs });
+  now.current = { docs, doc, controls, pick, typed, outputs };
   const held = useRef('');
   const [tick, setTick] = useState(0);
 
@@ -106,15 +129,17 @@ export function useData(
     if (held.current === `${key}|${stamp}|${asked}|${tick}`) return;
     let live = true;
     const run = async (): Promise<HostData> => {
-      const { docs, doc, controls } = now.current;
+      const { docs, doc, controls, typed, outputs } = now.current;
       const { host } = docs;
-      if (host.data) return host.data(path, doc.source, controls);
+      if (host.data)
+        return host.data(path, typed?.source ?? doc.source, controls);
       const { loadFrom } = await import('../data/index.js');
       return loadFrom(
         { list: async () => docs.files, read: (p) => host.files.read(p) },
-        doc,
+        typed?.source ?? doc,
         path,
         controls,
+        host.evaluators ? { evaluators: host.evaluators, outputs } : {},
       );
     };
     const t = setTimeout(
@@ -160,16 +185,20 @@ export function useData(
     if (!on) return undefined;
     const values: Props = {};
     // Known before they arrive, so blocks wait instead of showing `$name`.
+    const derived = [...new Set([...derives.names, ...Object.keys(d?.derived ?? {})])];
+    for (const k of derived) put(values, k, (d?.derived && own(d.derived, k)) ?? null);
     for (const k of names) put(values, k, (d && own(d.values, k)) ?? null);
     const granted = d?.granted ?? {};
     return {
       values,
+      ...(derived.length ? { derived } : {}),
+      ...(d?.outputs ? { outputs: d.outputs } : {}),
       refs: new Set(Object.keys(granted)),
       granted,
       problems: d?.problems ?? [],
       waiting: !d,
     };
-  }, [on, names, d]);
+  }, [on, names, d, derives]);
 }
 
 export function DataProblems({ data }: { data?: Shown }): ReactNode {

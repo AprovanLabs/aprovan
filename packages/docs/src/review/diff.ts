@@ -1,7 +1,6 @@
 // Describes what changed between two versions of a file.
 import { kindFor } from '../answers.js';
 import {
-  extensionOf,
   isMarkdown,
   isMedia,
   nameOf,
@@ -11,6 +10,8 @@ import { DocError } from '../json.js';
 import { describe } from '../outline.js';
 import { parse } from '../parse.js';
 import { revOf } from '../rev.js';
+import { handled, typedData, adapterFor } from '../typed/index.js';
+import { encodingOf } from '../typed/names.js';
 import { boardPlan } from './board.js';
 import { dataPlan, type Lang } from './data.js';
 import { docPlan } from './doc.js';
@@ -27,7 +28,7 @@ const MAX_BOARD = 20_000_000;
 export { kindFor };
 
 export const langOf = (path: string): Lang =>
-  extensionOf(path) === '.json' ? 'json' : 'yaml';
+  encodingOf(path) === 'json' ? 'json' : 'yaml';
 
 const FILE_NOUNS: Partial<Record<FileKind, string>> = {
   document: 'document',
@@ -45,6 +46,9 @@ function fileName(text: string, o: ReviewOptions): string {
     const title = describe(parse(text)).title;
     if (title) return clip(title, 60);
   }
+  const typed = text.length <= MAX_TEXT ? typedData(o.path, text) : undefined;
+  const named = typed && adapterFor(typed).describe(typed).title;
+  if (named) return clip(named, 60);
   if (o.path && nameOf(o.path)) return nameOf(o.path);
   return `the ${FILE_NOUNS[kind ?? 'data'] ?? 'file'}`;
 }
@@ -75,7 +79,11 @@ function planFor(before: string, after: string, o: ReviewOptions): Plan {
   const size = Math.max(before.length, after.length);
   if (isMedia(kind)) return wholePlan(before, after, o);
   let plan: Plan | undefined;
-  if (isMarkdown(kind) && size <= MAX_DOC) plan = docPlan(before, after);
+  const a = size <= MAX_TEXT ? handled(o.path, before) : undefined;
+  const b = a && handled(o.path, after);
+  if (a && b && ![a, b].some((x) => x.f.problems.some((p) => p.code === 'syntax')))
+    plan = b.a.diff(a.f, b.f);
+  else if (isMarkdown(kind) && size <= MAX_DOC) plan = docPlan(before, after);
   else if (kind === 'whiteboard')
     plan =
       (size <= MAX_BOARD ? boardPlan(before, after) : undefined) ??

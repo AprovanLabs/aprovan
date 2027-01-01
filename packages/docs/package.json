@@ -71,6 +71,31 @@
       "import": "./dist/extensions.js",
       "default": "./dist/extensions.js"
     },
+    "./sheet-model": {
+      "types": "./dist/types/sheet/index.d.ts",
+      "import": "./dist/sheet-model.js",
+      "default": "./dist/sheet-model.js"
+    },
+    "./sheet-calc": {
+      "types": "./dist/types/sheetcalc/index.d.ts",
+      "import": "./dist/sheet-calc.js",
+      "default": "./dist/sheet-calc.js"
+    },
+    "./sheet": {
+      "types": "./dist/types/sheetview/index.d.ts",
+      "import": "./dist/sheet.js",
+      "default": "./dist/sheet.js"
+    },
+    "./widget-def": {
+      "types": "./dist/types/widgetdef/index.d.ts",
+      "import": "./dist/widget-def.js",
+      "default": "./dist/widget-def.js"
+    },
+    "./pack": {
+      "types": "./dist/types/pack/zip.d.ts",
+      "import": "./dist/pack.js",
+      "default": "./dist/pack.js"
+    },
     "./spec/*": "./spec/*",
     "./package.json": "./package.json"
   },

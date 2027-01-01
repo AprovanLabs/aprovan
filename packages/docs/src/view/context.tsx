@@ -19,6 +19,7 @@ import type { Props } from '../types.js';
 import type { Token } from './highlight.js';
 import type { Pick } from './picker.js';
 import type { Scope } from './scope.js';
+import type { Seating } from './placed.js';
 
 /**
  * Saves changed inputs where a block or embed is placed. Rejects when a
@@ -64,7 +65,7 @@ export interface BlockView extends BlockDef {
 }
 
 /** What a file's view receives wherever that file is embedded. */
-export interface FileProps {
+export interface FileProps extends Seating {
   file: FileEntry;
   hash?: string;
   /** Inputs given by the embed. */
@@ -79,6 +80,10 @@ export interface FileProps {
   head?: ReactNode;
   /** Where questions for the person go, outside a zoomed card. */
   layer?: HTMLElement;
+  /** Files enclosing this one, for a `FileScope` inside. */
+  within?: string[];
+  /** The author's fallback for this embed. */
+  fallback?: ReactNode;
 }
 
 /** Draws some files in place of the built-in view. */
@@ -164,7 +169,7 @@ export const titleOf = (f: FileEntry): string =>
 /** The name a card or link gives a file. */
 export const labelOf = (f: FileEntry): string => {
   const k = kindIn(f);
-  return isMarkdown(k) || k === 'html' ? titleOf(f) : nameOf(f.path);
+  return isMarkdown(k) || k === 'html' || f.type ? titleOf(f) : nameOf(f.path);
 };
 
 export function indexOf(

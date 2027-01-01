@@ -191,6 +191,29 @@ await loadFrom(host.files, source, 'docs/api.md');
 
 The views load `data` on their own. Give the host a `data(path, source, values)` function to evaluate it elsewhere, such as on a server.
 
+### Types and packages
+
+Every document type goes through one adapter. Declare a type and the existing `merge`, `diff`, and answer functions handle its files when given their `path`. [spec/types.md](spec/types.md) describes the format.
+
+```ts
+import { followFileMoves, patchFile, readPack, registerTypes } from '@aprovan/docs';
+
+registerTypes('acme', [
+  {
+    name: 'kanban',
+    label: 'Kanban',
+    version: 1,
+    encoding: 'yaml',
+    schema: { type: 'object', properties: { cards: { type: 'array', key: 'id', items: { type: 'object' } } } },
+  },
+]);
+patchFile('plan.kanban.yaml', source, { set: [{ id: 'pricing', title: 'Set prices' }] });
+followFileMoves('plan.kanban.yaml', source, { 'spec.md': 'specs/spec.md' });
+readPack(manifest, 'launch').title;
+```
+
+`loadAsync`, `queryAsync`, and `readAsync` in `@aprovan/docs/data` run evaluators for computed data. In views, `FileScope` and `Placed` put a block in any typed file, and `TypedView` shows a file generically.
+
 ### Extensions
 
 `@aprovan/docs/extensions` reads optional `.extension.json` bundles and enforces what their views may reach. [`@aprovan/docs-books`](../docs-books) is an example.
@@ -309,7 +332,9 @@ Cards use the same `Views` as documents. Elements with a `choice` get a control,
 | Outline | `describe`, `sections`, `anchor`, `slides`, `slug` |
 | Variables | `defaults`, `lookup`, `fill`, `format`, `resolveValue`, `bindingOf`, `misfit` |
 | Answers | `answers`, `setValue`, `setValues`, `showValue`, `valuesOf`, `matches` |
-| Widget inputs | `readEditable`, `updateProps` |
+| Widget inputs | `readEditable`, `updateProps`, `routeUpdate`, `routeIn` |
+| Types | `typeOf`, `encodingOf`, `readFile`, `adapterFor`, `registerTypes`, `declared`, `patchFile`, `setFileMeta`, `createFile`, `fileRefs`, `relinkFile`, `followFileMoves` |
+| Packages | `readPack`, `writePack`, `setPack`, `manifestFor`, `packOpen`, `packOrder`, `importsOf` |
 | Data | `sourcesOf`, `setSource`, `boundRef`, `refBinding`, `isFileRecord` |
 | Blocks | `CORE_BLOCKS`, `propsOf`, `isShown`, `eachItems`, `tableOf`, `figuresOf` |
 | Editing | `applyEdits`, `setMeta`, `replaceSection`, `writeBlock`, `updateBlock` |
@@ -317,9 +342,9 @@ Cards use the same `Views` as documents. Elements with a `choice` get a control,
 | Review | `diff`, `undoHunks`, `revert`, `fold`, `sessions`, `anchorFor`, `locate`, `summarize`, `briefText` |
 | Output and checks | `toPlain`, `validate` |
 | Hosting | `Host`, `callService`, `Saves`, `Saver`, `Writer`, `Rewrite` |
-| `/view` | `DocsProvider`, `Document`, `Deck`, `Embed`, `Excerpt`, `FileContent`, `DocScope`, `Nodes`, `BlockContent`, `useDocs`, `useScope`, `useSaver` |
+| `/view` | `DocsProvider`, `Document`, `Deck`, `Embed`, `Excerpt`, `FileContent`, `DocScope`, `FileScope`, `Placed`, `ContextScope`, `TypedView`, `Nodes`, `BlockContent`, `useDocs`, `useScope`, `useSaver` |
 | `/widgets` | `widgets`, `blockCalls`, `Scheduler`, `Slots`, `Pause` |
-| `/data` | `load`, `loadFrom`, `loadSources`, `query`, `affects`, `snapshot`, `readData`, `select`, `passes`, `natural`, `countWords` |
+| `/data` | `load`, `loadAsync`, `queryAsync`, `readAsync`, `loadFrom`, `loadSources`, `query`, `affects`, `snapshot`, `readData`, `select`, `passes`, `natural`, `countWords` |
 | `/edit` | `Editor`, `preloadEditor` |
 | `/board` | `Board`, `BoardPreview`, `boards`, `setBoardAssets` |
 | `/vite` | `boardAssets` |

@@ -10,6 +10,7 @@ import {
   type Props,
 } from './json.js';
 import type { Block, Form } from './parse.js';
+import { EXTRA_BLOCKS } from './typed/extra.js';
 import { boundRef, isFileRecord, refBinding } from './sources.js';
 import {
   bindingOf,
@@ -46,8 +47,15 @@ export interface Schema {
   /**
    * `ref`: a reference to a file. `variable`: the name of a variable.
    * Neither is replaced by a variable's value.
+   * `block`: holds a Block. `markdown`: prose whose links are followed.
    */
-  format?: 'ref' | 'variable';
+  format?: 'ref' | 'variable' | 'block' | 'markdown';
+  /** On a list of objects, the field holding each item's id. */
+  key?: string;
+  title?: string;
+  default?: Json;
+  minimum?: number;
+  maximum?: number;
 }
 
 export interface BlockDef {
@@ -182,6 +190,7 @@ export const CORE_BLOCKS: Readonly<BlockDefs> = {
     forms: ['container'],
     props: object({}),
   },
+  ...EXTRA_BLOCKS,
 };
 
 /** The controls that change a variable, and the types each accepts. */
@@ -289,6 +298,12 @@ export function check(v: Json, s: Schema, at = ''): string[] {
     return [`${name} must be ${want.join(' or ')}`];
   if (s.enum && !s.enum.some((e) => equal(e, v)))
     return [`${name} must be one of ${s.enum.map(toText).join(', ')}`];
+  if (typeof v === 'number') {
+    if (s.minimum !== undefined && v < s.minimum)
+      return [`${name} must be at least ${s.minimum}`];
+    if (s.maximum !== undefined && v > s.maximum)
+      return [`${name} must be at most ${s.maximum}`];
+  }
   const out: string[] = [];
   if (Array.isArray(v) && s.items)
     v.forEach((x, i) => out.push(...check(x, s.items!, `${at}[${i}]`)));
@@ -328,7 +343,7 @@ export function propsOf(
     const f = formatOf(def, k);
     if (f === 'ref' && refs && refBinding(v))
       put(out, k, boundRef(v, values, refs) ?? '');
-    else put(out, k, f ? v : resolveValue(v, values));
+    else put(out, k, f === 'ref' || f === 'variable' ? v : resolveValue(v, values));
   }
   return def?.props ? (coerce(out, def.props) as Props) : out;
 }

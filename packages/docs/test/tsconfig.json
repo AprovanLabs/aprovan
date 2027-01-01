@@ -5,5 +5,5 @@
     "noEmit": true,
     "rootDir": ".."
   },
-  "include": ["./**/*.ts", "../src/*.ts", "../src/board/**/*", "../src/data/**/*", "../src/extensions/**/*"]
+  "include": ["./**/*.ts", "../src/*.ts", "../src/board/**/*", "../src/data/**/*", "../src/extensions/**/*", "../src/typed/**/*", "../src/pack/**/*", "../src/sheet/**/*", "../src/sheetcalc/**/*", "../src/deck/**/*", "../src/widgetdef/**/*"]
 }

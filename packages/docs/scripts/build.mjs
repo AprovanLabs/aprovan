@@ -75,7 +75,7 @@ const needs = (file, seen = new Set()) => {
     i.external ? [i.path] : needs(i.path, seen),
   );
 };
-for (const core of ['dist/index.js', 'dist/board-model.js', 'dist/data.js', 'dist/extensions.js'])
+for (const core of ['dist/index.js', 'dist/board-model.js', 'dist/data.js', 'dist/extensions.js', 'dist/sheet-model.js', 'dist/sheet-calc.js', 'dist/widget-def.js', 'dist/pack.js'])
   if (needs(core).length) throw new Error(`${core} imports ${needs(core)}`);
 
 // Build tools run in Node.
@@ -94,6 +94,9 @@ const styles = [
   'src/view/view.css',
   'src/editor/editor.css',
   'src/canvas/canvas.css',
+  'src/sheetview/sheet.css',
+  'src/stage/stage.css',
+  'src/widgets/widgets.css',
 ]
   .filter((f) => existsSync(join(root, f)))
   .map((f) => readFileSync(join(root, f), 'utf8'));

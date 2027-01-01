@@ -1,5 +1,6 @@
 import { dirOf, kindOf, nameOf, stemOf, type FileKind } from './files.js';
 import { resolveRef, splitRef } from './refs.js';
+import { builtinData, typedStem } from './typed/names.js';
 
 /** Kinds that can own a folder of the same name. Earlier kinds win. */
 const OWNERS: FileKind[] = ['document', 'deck', 'widget', 'html', 'whiteboard'];
@@ -18,6 +19,8 @@ export interface TreeOptions {
    * `#hash`, whenever the reference names no file in the tree.
    */
   find?: (ref: string, from: string) => string | undefined;
+  /** Files that speak for folders ahead of the usual rules, as packages name. */
+  owners?: Record<string, string>;
 }
 
 export interface Tree {
@@ -49,9 +52,12 @@ export function fileTree(
     owners.set(dir, path);
     homes.set(path, dir);
   };
+  for (const [dir, p] of Object.entries(options.owners ?? {}))
+    if (files.has(p) && !homes.has(p)) claim(dir, p);
   for (const kind of OWNERS)
     for (const p of sorted)
       if (kindOf(p) === kind && !isReadme(p)) claim(stemOf(p), p);
+  for (const p of sorted) if (builtinData(p)) claim(typedStem(p), p);
   for (const p of sorted) if (isReadme(p)) claim(dirOf(p), p);
 
   return {

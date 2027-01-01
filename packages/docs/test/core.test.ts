@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   anchor,
@@ -210,7 +210,18 @@ describe('revOf', () => {
 
 it('publishes the core block definitions', () => {
   const file = new URL('../spec/core-blocks.json', import.meta.url);
+  // Blocks added with a document type are published in spec/blocks/.
+  const more = new URL('../spec/blocks/', import.meta.url);
+  const extra = Object.assign(
+    {},
+    ...(existsSync(more) ? readdirSync(more) : [])
+      .filter((f) => f.endsWith('.json'))
+      .map((f) => JSON.parse(readFileSync(new URL(f, more), 'utf8'))),
+  ) as Record<string, unknown>;
   if (process.env['UPDATE_FIXTURES'] === '1')
-    writeFileSync(file, `${JSON.stringify(CORE_BLOCKS, null, 2)}\n`);
-  expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual(CORE_BLOCKS);
+    writeFileSync(
+      file,
+      `${JSON.stringify(Object.fromEntries(Object.entries(CORE_BLOCKS).filter(([k]) => !(k in extra))), null, 2)}\n`,
+    );
+  expect({ ...JSON.parse(readFileSync(file, 'utf8')), ...extra }).toEqual(CORE_BLOCKS);
 });

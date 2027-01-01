@@ -303,23 +303,38 @@ export function followMoves(
   moves: Moves,
   options: MoveOptions = {},
 ): string {
-  const follow = follower(from, moves, options.tree);
   const doc = asDoc(d);
-  const out = relink(
-    doc,
-    ({ ref, kind }) =>
-      follow(ref, {
-        plain: kind !== 'link' && kind !== 'image',
-        dotted: kind === 'import',
-      }),
-    options,
-  );
-  const raw = own(doc.meta, 'data');
-  if (raw === undefined) return out;
+  const out = relink(doc, followRef(from, moves, options), options);
+  if (own(doc.meta, 'data') === undefined) return out;
+  const next = parse(out);
+  const data = followGlobs(own(next.meta, 'data'), from, moves);
+  return data === undefined ? out : setMeta(next, { data });
+}
+
+/** What one reference becomes after `moves`. */
+export function followRef(
+  from: string,
+  moves: Moves,
+  options: MoveOptions = {},
+): (r: Ref) => string | undefined {
+  const follow = follower(from, moves, options.tree);
+  return ({ ref, kind }) =>
+    follow(ref, {
+      plain: kind !== 'link' && kind !== 'image',
+      dotted: kind === 'import',
+    });
+}
+
+/** `data` with its patterns following `moves`, when any changed. */
+export function followGlobs(
+  raw: Json | undefined,
+  from: string,
+  moves: Moves,
+): Json | undefined {
+  if (raw === undefined) return undefined;
   const now = destination(moves);
   const here = now(from);
-  const next = parse(out);
-  const moved = mapSources(own(next.meta, 'data'), (glob, _n, pattern) => {
+  const moved = mapSources(raw, (glob, _n, pattern) => {
     if (!pattern) return undefined;
     const [fixed, rest] = splitGlob(glob);
     const rooted = glob.startsWith('/');
@@ -332,5 +347,5 @@ export function followMoves(
     const rel = relativePath(here, dest);
     return rel === '.' ? rest : `${rel}/${rest}`;
   });
-  return moved.changed ? setMeta(next, { data: moved.value }) : out;
+  return moved.changed ? moved.value : undefined;
 }

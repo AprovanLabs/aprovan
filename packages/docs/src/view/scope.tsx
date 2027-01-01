@@ -13,11 +13,15 @@ import type { Value } from '../answer.js';
 import { setValue } from '../answers.js';
 import type { Version } from '../host.js';
 import { own } from '../json.js';
+import { importsOf, manifestFor } from '../pack/manifest.js';
+import { readFile, shellOf } from '../typed/index.js';
+import { encodingOf } from '../typed/names.js';
+import type { TypedFile } from '../typed/types.js';
 import type { BlockNode, Doc } from '../parse.js';
 import type { Json, Props } from '../types.js';
 import { defaults } from '../values.js';
 import type { WriteOptions, Writer } from '../writer.js';
-import { idOf, messageOf, useDocs, type Index } from './context.js';
+import { idOf, messageOf, useDocs, useFile, type Index } from './context.js';
 import { useData, type Shown } from './data.js';
 
 /** One open document and the values of its variables. */
@@ -40,6 +44,12 @@ export interface Scope {
   within: string[];
   /** True inside the editor, where hidden blocks stay reachable. */
   editing: boolean;
+  /** The file, inside `FileScope`. */
+  file?: TypedFile;
+  /** Block names imported by this file and its package. */
+  imports?: Record<string, string>;
+  /** True inside an `Each` over data. */
+  itemBound?: boolean;
 }
 
 export const ScopeContext = createContext<Scope | null>(null);
@@ -70,6 +80,8 @@ export interface ScopeProps {
    * the source fixed.
    */
   writer?: Writer | false;
+  /** Also load the computed outputs of this file's widgets. */
+  outputs?: boolean;
 }
 
 const TOP: string[] = [];
@@ -78,8 +90,21 @@ const nothing = (): string => '';
 const isVersion = (d: ScopeProps['doc']): d is Version =>
   typeof d === 'object' && 'rev' in d;
 
+const NO_IMPORTS: Record<string, string> = {};
+
+/** A document standing for a typed data file, keeping its real source. */
+function standIn(f: TypedFile): Doc {
+  return { ...shellOf(f), source: f.source };
+}
+
 /** Holds one document's variables for as long as it is open. */
-export function DocScope({
+export function DocScope(props: ScopeProps & { children: ReactNode }): ReactNode {
+  return <Holding {...props} />;
+}
+
+/** Holds the variables of any typed file. */
+export function Holding({
+  typed = false,
   doc: given,
   path = '',
   within = TOP,
@@ -87,14 +112,26 @@ export function DocScope({
   values: held,
   onValue,
   writer: chosen,
+  outputs = false,
   children,
-}: ScopeProps & { children: ReactNode }): ReactNode {
+}: ScopeProps & { children: ReactNode; typed?: boolean }): ReactNode {
   const docs = useDocs();
-  const outer = isVersion(given)
-    ? docs.read(given.text)
-    : typeof given === 'string'
-      ? docs.read(given)
-      : given;
+  const enc = typed ? encodingOf(path) : undefined;
+  const data_ = enc === 'yaml' || enc === 'json';
+  const read = useCallback(
+    (s: string): Doc => {
+      if (!data_) return docs.read(s);
+      const f = readFile(path, s);
+      return f ? standIn(f) : { ...docs.read(''), source: s, readOnly: true };
+    },
+    [docs, data_, path],
+  );
+  const raw = isVersion(given) ? given.text : typeof given === 'string' ? given : undefined;
+  const outer = useMemo(
+    () => (raw === undefined ? (given as Doc) : read(raw)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [raw, read, raw === undefined ? given : null],
+  );
   const file = path ? docs.get(path) : undefined;
   const rev = isVersion(given) ? given.rev : file?.rev;
   const can =
@@ -138,7 +175,20 @@ export function DocScope({
     direct && rev !== undefined
       ? direct.over({ rev, text: source }, newest)
       : source;
-  const doc = text === source ? outer : docs.read(text);
+  const doc = useMemo(
+    () => (text === source ? outer : read(text)),
+    [text, source, outer, read],
+  );
+  const held_ = useMemo(
+    () => (typed ? readFile(path, text, data_ ? undefined : doc) : undefined),
+    [typed, path, text, data_, doc],
+  );
+  const manifest = path ? manifestFor(path, (p) => Boolean(docs.get(p))) : undefined;
+  const pack = useFile(manifest ? docs.get(manifest) : undefined).version?.text;
+  const imports = useMemo(() => {
+    if (pack === undefined && own(doc.meta, 'import') === undefined) return NO_IMPORTS;
+    return importsOf(path, doc.meta, { text: (p) => (p === manifest ? pack : undefined) });
+  }, [path, doc.meta, manifest, pack]);
 
   const seen = useRef({ rev, source, newest });
   seen.current = { rev, source, newest };
@@ -156,11 +206,11 @@ export function DocScope({
   }, [chosen, direct, outer.readOnly]);
 
   const [changed, setChanged] = useState<Props>({});
-  const latest = useRef({ docs, doc, writer, onValue });
-  latest.current = { docs, doc, writer, onValue };
+  const latest = useRef({ docs, doc, writer, onValue, at: data_ ? path : undefined });
+  latest.current = { docs, doc, writer, onValue, at: data_ ? path : undefined };
   const set = useCallback(
     (name: string, value: Json, o?: WriteOptions): void => {
-      const { docs, doc, writer, onValue } = latest.current;
+      const { docs, doc, writer, onValue, at } = latest.current;
       if (onValue?.(name, value) === true) return;
       if (!own(doc.state, name)?.saved)
         return setChanged((c) => ({ ...c, [name]: value }));
@@ -169,7 +219,7 @@ export function DocScope({
         docs.views.notify?.(`Couldn't save that. ${messageOf(e)}`);
       try {
         writer
-          .write((s) => setValue(s, name, value as Value | null), {
+          .write((s) => setValue(s, name, value as Value | null, at ? { path: at } : undefined), {
             key: name,
             ...o,
           })
@@ -185,7 +235,7 @@ export function DocScope({
     () => ({ ...defaults(doc.state), ...changed, ...held }),
     [doc.state, changed, held],
   );
-  const data = useData(docs, doc, path, controls);
+  const data = useData(docs, doc, path, controls, held_, outputs);
   const chain = within.join('\n');
   const scope = useMemo<Scope>(
     () => ({
@@ -198,8 +248,10 @@ export function DocScope({
       ...(writer ? { writer } : {}),
       within: chain ? chain.split('\n') : TOP,
       editing,
+      imports,
+      ...(held_ ? { file: held_ } : {}),
     }),
-    [docs, path, doc, controls, data, set, writer, chain, editing],
+    [docs, path, doc, controls, data, set, writer, chain, editing, imports, held_],
   );
   return (
     <ScopeContext.Provider value={scope}>
