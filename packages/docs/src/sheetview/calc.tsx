@@ -4,7 +4,6 @@ import { direct, isFormula, literal, needsCalc, scopeOf, type Computed, type She
 import type { CalcClient } from '../sheetcalc/index.js';
 import type { TypedFile } from '../typed/types.js';
 import { messageOf } from '../view/context.js';
-import { FileScope } from '../view/placement.js';
 import { ScopeContext, useScope, type Scope } from '../view/scope.js';
 import { writeYaml } from '../yaml.js';
 import { hasEngine, sharedCalc } from './config.js';
@@ -17,17 +16,26 @@ export function inputsOf(s: Scope): Props {
   return out;
 }
 
-/** A stand-in source that loads only the file's `data`. */
+/**
+ * A stand-in source that loads the file's `data` once, however often its
+ * cells change. Its one empty tab makes the host load even without `data`,
+ * which tells the host where values handed to widgets came from.
+ */
 export function dataOnly(f: TypedFile): string {
-  const data = own(f.meta, 'data');
-  const state = own(f.meta, 'state');
-  const meta: Props = { doc: 1, ...(state ? { state } : {}), ...(data ? { data } : {}) };
-  return f.encoding === 'json' ? JSON.stringify({ ...meta, sheet: { tabs: [] } }) : `${writeYaml(meta)}sheet:\n  tabs: []\n`;
+  const meta: Props = { doc: 1 };
+  for (const k of ['state', 'data', 'import']) {
+    const v = own(f.meta, k);
+    if (v !== undefined) meta[k] = v;
+  }
+  const root = { ...meta, sheet: { tabs: [{ id: '__sheet', title: 'Sheet' }] } };
+  return f.encoding === 'json' ? JSON.stringify(root) : writeYaml(root);
 }
 
 export interface Calc {
   computed: Computed;
   busy: boolean;
+  /** True until the first results arrive. */
+  first: boolean;
   error?: string;
 }
 
@@ -102,12 +110,14 @@ export function useCalc(s: Sheet, inputs: Props, o: { client?: () => Promise<Cal
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [need, engine, want, stable, o.wait, done, tick]);
-  return useMemo(() => {
+  const first = !got;
+  return useMemo(() => ({ ...state(), first: first && need && engine && !done }), [need, engine, done, got, want, stable]); // eslint-disable-line react-hooks/exhaustive-deps
+  function state(): Omit<Calc, 'first'> {
     if (!need) return { computed: direct(want, stable), busy: false };
     if (!engine) return { computed: direct(want, stable), busy: false, error: "Formulas can't be calculated here" };
     if (done) return got!.c ? { computed: got!.c, busy: false } : { computed: direct(want, stable), busy: false, error: got!.error };
     return { computed: meanwhile(want, stable, got?.c), busy: true };
-  }, [need, engine, done, got, want, stable]);
+  }
 }
 
 /** Adds a sheet's computed values to the surrounding scope. */
@@ -116,14 +126,19 @@ export function Derived({ computed, busy, file, children }: { computed: Computed
   const derived = useMemo(() => scopeOf(computed), [computed]);
   const scope = useMemo<Scope>(() => {
     const base = s.data ?? { values: {}, refs: new Set<string>(), granted: {}, problems: [], waiting: false };
+    // `granted` keeps its identity, by which hosts recognize a result.
+    const stale = new Set(base.derived ?? []);
+    const mine = (v: Props): Props => {
+      const out: Props = { ...derived };
+      for (const [k, x] of Object.entries(v)) if (!stale.has(k)) put(out, k, x);
+      return out;
+    };
     return {
       ...s,
       ...(file ? { file } : {}),
-      values: { ...derived, ...s.values },
-      data: { ...base, values: { ...derived, ...base.values }, derived: Object.keys(derived), waiting: base.waiting || busy },
+      values: mine(s.values),
+      data: { ...base, values: mine(base.values), derived: Object.keys(derived), waiting: base.waiting || busy },
     };
   }, [s, derived, busy, file]);
   return <ScopeContext.Provider value={scope}>{children}</ScopeContext.Provider>;
 }
-
-export { FileScope };

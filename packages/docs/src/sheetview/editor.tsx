@@ -144,7 +144,7 @@ function Open(props: SheetEditorProps & { id: string; opened: Version; stale: st
   }, []);
 
   const writer = useMemo<Writer | false>(() => (writable ? writerOf(saver) : false), [writable, saver]);
-  const metaKey = JSON.stringify([now.snap.meta['data'], now.snap.meta['state']]);
+  const metaKey = JSON.stringify([now.snap.meta['data'], now.snap.meta['state'], now.snap.meta['import']]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const source = useMemo(() => dataOnly(now.f), [metaKey]);
 
@@ -207,7 +207,7 @@ function Book(p: BookProps): ReactNode {
   const docs = scope.docs;
   const inputs = inputsOf(scope);
   const waiting = Boolean(scope.data?.waiting) && sheet.tabs.some((t) => t.from !== undefined);
-  const { computed, busy, error } = useCalc(sheet, inputs, { client: p.calc, live: true, wait: waiting });
+  const { computed, busy, first, error } = useCalc(sheet, inputs, { client: p.calc, live: true, wait: waiting });
 
   const start = useMemo(() => {
     if (!p.focus) return undefined;
@@ -818,7 +818,7 @@ function Book(p: BookProps): ReactNode {
               </div>
             )}
           </div>
-          <Derived computed={computed} busy={busy} file={file}>
+          <Derived computed={computed} busy={first} file={file}>
             <Grid
               key={tab.id}
               label={tab.title}
