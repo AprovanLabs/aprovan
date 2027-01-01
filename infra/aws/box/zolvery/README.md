@@ -223,6 +223,22 @@ The key is kept, replaced, and removed like the AI key. `--env` files must
 leave `POSTHOG_SECRET_KEY` and `POSTHOG_HOST` out. `--flags off` removes the
 key, which turns every flag off. If a key leaks, delete it in PostHog.
 
+## Voice usage reporting
+
+With `--metrics on`, Zolvery sends PostHog one `zolvery voice usage` event
+every five minutes in which voice control was used. It holds counts and
+dollars across all players and nothing about any one of them. Nothing is sent
+while the `zolvery-voice` flag is off.
+
+```bash
+box/zolvery/deploy.sh deploy ~/zolvery --metrics on --yes
+```
+
+`deploy` sets `POSTHOG_PROJECT_TOKEN` to the `phc_` project token in
+`/aprovan/prd/alerts/posthog-token`, <!-- pragma: allowlist secret -->
+which [alerts](../../alerts/README.md) share. The token is kept, replaced, and
+removed like the AI key, and `--env` files must leave it out.
+
 ## Backups
 
 The timer `zolvery-backup.timer` runs daily at 07:30 UTC. It takes a backup
