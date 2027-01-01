@@ -15,11 +15,19 @@ export const shut = (s: Server): Promise<void> =>
     s.close(() => done());
   });
 
-export const code = (js: string): string => '```js\n' + js + '\n```';
+/** A reply that asks to run code. */
+export interface Coded {
+  code?: string;
+  cut?: boolean;
+}
+export const code = (js: string): Coded => ({ code: js });
 
 /** An OpenAI-compatible model that answers with `reply`. */
 export async function fakeModel(
-  reply: (messages: Args[], n: number) => string | Promise<string>,
+  reply: (
+    messages: Args[],
+    n: number,
+  ) => string | Coded | Promise<string | Coded>,
 ): Promise<{ url: string; seen: Args[]; close(): Promise<void> }> {
   const seen: Args[] = [];
   const server = createServer(async (req, res) => {
@@ -27,7 +35,9 @@ export async function fakeModel(
     for await (const c of req) text += c;
     const b = JSON.parse(text || '{}');
     seen.push({ ...b, auth: req.headers.authorization });
-    const content = await reply(b.messages ?? [], seen.length - 1);
+    const said = await reply(b.messages ?? [], seen.length - 1);
+    const r: Coded & { text?: string } =
+      typeof said === 'string' ? { text: said } : said;
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(
       JSON.stringify({
@@ -38,8 +48,29 @@ export async function fakeModel(
         choices: [
           {
             index: 0,
-            message: { role: 'assistant', content },
-            finish_reason: 'stop',
+            message: {
+              role: 'assistant',
+              content: r.text ?? null,
+              ...(r.code !== undefined
+                ? {
+                    tool_calls: [
+                      {
+                        id: `call${seen.length}`,
+                        type: 'function',
+                        function: {
+                          name: 'run',
+                          arguments: JSON.stringify({ code: r.code }),
+                        },
+                      },
+                    ],
+                  }
+                : {}),
+            },
+            finish_reason: r.cut
+              ? 'length'
+              : r.code !== undefined
+                ? 'tool_calls'
+                : 'stop',
           },
         ],
         usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
@@ -50,17 +81,17 @@ export async function fakeModel(
 }
 
 /** The scripted conversation `avian demo` plays. */
-export function demoReply(messages: Args[]): string {
+export function demoReply(messages: Args[]): string | Coded {
   const last = String(messages.at(-1)?.content ?? '');
-  const outcomes = messages.filter((m) =>
-    String(m.content).startsWith('Outcome: '),
-  );
+  const outcomes = messages.filter((m) => m.role === 'tool');
   if (outcomes.length === 0)
-    return code(`const found = await tools.avian.find({ q: 'write file' });
+    return code(`// Note the new launch day
+const found = await tools.avian.find({ q: 'write file' });
 await tools.vfs.write({ path: 'notes/launch.md', content: 'Launch moves to Saturday.' });
 return found.map((f) => f.call);`);
   if (outcomes.length === 1)
-    return code(`const note = await tools.vfs.read({ path: 'notes/launch.md' });
+    return code(`// Check the note
+const note = await tools.vfs.read({ path: 'notes/launch.md' });
 const words = await tools.rules.run({ program: '(s) => s.split(" ").length', args: [note.content] });
 const box = await tools.sandbox.create({});
 const sh = await tools.sandbox.exec({ id: box.id, command: 'echo ' + note.content + ' | tr a-z A-Z' });

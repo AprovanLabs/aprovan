@@ -15,6 +15,7 @@ import {
 } from '@utdk/agent';
 import { createAgentHandler } from '@utdk/agent/remote';
 import type { Change, Avian } from './core.js';
+import type { Spend } from './spend.js';
 import type { AddressInfo } from 'node:net';
 
 const MAX_BODY = 8_000_000;
@@ -47,7 +48,10 @@ async function read(req: IncomingMessage): Promise<Buffer> {
 }
 
 /** Answers one request. Whoever calls it has authenticated the caller. */
-export function handler(avian: Avian): (req: Request) => Promise<Response> {
+export function handler(
+  avian: Avian,
+  spend?: Spend,
+): (req: Request) => Promise<Response> {
   const agent = createAgentHandler(avian);
   let streams = 0;
 
@@ -114,6 +118,7 @@ export function handler(avian: Avian): (req: Request) => Promise<Response> {
     try {
       const url = new URL(req.url);
       if (req.method === 'GET') {
+        if (spend && url.pathname === '/usage') return reply(spend.usage());
         if (url.pathname === '/runs') {
           const status = url.searchParams.get('status') as AgentRunStatus;
           const limit = Number(url.searchParams.get('limit')) || 20;
@@ -151,12 +156,12 @@ async function write(res: ServerResponse, r: Response): Promise<void> {
 /** Serves Avian to callers holding `token`. */
 export async function serve(
   avian: Avian,
-  o: { token: string; port?: number; host?: string },
+  o: { token: string; port?: number; host?: string; spend?: Spend },
 ): Promise<Served> {
   if (o.token.length < 16)
     throw new AgentError('The API token needs at least 16 characters', 400);
   const want = digest(`Bearer ${o.token}`);
-  const answer = handler(avian);
+  const answer = handler(avian, o.spend);
 
   const route = async (req: IncomingMessage): Promise<Response> => {
     const url = new URL(req.url ?? '/', 'http://avian');

@@ -32,6 +32,8 @@ const HELP = `Avian, a programmable agent loop on Registry
   avian answer <id> "<text>"        Answer a run's question
   avian cancel <id>
   avian programs                    List programs
+  avian usage [--usd n|off] [--calls n|off]
+      Show today's model spending, or change the daily limits
   avian serve [--port 4100] [--host 127.0.0.1]
       Serve the HTTP API. The token comes from AVIAN_TOKEN or <home>/token.
   avian demo                        Try it offline with a scripted model
@@ -107,6 +109,8 @@ const flags = {
   program: { type: 'string' },
   session: { type: 'string' },
   turns: { type: 'string' },
+  usd: { type: 'string' },
+  calls: { type: 'string' },
   port: { type: 'string' },
   host: { type: 'string' },
   'key-stdin': { type: 'boolean' },
@@ -138,6 +142,9 @@ async function attend(
     process.off('SIGINT', stop);
   }
 }
+
+const amount = (v: string | undefined): number | null | undefined =>
+  v === undefined || v === '' ? undefined : v === 'off' ? null : Number(v);
 
 async function command(
   home: Home,
@@ -184,6 +191,24 @@ async function command(
     case 'disconnect': {
       const c = await registry.disconnect(need(one, 'A connection'));
       return out(`Disconnected ${c.namespace}`);
+    }
+    case 'usage': {
+      const usd = amount(f.usd);
+      const calls = amount(f.calls);
+      const u =
+        usd === undefined && calls === undefined
+          ? home.spend.usage()
+          : home.spend.set({
+              ...(usd !== undefined ? { usd } : {}),
+              ...(calls !== undefined ? { calls } : {}),
+            });
+      const of = (v: number | null, unit = '') =>
+        v === null ? '' : ` of ${unit}${v}`;
+      return out(
+        json
+          ? u
+          : `${u.day} (UTC): $${u.usd.toFixed(u.usd && u.usd < 0.1 ? 4 : 2)}${of(u.limits.usd, '$')}, ${u.calls}${of(u.limits.calls)} model calls`,
+      );
     }
     case 'programs':
       return out(json ? home.programs() : home.programs().join('\n'));
@@ -308,6 +333,7 @@ async function host(home: Home, f: Flags): Promise<void> {
   const file = join(home.dir, 'token');
   const given = process.env.AVIAN_TOKEN?.trim();
   const server = await serve(home.avian, {
+    spend: home.spend,
     token: given || secretIn(file),
     port,
     host: f.host ?? process.env.AVIAN_HOST ?? '127.0.0.1',
@@ -387,8 +413,17 @@ export async function main(argv: string[]): Promise<void> {
         parsed.values['key-stdin'] = false;
       }
     }
+    const env = process.env;
+    const usd = amount(env.AVIAN_BUDGET_USD);
+    const calls = amount(env.AVIAN_MAX_CALLS);
+    const price = amount(env.AVIAN_PRICE_PER_MTOK);
     const home = await openAvian({
       dir,
+      spend: {
+        ...(usd !== undefined ? { usd } : {}),
+        ...(calls !== undefined ? { calls } : {}),
+        ...(price ? { price } : {}),
+      },
       privateOrigins: (process.env.AVIAN_PRIVATE_ORIGINS ?? '')
         .split(',')
         .map((s) => s.trim())

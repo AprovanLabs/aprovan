@@ -14,17 +14,20 @@ import { fileURLToPath } from 'node:url';
 import { AgentError, isTerminal } from '@utdk/agent';
 import { createAvian, PROGRAM_NAME, type Avian } from './core.js';
 import { openRegistry, outboundFor, type Registry } from './registry.js';
+import { openSpend, type Spend, type SpendLimits } from './spend.js';
 import { openStore, type Store } from './store.js';
 import type { OutboundOptions } from '@aprovan/registry-server';
 
 export * from './core.js';
 export * from './registry.js';
 export * from './server.js';
+export * from './spend.js';
 
 export interface Home {
   dir: string;
   avian: Avian;
   registry: Registry;
+  spend: Spend;
   store: Store;
   /** Names of the programs that can run. */
   programs(): string[];
@@ -38,6 +41,8 @@ export interface HomeOptions {
   keepDays?: number;
   /** Private origins MCP servers may be reached at, such as http://workspace:8080. */
   privateOrigins?: string[];
+  /** Daily limits on model calls. */
+  spend?: SpendLimits;
   outbound?: OutboundOptions;
 }
 
@@ -91,9 +96,11 @@ export async function openAvian(o: HomeOptions): Promise<Home> {
     const programs = join(dir, 'files', 'programs');
     seed(programs, store);
     const outbound = o.outbound ?? (await outboundFor(o.privateOrigins ?? []));
+    const spend = openSpend(store, o.spend);
     const registry = await openRegistry({
       dir,
       store,
+      spend,
       ...(outbound ? { outbound } : {}),
     });
     const avian = createAvian({
@@ -120,6 +127,7 @@ export async function openAvian(o: HomeOptions): Promise<Home> {
       dir,
       avian,
       registry,
+      spend,
       store,
       programs: () =>
         [...new Set([...names(SHIPPED), ...names(programs)])].sort(),
