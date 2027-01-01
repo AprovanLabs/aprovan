@@ -18,6 +18,7 @@ import {
   type Bot,
   type Connection,
   type Home,
+  type Trigger,
 } from './index.js';
 import type { AgentRun } from '@utdk/agent';
 
@@ -35,6 +36,11 @@ const HELP = `Avian, a programmable agent loop on Registry
   avian bots set <name> [--program p] [--instructions text|@file] [--model m]
       [--uses a,b|all] [--title t] [--about text]
   avian bots remove <name>
+  avian triggers [<name>]           List triggers, or show one
+  avian triggers set <name> --bot b [--cron "0 9 * * 1-5"] [--zone Europe/Paris]
+      [--input text] [--session s] [--overlap]
+      Without --cron the trigger is a webhook.
+  avian triggers pause|resume|fire|remove <name>
   avian runs [<id>]                 List runs, or show one
   avian answer <id> "<text>"        Answer a run's question
   avian cancel <id>
@@ -158,6 +164,10 @@ const flags = {
   session: { type: 'string' },
   turns: { type: 'string' },
   bot: { type: 'string' },
+  cron: { type: 'string' },
+  zone: { type: 'string' },
+  input: { type: 'string' },
+  overlap: { type: 'boolean' },
   instructions: { type: 'string' },
   uses: { type: 'string' },
   title: { type: 'string' },
@@ -241,6 +251,55 @@ async function command(
     case 'finish-sign-in': {
       const c = await registry.finishSignIn(need(one, 'An address'));
       return out(json ? c : `Connected ${line(c).replace(/\t/gu, ' ')}`);
+    }
+    case 'triggers': {
+      const { triggers } = home;
+      const [name] = rest;
+      const shown = (t: Trigger): string =>
+        `${t.name}\t${t.bot}\t${t.paused ? 'paused' : (t.hook ?? `${t.cron}${t.zone ? ` ${t.zone}` : ''}, next ${t.next}`)}${t.last?.skipped ? `\tskipped: ${t.last.skipped}` : ''}`;
+      if (!one) {
+        const all = triggers.list();
+        if (json) return out(all);
+        return out(
+          all.length
+            ? all.map(shown).join('\n')
+            : 'No triggers yet. Add one with: avian triggers set <name> --bot <bot>',
+        );
+      }
+      if (!['set', 'pause', 'resume', 'fire', 'remove'].includes(one)) {
+        const t = triggers.get(one);
+        if (!t) throw new Error(`No trigger ${one}`);
+        return out(t);
+      }
+      const id = need(name, 'A trigger name');
+      const old = triggers.get(id);
+      if (one === 'set') {
+        const next: Args = { ...old };
+        for (const k of [
+          'bot',
+          'cron',
+          'zone',
+          'input',
+          'session',
+          'overlap',
+        ] as const)
+          if (f[k] !== undefined) next[k] = f[k];
+        const t = triggers.put(id, next);
+        return out(json ? t : shown(t));
+      }
+      if (!old) throw new Error(`No trigger ${id}`);
+      if (one === 'remove') {
+        triggers.remove(id);
+        return out(`Removed ${id}`);
+      }
+      if (one === 'fire') {
+        const r = await triggers.fire(id);
+        if (io.getStore()) return out(json ? r : `Started ${r.id}`);
+        await avian.idle();
+        return show(await avian.get({ id: r.id }), json);
+      }
+      const t = triggers.put(id, { ...old, paused: one === 'pause' });
+      return out(json ? t : shown(t));
     }
     case 'bots': {
       const { bots } = avian;
@@ -448,6 +507,7 @@ async function host(home: Home, f: Flags): Promise<void> {
   const given = process.env.AVIAN_TOKEN?.trim();
   const server = await serve(home.avian, {
     spend: home.spend,
+    triggers: home.triggers,
     token: given || secretIn(file),
     port,
     host: f.host ?? process.env.AVIAN_HOST ?? '127.0.0.1',
@@ -488,6 +548,7 @@ async function host(home: Home, f: Flags): Promise<void> {
   else complain(`Other commands can't reach this server through ${path}`);
 
   const resumed = home.avian.recover().length;
+  home.triggers.start();
   out(
     `Avian is serving ${server.url}. Token: ${given ? '$AVIAN_TOKEN' : file}.${resumed ? ` Resumed ${resumed} runs.` : ''}`,
   );
@@ -495,6 +556,7 @@ async function host(home: Home, f: Flags): Promise<void> {
     process.once('SIGINT', done);
     process.once('SIGTERM', done);
   });
+  home.triggers.stop();
   control.close();
   control.closeAllConnections();
   rmSync(path, { force: true });

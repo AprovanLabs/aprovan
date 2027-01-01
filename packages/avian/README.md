@@ -19,6 +19,7 @@ Avian needs Node 22.13 or later. The first build fetches and compiles Registry f
 - A **program** is one TypeScript file that exports an async function. Programs live in `<home>/files/programs/<name>.ts`. The default loop is `default.ts`, and you or a run can change it.
 - A **bot** is a named setup: a program, instructions, a model, and the connections it may use.
 - A **run** executes one program and records every call. When a run waits for an answer or the process stops, it continues by replaying that record.
+- A **trigger** starts a run of a bot on a schedule or from a webhook.
 - **Tools** are everything a program can reach. Registry holds the credentials and decides what each call may do.
 
 `<home>` is `$AVIAN_HOME` or `~/.avian`. One process uses a home at a time. While `avian serve` runs, other commands on the same machine go through it.
@@ -80,6 +81,18 @@ avian run "Plan the launch" --bot planner
 
 `uses` limits a bot to the connections named. The model is always included, and Registry enforces the limit. Over HTTP, pass `providerOptions: { bot: "planner" }`.
 
+## Triggers
+
+```bash
+avian triggers set standup --bot planner --cron "0 9 * * 1-5" --zone America/Chicago --input "Write today's plan"
+avian triggers set deploys --bot planner --input "Review this deploy"
+avian triggers fire standup
+```
+
+A trigger without `--cron` is a webhook. `avian triggers` shows its path, `/hooks/<secret>`, and the path itself is the credential. The body of each `POST` is added to the run's input. Senders can pass `Idempotency-Key` to avoid repeats.
+
+Triggers fire while `avian serve` runs. A trigger skips while its previous run is unfinished unless `--overlap` is set. Times missed while Avian was off fire once when it starts.
+
 ## Aprovan Workspace
 
 The `workspace` program does tasks assigned in Aprovan Workspace over its MCP server. It picks the task up, hands the work to the default loop, and reports the reply as the result. A question goes on the task and ends the run. The answer arrives in a later run of the same session.
@@ -132,6 +145,8 @@ The API speaks the `@utdk/agent/remote` contract, so `createRemoteAgentClient` f
 | `POST /runs/:id/cancel` | Cancels a run |
 | `POST /runs/:id/results` | Answers what a run waits for, with `{ results: [{ id, result }] }` |
 | `GET /bots`, `GET`, `PUT`, `DELETE /bots/:name` | Manages bots |
+| `GET /triggers`, `GET`, `PUT`, `DELETE /triggers/:name` | Manages triggers |
+| `POST /hooks/:secret` | Fires a webhook trigger, without the API token |
 | `GET /usage` | Today's spending and limits |
 | `GET /health` | Liveness, without a token |
 
