@@ -33,7 +33,13 @@ const ACCOUNT = {
   universe_domain: "googleapis.com",
 };
 const b64 = (v) => Buffer.from(typeof v === "string" ? v : `${JSON.stringify(v, null, 2)}\n`).toString("base64");
-const SA = b64(ACCOUNT);
+/** The account as base64 that ends in padding. */
+function padded(o) {
+  let text = `${JSON.stringify(o, null, 2)}\n`;
+  if (Buffer.byteLength(text) % 3 === 0) text += "\n";
+  return b64(text);
+}
+const SA = padded(ACCOUNT);
 const APP = "1:123456789012:android:0123456789abcdef012345";
 const API = `AIza${"Sy0_-".repeat(7)}`;
 const NAMES = ["FCM_SERVICE_ACCOUNT", "FCM_ANDROID_APP_ID", "FCM_ANDROID_API_KEY"];
@@ -128,6 +134,7 @@ before(() => {
   put("srv/backup.curl", "x\n");
   checkout("src", ["APNS_PRIVATE_KEY", ...NAMES].join("\n"));
   checkout("old", "APNS_PRIVATE_KEY\n");
+  NAMES.forEach((n, i) => checkout(`without${i}`, NAMES.filter((m) => m !== n).join("\n")));
   store();
 });
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -158,6 +165,8 @@ test("a dry run checks that all three are stored as intended and reads none", ()
   assert.equal(fcm(), "");
 
   refuses(run(at("box/zolvery/deploy.sh"), "deploy", at("old"), "--fcm", "on"), /predates FCM_SERVICE_ACCOUNT/);
+  NAMES.forEach((n, i) =>
+    refuses(run(at("box/zolvery/deploy.sh"), "deploy", at(`without${i}`), "--fcm", "on"), new RegExp(`predates ${n}`)));
   for (const name of [P_SA, P_APP, P_API]) {
     store({ [name]: null });
     refuses(deploy("--fcm", "on", "--yes"), new RegExp(`${name} is not in SSM`));
@@ -185,17 +194,29 @@ test("malformed values are refused before anything is sent", () => {
     [P_APP, plain(`${APP}\nX=1`), /not a Firebase Android app id/],
     [P_API, plain("AIzaShort"), /not a 39-character/],
     [P_API, plain(`${API.slice(0, -1)}$`), /not a 39-character/],
-    [P_SA, secure(JSON.stringify(ACCOUNT)), /not one line of base64/],
-    [P_SA, secure(SA.replace(/(.{76})/g, "$1\n")), /not one line of base64/],
+    [P_SA, secure(JSON.stringify(ACCOUNT)), /not one line of padded base64/],
+    [P_SA, secure(SA.replace(/(.{76})/g, "$1\n")), /not one line of padded base64/],
+    [P_SA, secure(SA.replace(/=+$/, "")), /not one line of padded base64/],
     [P_SA, secure(bad({ padding: "x".repeat(1000) })), /longer than the 4096/],
     [P_SA, secure(b64("not json")), /does not decode to JSON/],
     [P_SA, secure(b64("null")), /not a service account/],
     [P_SA, secure(bad({ type: "authorized_user" })), /not a service account/],
     [P_SA, secure(bad({ project_id: undefined })), /no valid project_id/],
-    [P_SA, secure(bad({ client_email: "someone@example.com" })), /no valid client_email/],
+    [P_SA, secure(bad({ project_id: "../x" })), /no valid project_id/],
+    ...[
+      undefined,
+      "someone@example.com",
+      "zolvery-test.iam.gserviceaccount.com",
+      "a@b@zolvery-test.iam.gserviceaccount.com",
+      "push y@zolvery-test.iam.gserviceaccount.com",
+      "push@zolvery test.iam.gserviceaccount.com",
+      `${EMAIL}\n`,
+    ].map((client_email) => [P_SA, secure(bad({ client_email })), /has no client_email/]),
     [P_SA, secure(bad({ token_uri: "https://example.com/token" })), /token_uri/],
     [P_SA, secure(bad({ private_key: "-----BEGIN PRIVATE KEY-----\nnope\n" })), /no RSA private_key/],
+    [P_SA, secure(bad({ private_key: undefined })), /no RSA private_key/],
     [P_SA, secure(bad({ private_key: EC })), /no RSA private_key/],
+    [P_SA, secure(bad({ private_key: pem("rsa", { modulusLength: 1024 }) })), /no RSA private_key/],
   ];
   for (const [name, param, why] of cases) {
     store({ [name]: param });
@@ -221,6 +242,7 @@ test("the box refuses a partial or malformed set", () => {
     refuses(host(`${lines.map((l, j) => (j === i ? `${l}$X` : l)).join("\n")}\n`), /bad settings for --fcm/);
   }
   refuses(host(ON.replace(SA, "A".repeat(4100))), /bad settings for --fcm/);
+  refuses(host(ON.replace(SA, SA.replace(/=+$/, ""))), /bad settings for --fcm/);
   assert.equal(fcm(), "");
 });
 
@@ -262,6 +284,15 @@ test("they survive a deploy on remote storage, which runs detached", () => {
   assert.equal(fcm(), ON);
   rmSync(at("srv/storage.env"));
   rmSync(at("srv/storage.conf"));
+});
+
+test("the checks accept what Zolvery's server accepts", () => {
+  // No token_uri, a project id that starts with a digit, and a looser address.
+  const other = b64({ ...ACCOUNT, token_uri: undefined, project_id: "1zolvery-", client_email: "Push+1@zolvery-test.iam.gserviceaccount.com" });
+  store({ [P_SA]: secure(other) });
+  passes(deploy("--fcm", "on", "--yes"));
+  assert.equal(fcm(), ON.replace(SA, other));
+  store();
 });
 
 test("--fcm off removes all three and nothing else", () => {

@@ -208,32 +208,30 @@ fcm_settings() {
   [[ "$api" =~ ^AIza[A-Za-z0-9_-]{35}$ ]] ||
     die "$FCM_API_PARAM is not a 39-character Firebase API key starting with AIza"
   raw="$(secret "$FCM_ACCOUNT_PARAM")" || die "could not read $FCM_ACCOUNT_PARAM"
-  # The service account's JSON file as one line of base64, within the 4 KB
-  # of the Standard tier. Errors name the problem and never the contents.
+  # The service account's JSON file as one line of padded base64, within the
+  # 4 KB of the Standard tier. These checks follow fcmKeys() in Zolvery's
+  # apps/server/src/notifications/fcm.ts. Errors never show the contents.
   account="$(printf '%s' "$raw" | node -e '
     const { createPrivateKey } = require("node:crypto");
     const fail = (why) => { process.stderr.write(why); process.exit(1); };
     const body = require("node:fs").readFileSync(0, "utf8");
     if (body.length > 4096) fail("is longer than the 4096 characters of the Standard tier");
-    const bytes = Buffer.from(body, "base64");
-    const text = bytes.toString("base64");
-    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(body) || (body !== text && body !== text.replace(/=+$/, "")))
-      fail("is not one line of base64");
+    if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(body))
+      fail("is not one line of padded base64");
     let a;
-    try { a = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); } catch { fail("does not decode to JSON"); }
+    try { a = JSON.parse(Buffer.from(body, "base64").toString()); } catch { fail("does not decode to JSON"); }
     if (a?.type !== "service_account") fail("is not a service account key file");
     const str = (k) => (typeof a[k] === "string" ? a[k] : "");
-    if (!/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(str("project_id"))) fail("has no valid project_id");
-    if (!/^[a-z0-9._-]+@[a-z0-9.-]+\.gserviceaccount\.com$/.test(str("client_email"))) fail("has no valid client_email");
+    if (!/^[a-z0-9-]{6,30}$/.test(str("project_id"))) fail("has no valid project_id");
+    if (!/^[^\s@]+@[^\s@]+\.gserviceaccount\.com$/.test(str("client_email")))
+      fail("has no client_email of the form NAME@DOMAIN.gserviceaccount.com");
     if (a.token_uri !== undefined && a.token_uri !== "https://oauth2.googleapis.com/token")
       fail("has a token_uri other than https://oauth2.googleapis.com/token");
     let key;
-    if (/^-----BEGIN (RSA )?PRIVATE KEY-----/.test(str("private_key"))) {
-      try { key = createPrivateKey(a.private_key); } catch {}
-    }
-    if (key?.asymmetricKeyType !== "rsa" || key.asymmetricKeyDetails.modulusLength < 2048)
+    try { key = createPrivateKey(String(a.private_key)); } catch {}
+    if (key?.asymmetricKeyType !== "rsa" || (key.asymmetricKeyDetails?.modulusLength ?? 0) < 2048)
       fail("has no RSA private_key of 2048 bits or more");
-    process.stdout.write(text);' 2>"$TMP/fcm.err")" || die "$FCM_ACCOUNT_PARAM $(cat "$TMP/fcm.err")"
+    process.stdout.write(body);' 2>"$TMP/fcm.err")" || die "$FCM_ACCOUNT_PARAM $(cat "$TMP/fcm.err")"
   printf 'FCM_SERVICE_ACCOUNT=%s\nFCM_ANDROID_APP_ID=%s\nFCM_ANDROID_API_KEY=%s\n' "$account" "$app" "$api" >"$TMP/in/fcm"
 }
 

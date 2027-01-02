@@ -168,8 +168,9 @@ Messaging (FCM) once a deploy gives it a Firebase service account and the
 Android app's settings. It is off by default, and storing them changes nothing.
 
 1. In the Firebase project, generate a private key for a service account that
-   may send FCM messages, and note the Android app's id and API key from
-   `google-services.json`.
+   may send FCM messages, and note the Android app's `mobilesdk_app_id` and
+   API key from `google-services.json`. Restrict that API key to the Firebase
+   Installations and FCM Registration APIs.
 2. Store all three in SSM Parameter Store in the box's region, in the Standard
    tier. The key file goes in as one line of base64, about 3.2 KB of the
    tier's 4 KB:
@@ -190,20 +191,22 @@ Android app's settings. It is off by default, and storing them changes nothing.
    box/zolvery/deploy.sh deploy ~/zolvery --fcm on --yes
    ```
 
-`deploy` needs all three parameters. It checks that the app id and API key are
-well formed and that the key file is a service account's with an RSA private
-key, then sets `FCM_SERVICE_ACCOUNT`, `FCM_ANDROID_APP_ID`, and
-`FCM_ANDROID_API_KEY` together in `zolvery.env` on the box. It doesn't ask
-Google whether the key is valid. The server connects out to
-`oauth2.googleapis.com` and `fcm.googleapis.com` on port 443.
+`deploy` needs all three parameters. It checks them as Zolvery's server does
+in `apps/server/src/notifications/fcm.ts`, then sets `FCM_SERVICE_ACCOUNT`,
+`FCM_ANDROID_APP_ID`, and `FCM_ANDROID_API_KEY` together in `zolvery.env` on
+the box. It doesn't ask Google whether the key is valid. If Google refuses it,
+`docker logs zolvery-zolvery-1` shows `FCM credential refused with 400` or
+`401`. The server connects out to `oauth2.googleapis.com` and
+`fcm.googleapis.com` on port 443.
 
 The settings are kept, replaced, and removed like the AI key: later deploys
 keep them, `--env` files must leave all three out, `--fcm on` replaces them,
-and `--fcm off` removes them. `status` shows whether they are on, from the
-first deploy after this was added. The credentials that run `deploy` need
-`ssm:DescribeParameters` and `ssm:GetParameter` for all three. If a key leaks,
-delete it in the Google Cloud console. `node --test box/zolvery/fcm.test.mjs`
-checks this behavior without AWS or Docker.
+and `--fcm off` removes them, after which clients fall back to web push.
+`status` shows whether they are on, from the first deploy after this was
+added. The credentials that run `deploy` need `ssm:DescribeParameters` and
+`ssm:GetParameter` for all three. If a key leaks, delete it in the Google
+Cloud console. `node --test box/zolvery/fcm.test.mjs` checks this behavior
+without AWS or Docker.
 
 ## Sign in with Apple
 

@@ -416,7 +416,7 @@ fcm_ready() {
   if [ -z "$account" ] || [ -z "$app" ] || [ -z "$api" ]; then
     die "--fcm needs FCM_SERVICE_ACCOUNT, FCM_ANDROID_APP_ID, and FCM_ANDROID_API_KEY together. Nothing changed"
   fi
-  if ! [[ ${#account} -le 4096 && "$account" =~ ^[A-Za-z0-9+/]+={0,2}$ &&
+  if ! [[ ${#account} -le 4096 && $((${#account} % 4)) -eq 0 && "$account" =~ ^[A-Za-z0-9+/]+={0,2}$ &&
     "$app" =~ ^1:[0-9]{1,20}:android:[0-9a-f]{1,64}$ && "$api" =~ ^AIza[A-Za-z0-9_-]{35}$ ]]; then
     die "bad settings for --fcm. Nothing changed"
   fi
