@@ -23,7 +23,7 @@ FLAGS_PARAM=/aprovan/prd/zolvery/posthog-secret-key # pragma: allowlist secret
 METRICS_PARAM=/aprovan/prd/alerts/posthog-token # pragma: allowlist secret
 # Each Apple key is NAME-key-id and NAME-private-key here.
 APPLE_PARAMS=/aprovan/prd/zolvery
-# The Firebase service account, then the Android app's public id and API key.
+# The Firebase service account, then the Android app's id and API key.
 FCM_ACCOUNT_PARAM=/aprovan/prd/zolvery/firebase-service-account # pragma: allowlist secret
 FCM_APP_PARAM=/aprovan/prd/zolvery/firebase-android-app-id
 FCM_API_PARAM=/aprovan/prd/zolvery/firebase-android-api-key # pragma: allowlist secret
@@ -106,19 +106,19 @@ pointed() {
 # True once the frame host has a valid certificate. Its root answers 404.
 framed() { curl -sS -o /dev/null --max-time 10 --resolve "frames.$DOMAIN:443:$1" "https://frames.$DOMAIN/" 2>/dev/null; }
 
-# Checks that a parameter is stored as type $2 (a secret by default), without reading it.
+# Checks that a secret is stored as intended, without reading it.
 stored() {
-  local kind type=${2:-SecureString}
+  local kind
   kind="$(aws ssm describe-parameters --region "$REGION" --output json \
     --parameter-filters "Key=Name,Option=Equals,Values=$1" |
     jq -r '.Parameters[0] // empty | "\(.Type) \(.Tier)"')" || die "could not look up $1"
   [ -n "$kind" ] || die "$1 is not in SSM in $REGION"
-  [ "$kind" = "$type Standard" ] || die "$1 must be a $type in the Standard tier. It is $kind"
+  [ "$kind" = "SecureString Standard" ] || die "$1 must be a SecureString in the Standard tier. It is $kind"
 }
-# Prints a secret, or a parameter of type $2, for capture only.
+# Prints a secret, for capture only.
 secret() {
   aws ssm get-parameter --region "$REGION" --name "$1" --with-decryption --output json |
-    jq -er --arg t "${2:-SecureString}" '.Parameter | select(.Type == $t) | .Value | gsub("^\\s+|\\s+$"; "")'
+    jq -er '.Parameter | select(.Type == "SecureString") | .Value | gsub("^\\s+|\\s+$"; "")'
 }
 # Reads the AI key into $TMP/in/ai once OpenRouter confirms it has a credit limit.
 ai_key() {
@@ -201,10 +201,10 @@ apple_plan() {
 # Reads the three Firebase settings into $TMP/in/fcm.
 fcm_settings() {
   local app api raw account
-  app="$(secret "$FCM_APP_PARAM" String)" || die "could not read $FCM_APP_PARAM"
+  app="$(secret "$FCM_APP_PARAM")" || die "could not read $FCM_APP_PARAM"
   [[ "$app" =~ ^1:[0-9]{1,20}:android:[0-9a-f]{1,64}$ ]] ||
     die "$FCM_APP_PARAM is not a Firebase Android app id (1:NUMBER:android:HEX)"
-  api="$(secret "$FCM_API_PARAM" String)" || die "could not read $FCM_API_PARAM"
+  api="$(secret "$FCM_API_PARAM")" || die "could not read $FCM_API_PARAM"
   [[ "$api" =~ ^AIza[A-Za-z0-9_-]{35}$ ]] ||
     die "$FCM_API_PARAM is not a 39-character Firebase API key starting with AIza"
   raw="$(secret "$FCM_ACCOUNT_PARAM")" || die "could not read $FCM_ACCOUNT_PARAM"
@@ -311,8 +311,8 @@ case "$cmd" in
           grep -rqs "$k" "$src/apps/server/src" || die "$tag predates $k"
         done
         stored "$FCM_ACCOUNT_PARAM"
-        stored "$FCM_APP_PARAM" String
-        stored "$FCM_API_PARAM" String
+        stored "$FCM_APP_PARAM"
+        stored "$FCM_API_PARAM"
         note="$note, turning on Android notifications with the service account in $FCM_ACCOUNT_PARAM"
         ;;
       off) : >"$TMP/in/fcm"; note="$note, turning off Android notifications" ;;

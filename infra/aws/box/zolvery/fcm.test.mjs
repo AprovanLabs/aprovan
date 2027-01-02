@@ -48,11 +48,10 @@ const BASE = "ORIGIN=https://zolvery.com\nAPPLE_TEAM_ID=ABCDE12345\n";
 
 const [P_SA, P_APP, P_API] = ["firebase-service-account", "firebase-android-app-id", "firebase-android-api-key"];
 const secure = (Value, Tier = "Standard") => ({ Type: "SecureString", Tier, Value });
-const plain = (Value, Tier = "Standard") => ({ Type: "String", Tier, Value });
 const PARAMS = {
   [P_SA]: secure(SA),
-  [P_APP]: plain(APP),
-  [P_API]: plain(API),
+  [P_APP]: secure(APP),
+  [P_API]: secure(API),
   "apns-key-id": secure("ABCDE12345"),
   "apns-private-key": secure(EC),
 };
@@ -171,14 +170,14 @@ test("a dry run checks that all three are stored as intended and reads none", ()
     store({ [name]: null });
     refuses(deploy("--fcm", "on", "--yes"), new RegExp(`${name} is not in SSM`));
   }
-  store({ [P_SA]: plain(SA) });
+  store({ [P_SA]: { ...secure(SA), Type: "String" } });
   refuses(deploy("--fcm", "on"), /must be a SecureString/);
   store({ [P_SA]: secure(SA, "Advanced") });
   refuses(deploy("--fcm", "on"), /in the Standard tier/);
-  store({ [P_APP]: secure(APP) });
-  refuses(deploy("--fcm", "on"), /must be a String/);
-  store({ [P_API]: secure(API) });
-  refuses(deploy("--fcm", "on"), /must be a String/);
+  for (const name of [P_APP, P_API]) {
+    store({ [name]: { ...PARAMS[name], Type: "String" } });
+    refuses(deploy("--fcm", "on"), new RegExp(`${name} must be a SecureString`));
+  }
   store();
 });
 
@@ -190,10 +189,10 @@ test("--env files may not set any of them", () => {
 test("malformed values are refused before anything is sent", () => {
   const bad = (changes) => b64({ ...ACCOUNT, ...changes });
   const cases = [
-    [P_APP, plain("1:123:ios:abcdef"), /not a Firebase Android app id/],
-    [P_APP, plain(`${APP}\nX=1`), /not a Firebase Android app id/],
-    [P_API, plain("AIzaShort"), /not a 39-character/],
-    [P_API, plain(`${API.slice(0, -1)}$`), /not a 39-character/],
+    [P_APP, secure("1:123:ios:abcdef"), /not a Firebase Android app id/],
+    [P_APP, secure(`${APP}\nX=1`), /not a Firebase Android app id/],
+    [P_API, secure("AIzaShort"), /not a 39-character/],
+    [P_API, secure(`${API.slice(0, -1)}$`), /not a 39-character/],
     [P_SA, secure(JSON.stringify(ACCOUNT)), /not one line of padded base64/],
     [P_SA, secure(SA.replace(/(.{76})/g, "$1\n")), /not one line of padded base64/],
     [P_SA, secure(SA.replace(/=+$/, "")), /not one line of padded base64/],
@@ -247,7 +246,10 @@ test("the box refuses a partial or malformed set", () => {
 });
 
 test("--fcm on sets all three, and later deploys keep them", () => {
-  assert.match(passes(deploy("--fcm", "on", "--apns", "on", "--yes")), /Android notifications \(FCM\): on/);
+  const r = deploy("--fcm", "on", "--apns", "on", "--yes");
+  assert.match(passes(r), /Android notifications \(FCM\): on/);
+  for (const name of [P_SA, P_APP, P_API])
+    assert.match(r.calls, new RegExp(`get-parameter --region us-east-2 --name /aprovan/prd/zolvery/${name} --with-decryption`));
   assert.equal(fcm(), ON);
   assert.match(status(), /^Android notifications \(FCM\): on$/m);
   assert.match(status(), /^iPhone notifications: on$/m);

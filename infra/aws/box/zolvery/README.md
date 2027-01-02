@@ -171,17 +171,17 @@ Android app's settings. It is off by default, and storing them changes nothing.
    may send FCM messages, and note the Android app's `mobilesdk_app_id` and
    API key from `google-services.json`. Restrict that API key to the Firebase
    Installations and FCM Registration APIs.
-2. Store all three in SSM Parameter Store in the box's region, in the Standard
-   tier. The key file goes in as one line of base64, about 3.2 KB of the
-   tier's 4 KB:
+2. Store all three in SSM Parameter Store in the box's region as SecureStrings
+   in the Standard tier, with the default KMS key. The key file goes in as one
+   line of base64, about 3.2 KB of the tier's 4 KB:
 
    ```bash
    base64 <service-account.json | tr -d '\n' |
      aws ssm put-parameter --region REGION --type SecureString --tier Standard \
        --name /aprovan/prd/zolvery/firebase-service-account --value file:///dev/stdin
-   aws ssm put-parameter --region REGION --type String --tier Standard \
+   aws ssm put-parameter --region REGION --type SecureString --tier Standard \
      --name /aprovan/prd/zolvery/firebase-android-app-id --value 1:NUMBER:android:HEX
-   aws ssm put-parameter --region REGION --type String --tier Standard \
+   aws ssm put-parameter --region REGION --type SecureString --tier Standard \
      --name /aprovan/prd/zolvery/firebase-android-api-key --value APIKEY
    ```
 
