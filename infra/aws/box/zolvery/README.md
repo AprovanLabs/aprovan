@@ -161,6 +161,53 @@ The key is kept, replaced, and removed like the AI key: later deploys keep it,
 `deploy` need `ssm:DescribeParameters` and `ssm:GetParameter` for both
 parameters. If a key leaks, revoke it in the Apple Developer account.
 
+## Android notifications
+
+Zolvery sends notifications to its Android app through Firebase Cloud
+Messaging (FCM) once a deploy gives it a Firebase service account and the
+Android app's settings. It is off by default, and storing them changes nothing.
+
+1. In the Firebase project, generate a private key for a service account that
+   may send FCM messages, and note the Android app's `mobilesdk_app_id` and
+   API key from `google-services.json`. Restrict that API key to the Firebase
+   Installations and FCM Registration APIs.
+2. Store all three in SSM Parameter Store in the box's region as SecureStrings
+   in the Standard tier, with the default KMS key. The key file goes in as one
+   line of base64, about 3.2 KB of the tier's 4 KB:
+
+   ```bash
+   base64 <service-account.json | tr -d '\n' |
+     aws ssm put-parameter --region REGION --type SecureString --tier Standard \
+       --name /aprovan/prd/zolvery/firebase-service-account --value file:///dev/stdin
+   aws ssm put-parameter --region REGION --type SecureString --tier Standard \
+     --name /aprovan/prd/zolvery/firebase-android-app-id --value 1:NUMBER:android:HEX
+   aws ssm put-parameter --region REGION --type SecureString --tier Standard \
+     --name /aprovan/prd/zolvery/firebase-android-api-key --value APIKEY
+   ```
+
+3. Deploy a release with FCM support:
+
+   ```bash
+   box/zolvery/deploy.sh deploy ~/zolvery --fcm on --yes
+   ```
+
+`deploy` needs all three parameters. It checks them as Zolvery's server does
+in `apps/server/src/notifications/fcm.ts`, then sets `FCM_SERVICE_ACCOUNT`,
+`FCM_ANDROID_APP_ID`, and `FCM_ANDROID_API_KEY` together in `zolvery.env` on
+the box. It doesn't ask Google whether the key is valid. If Google refuses it,
+`docker logs zolvery-zolvery-1` shows `FCM credential refused with 400` or
+`401`. The server connects out to `oauth2.googleapis.com` and
+`fcm.googleapis.com` on port 443.
+
+The settings are kept, replaced, and removed like the AI key: later deploys
+keep them, `--env` files must leave all three out, `--fcm on` replaces them,
+and `--fcm off` removes them, after which clients fall back to web push.
+`status` shows whether they are on, from the first deploy after this was
+added. The credentials that run `deploy` need `ssm:DescribeParameters` and
+`ssm:GetParameter` for all three. If a key leaks, delete it in the Google
+Cloud console. `node --test box/zolvery/fcm.test.mjs` checks this behavior
+without AWS or Docker.
+
 ## Sign in with Apple
 
 Zolvery offers Sign in with Apple through its Cognito pool once
@@ -391,5 +438,5 @@ Hosting adds nothing to the box's fixed price. S3 Standard costs $0.023 per GB
 a month, so twenty-five 100 MB backups cost about $0.06. Requests, uploads
 from the box, and the expiry function are negligible.
 
-The Standard SSM parameters for the AI and Apple keys are free. AI game building spends
+The Standard SSM parameters for the AI, Apple, and Firebase keys are free. AI game building spends
 up to Zolvery's daily budget at OpenRouter, $2 by default.

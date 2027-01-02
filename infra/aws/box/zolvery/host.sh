@@ -373,22 +373,53 @@ set_plain() {
   mv "$f.new" "$f"
 }
 
-# The Apple keys deploy.sh manages: the flag and file name, then the prefix of
-# their settings.
+# The sets of settings deploy.sh manages together: the flag and file name,
+# then the prefix of their settings.
 APPLE_KEYS="apns:APNS apple-signin:APPLE_SIGNIN"
+KEY_SETS="$APPLE_KEYS fcm:FCM"
 # The settings of prefix $1, as alternatives for a pattern.
-apple_names() {
-  if [ "$1" = APNS ]; then echo 'APNS_(KEY_ID|PRIVATE_KEY)'; else echo "$1_(CLIENT_ID|KEY_ID|PRIVATE_KEY)"; fi
+group_names() {
+  case "$1" in
+    APNS) echo 'APNS_(KEY_ID|PRIVATE_KEY)' ;;
+    FCM) echo 'FCM_(SERVICE_ACCOUNT|ANDROID_APP_ID|ANDROID_API_KEY)' ;;
+    *) echo "$1_(CLIENT_ID|KEY_ID|PRIVATE_KEY)" ;;
+  esac
 }
-apple_label() { if [ "$1" = APNS ]; then echo "iPhone notifications"; else echo "Sign in with Apple key"; fi; }
+group_label() {
+  case "$1" in
+    APNS) echo "iPhone notifications" ;;
+    FCM) echo "Android notifications (FCM)" ;;
+    *) echo "Sign in with Apple key" ;;
+  esac
+}
+# True when env file $1 holds the settings of prefix $2.
+group_on() {
+  if [ "$2" = FCM ]; then [ -n "$(setting "$1" FCM_SERVICE_ACCOUNT)" ]; else [ -n "$(setting "$1" "$2_KEY_ID")" ]; fi
+}
 # Replaces the settings of prefix $2 in env file $1 with those in file $3, or
 # removes them when $3 holds none.
-set_apple() {
+set_group() {
   local f=$1 names
-  names="$(apple_names "$2")"
+  names="$(group_names "$2")"
   { awk -v re="^[[:space:]]*(export[[:space:]]+)?${names}[[:space:]]*[=:]" '$0 !~ re' "$f"
-    if [ -n "$(setting "$3" "$2_KEY_ID")" ]; then grep -E "^$names=" "$3"; fi; } >"$f.new"
+    if group_on "$3" "$2"; then grep -E "^$names=" "$3"; fi; } >"$f.new"
   mv "$f.new" "$f"
+}
+# Refuses, before anything changes, Firebase settings that are partial or malformed.
+fcm_ready() {
+  local from=zolvery.env account app api
+  [ ! -f "$1/fcm" ] || from="$1/fcm"
+  account="$(setting "$from" FCM_SERVICE_ACCOUNT)"
+  app="$(setting "$from" FCM_ANDROID_APP_ID)"
+  api="$(setting "$from" FCM_ANDROID_API_KEY)"
+  [ -n "$account$app$api" ] || return 0
+  if [ -z "$account" ] || [ -z "$app" ] || [ -z "$api" ]; then
+    die "--fcm needs FCM_SERVICE_ACCOUNT, FCM_ANDROID_APP_ID, and FCM_ANDROID_API_KEY together. Nothing changed"
+  fi
+  if ! [[ ${#account} -le 4096 && $((${#account} % 4)) -eq 0 && "$account" =~ ^[A-Za-z0-9+/]+={0,2}$ &&
+    "$app" =~ ^1:[0-9]{1,20}:android:[0-9a-f]{1,64}$ && "$api" =~ ^AIza[A-Za-z0-9_-]{35}$ ]]; then
+    die "bad settings for --fcm. Nothing changed"
+  fi
 }
 # Refuses Apple settings Zolvery would not start with. $1 is the deploy's folder.
 apple_ready() {
@@ -510,6 +541,7 @@ case "${1:-}" in
       fi
     fi
     apple_ready "$in"
+    fcm_ready "$in"
     analytics_ready "$in"
     move=0 again=0
     [ ! -f moving ] || again=1
@@ -583,12 +615,12 @@ case "${1:-}" in
         [ -z "$key" ] || set_plain zolvery.env "${k#*:}" "$key"
       fi
     done
-    # The same holds for the Apple keys.
-    for k in $APPLE_KEYS; do
+    # The same holds for the sets of settings.
+    for k in $KEY_SETS; do
       if [ -f "$in/${k%%:*}" ]; then
-        set_apple zolvery.env "${k#*:}" "$in/${k%%:*}"
-      elif [ -f "$in/zolvery.env" ] && [ -n "$(setting previous/zolvery.env "${k#*:}_KEY_ID")" ]; then
-        set_apple zolvery.env "${k#*:}" previous/zolvery.env
+        set_group zolvery.env "${k#*:}" "$in/${k%%:*}"
+      elif [ -f "$in/zolvery.env" ] && group_on previous/zolvery.env "${k#*:}"; then
+        set_group zolvery.env "${k#*:}" previous/zolvery.env
       fi
     done
     if [ "$want" = cloud ]; then
@@ -635,10 +667,10 @@ case "${1:-}" in
         [ ! -f previous/zolvery.env ] || set_plain previous/zolvery.env "${k#*:}" ""
         if [ -s "$in/${k%%:*}" ]; then echo "$(plain_label "${k%%:*}") is on"; else echo "$(plain_label "${k%%:*}") is off"; fi
       done
-      for k in $APPLE_KEYS; do
+      for k in $KEY_SETS; do
         [ -f "$in/${k%%:*}" ] || continue
-        [ ! -f previous/zolvery.env ] || set_apple previous/zolvery.env "${k#*:}" ""
-        if [ -s "$in/${k%%:*}" ]; then echo "$(apple_label "${k#*:}"): on"; else echo "$(apple_label "${k#*:}"): off"; fi
+        [ ! -f previous/zolvery.env ] || set_group previous/zolvery.env "${k#*:}" ""
+        if [ -s "$in/${k%%:*}" ]; then echo "$(group_label "${k#*:}"): on"; else echo "$(group_label "${k#*:}"): off"; fi
       done
       prune
       docker images zolvery --format '{{.Repository}}:{{.Tag}}' | grep -vxF -e "$new" -e "${old:-$new}" |
@@ -738,8 +770,8 @@ case "${1:-}" in
     for k in $PLAIN_KEYS; do
       if [ -n "$(setting zolvery.env "${k#*:}")" ]; then echo "$(plain_label "${k%%:*}"): on"; else echo "$(plain_label "${k%%:*}"): off"; fi
     done
-    for k in $APPLE_KEYS; do
-      if [ -n "$(setting zolvery.env "${k#*:}_KEY_ID")" ]; then echo "$(apple_label "${k#*:}"): on"; else echo "$(apple_label "${k#*:}"): off"; fi
+    for k in $KEY_SETS; do
+      if group_on zolvery.env "${k#*:}"; then echo "$(group_label "${k#*:}"): on"; else echo "$(group_label "${k#*:}"): off"; fi
     done
     docker ps -a --filter name=^zolvery --format '{{.Names}} {{.Status}}'
     if [ -s backup.ok ]; then echo "Last upload: $(cat backup.ok) at $(date -u -r backup.ok '+%F %R UTC')"; else echo "Last upload: never"; fi

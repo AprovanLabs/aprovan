@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Hosts Zolvery on the shared box. See README.md. Changes need --yes.
 #   deploy.sh setup [--yes]                        Tenant, backup bucket and key, proxy, timer
-#   deploy.sh deploy CHECKOUT [--env FILE] [--ai on|off] [--apns on|off] [--apple-signin on|off] [--flags on|off] [--metrics on|off] [--analytics ask|off] [--restore NAME] [--yes]
+#   deploy.sh deploy CHECKOUT [--env FILE] [--ai on|off] [--apns on|off] [--fcm on|off] [--apple-signin on|off] [--flags on|off] [--metrics on|off] [--analytics ask|off] [--restore NAME] [--yes]
 #                                                  Build and roll out a Zolvery checkout
 #     --storage cloud|local                        Move its data to or from DSQL and S3
 #   deploy.sh serve [--yes]                        Start the proxy once DNS points here
@@ -23,17 +23,22 @@ FLAGS_PARAM=/aprovan/prd/zolvery/posthog-secret-key # pragma: allowlist secret
 METRICS_PARAM=/aprovan/prd/alerts/posthog-token # pragma: allowlist secret
 # Each Apple key is NAME-key-id and NAME-private-key here.
 APPLE_PARAMS=/aprovan/prd/zolvery
+# The Firebase service account, then the Android app's id and API key.
+FCM_ACCOUNT_PARAM=/aprovan/prd/zolvery/firebase-service-account # pragma: allowlist secret
+FCM_APP_PARAM=/aprovan/prd/zolvery/firebase-android-app-id
+FCM_API_PARAM=/aprovan/prd/zolvery/firebase-android-api-key # pragma: allowlist secret
 APPLE_SIGNIN_CLIENT=app.aprovan.zolvery.signin # pragma: allowlist secret
 die() { echo "zolvery: $*" >&2; exit 1; }
 usage() { sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
 
-yes=0 envfile="" from="" ai="" apns="" apple="" flags="" metrics="" analytics="" storage="" args=()
+yes=0 envfile="" from="" ai="" apns="" fcm="" apple="" flags="" metrics="" analytics="" storage="" args=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --yes) yes=1 ;;
     --env) envfile="${2:?--env needs a file}"; shift ;;
     --ai) ai="${2:-}"; [[ "$ai" =~ ^(on|off)$ ]] || die "--ai needs on or off"; shift ;;
     --apns) apns="${2:-}"; [[ "$apns" =~ ^(on|off)$ ]] || die "--apns needs on or off"; shift ;;
+    --fcm) fcm="${2:-}"; [[ "$fcm" =~ ^(on|off)$ ]] || die "--fcm needs on or off"; shift ;;
     --apple-signin) apple="${2:-}"; [[ "$apple" =~ ^(on|off)$ ]] || die "--apple-signin needs on or off"; shift ;;
     --flags) flags="${2:-}"; [[ "$flags" =~ ^(on|off)$ ]] || die "--flags needs on or off"; shift ;;
     --metrics) metrics="${2:-}"; [[ "$metrics" =~ ^(on|off)$ ]] || die "--metrics needs on or off"; shift ;;
@@ -49,6 +54,7 @@ cmd="${1:-}"
 [ $# -eq 0 ] || shift
 [ -z "$ai" ] || [ "$cmd" = deploy ] || die "--ai goes with deploy"
 [ -z "$apns" ] || [ "$cmd" = deploy ] || die "--apns goes with deploy"
+[ -z "$fcm" ] || [ "$cmd" = deploy ] || die "--fcm goes with deploy"
 [ -z "$apple" ] || [ "$cmd" = deploy ] || die "--apple-signin goes with deploy"
 [ -z "$flags" ] || [ "$cmd" = deploy ] || die "--flags goes with deploy"
 [ -z "$metrics" ] || [ "$cmd" = deploy ] || die "--metrics goes with deploy"
@@ -192,6 +198,42 @@ apple_plan() {
     off) : >"$TMP/in/$1"; note="$note, turning off $4" ;;
   esac
 }
+# Reads the three Firebase settings into $TMP/in/fcm.
+fcm_settings() {
+  local app api raw account
+  app="$(secret "$FCM_APP_PARAM")" || die "could not read $FCM_APP_PARAM"
+  [[ "$app" =~ ^1:[0-9]{1,20}:android:[0-9a-f]{1,64}$ ]] ||
+    die "$FCM_APP_PARAM is not a Firebase Android app id (1:NUMBER:android:HEX)"
+  api="$(secret "$FCM_API_PARAM")" || die "could not read $FCM_API_PARAM"
+  [[ "$api" =~ ^AIza[A-Za-z0-9_-]{35}$ ]] ||
+    die "$FCM_API_PARAM is not a 39-character Firebase API key starting with AIza"
+  raw="$(secret "$FCM_ACCOUNT_PARAM")" || die "could not read $FCM_ACCOUNT_PARAM"
+  # The service account's JSON file as one line of padded base64, within the
+  # 4 KB of the Standard tier. These checks follow fcmKeys() in Zolvery's
+  # apps/server/src/notifications/fcm.ts. Errors never show the contents.
+  account="$(printf '%s' "$raw" | node -e '
+    const { createPrivateKey } = require("node:crypto");
+    const fail = (why) => { process.stderr.write(why); process.exit(1); };
+    const body = require("node:fs").readFileSync(0, "utf8");
+    if (body.length > 4096) fail("is longer than the 4096 characters of the Standard tier");
+    if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(body))
+      fail("is not one line of padded base64");
+    let a;
+    try { a = JSON.parse(Buffer.from(body, "base64").toString()); } catch { fail("does not decode to JSON"); }
+    if (a?.type !== "service_account") fail("is not a service account key file");
+    const str = (k) => (typeof a[k] === "string" ? a[k] : "");
+    if (!/^[a-z0-9-]{6,30}$/.test(str("project_id"))) fail("has no valid project_id");
+    if (!/^[^\s@]+@[^\s@]+\.gserviceaccount\.com$/.test(str("client_email")))
+      fail("has no client_email of the form NAME@DOMAIN.gserviceaccount.com");
+    if (a.token_uri !== undefined && a.token_uri !== "https://oauth2.googleapis.com/token")
+      fail("has a token_uri other than https://oauth2.googleapis.com/token");
+    let key;
+    try { key = createPrivateKey(String(a.private_key)); } catch {}
+    if (key?.asymmetricKeyType !== "rsa" || (key.asymmetricKeyDetails?.modulusLength ?? 0) < 2048)
+      fail("has no RSA private_key of 2048 bits or more");
+    process.stdout.write(body);' 2>"$TMP/fcm.err")" || die "$FCM_ACCOUNT_PARAM $(cat "$TMP/fcm.err")"
+  printf 'FCM_SERVICE_ACCOUNT=%s\nFCM_ANDROID_APP_ID=%s\nFCM_ANDROID_API_KEY=%s\n' "$account" "$app" "$api" >"$TMP/in/fcm"
+}
 
 case "$cmd" in
   setup)
@@ -222,7 +264,7 @@ case "$cmd" in
     ;;
 
   deploy)
-    src="${1:?usage: deploy CHECKOUT [--env FILE] [--ai on|off] [--apns on|off] [--apple-signin on|off] [--flags on|off] [--metrics on|off] [--analytics ask|off] [--yes]}"
+    src="${1:?usage: deploy CHECKOUT [--env FILE] [--ai on|off] [--apns on|off] [--fcm on|off] [--apple-signin on|off] [--flags on|off] [--metrics on|off] [--analytics ask|off] [--yes]}"
     [ -f "$src/deploy/Dockerfile" ] || die "$src is not a Zolvery checkout"
     [ -z "$(git -C "$src" status --porcelain)" ] || die "$src has uncommitted changes"
     tag="zolvery:$(git -C "$src" rev-parse --short=12 HEAD)"
@@ -240,6 +282,8 @@ case "$cmd" in
         die "leave OPENROUTER_API_KEY out of $envfile. Use --ai on or --ai off"
       ! grep -Eq '^[[:space:]]*(export[[:space:]]+)?APNS_(KEY_ID|PRIVATE_KEY)[[:space:]]*[=:][[:space:]]*[^[:space:]]' "$envfile" ||
         die "leave APNS_KEY_ID and APNS_PRIVATE_KEY out of $envfile. Use --apns on or --apns off"
+      ! grep -Eq '^[[:space:]]*(export[[:space:]]+)?FCM_(SERVICE_ACCOUNT|ANDROID_APP_ID|ANDROID_API_KEY)[[:space:]]*[=:][[:space:]]*[^[:space:]]' "$envfile" ||
+        die "leave the FCM_ settings out of $envfile. Use --fcm on or --fcm off"
       ! grep -Eq '^[[:space:]]*(export[[:space:]]+)?APPLE_SIGNIN_(CLIENT_ID|KEY_ID|PRIVATE_KEY)[[:space:]]*[=:][[:space:]]*[^[:space:]]' "$envfile" ||
         die "leave the APPLE_SIGNIN_ settings out of $envfile. Use --apple-signin on or --apple-signin off"
       ! grep -Eq '^[[:space:]]*(export[[:space:]]+)?POSTHOG_SECRET_KEY[[:space:]]*[=:][[:space:]]*[^[:space:]]' "$envfile" ||
@@ -261,6 +305,18 @@ case "$cmd" in
       off) : >"$TMP/in/ai"; note=", turning off AI game building" ;;
     esac
     apple_plan apns APNS "$apns" "iPhone notifications"
+    case "$fcm" in
+      on)
+        for k in FCM_SERVICE_ACCOUNT FCM_ANDROID_APP_ID FCM_ANDROID_API_KEY; do
+          grep -rqs "$k" "$src/apps/server/src" || die "$tag predates $k"
+        done
+        stored "$FCM_ACCOUNT_PARAM"
+        stored "$FCM_APP_PARAM"
+        stored "$FCM_API_PARAM"
+        note="$note, turning on Android notifications with the service account in $FCM_ACCOUNT_PARAM"
+        ;;
+      off) : >"$TMP/in/fcm"; note="$note, turning off Android notifications" ;;
+    esac
     apple_plan apple-signin APPLE_SIGNIN "$apple" "Sign in with Apple"
     case "$flags" in
       on)
@@ -294,6 +350,7 @@ case "$cmd" in
     [ "$flags" != on ] || flags_key
     [ "$metrics" != on ] || metrics_token
     [ "$apns" != on ] || apple_key apns APNS
+    [ "$fcm" != on ] || fcm_settings
     if [ "$apple" = on ]; then
       apple_key apple-signin APPLE_SIGNIN
       echo "APPLE_SIGNIN_CLIENT_ID=$APPLE_SIGNIN_CLIENT" >>"$TMP/in/apple-signin"
