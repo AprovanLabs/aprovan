@@ -208,6 +208,57 @@ added. The credentials that run `deploy` need `ssm:DescribeParameters` and
 Cloud console. `node --test box/zolvery/fcm.test.mjs` checks this behavior
 without AWS or Docker.
 
+## Feedback webhook
+
+Zolvery posts each new piece of player feedback to the receiver named by
+`FEEDBACK_URL` in `deploy.sh` once a deploy gives it a signing secret. It is
+off by default, and storing the secret changes nothing.
+`apps/server/src/feedback/README.md` in the Zolvery repository describes what
+is sent. Before the first time,
+confirm that Zolvery's `/privacy` fits the receiver and decide how long the
+receiver keeps copies, which Zolvery's deletion doesn't reach.
+
+1. Store the secret the receiver checks signatures with, like the AI key:
+
+   ```bash
+   (printf 'Webhook secret: '; read -rs K; echo; printf %s "$K" |
+     aws ssm put-parameter --region REGION --type SecureString --tier Standard \
+       --value file:///dev/stdin --name /aprovan/prd/zolvery/feedback-webhook-secret) # pragma: allowlist secret
+   ```
+
+2. Deploy a release with feedback webhook support:
+
+   ```bash
+   box/zolvery/deploy.sh deploy ~/zolvery --feedback-webhook on --yes
+   ```
+
+`deploy` checks both values as `webhookConfig()` does in Zolvery's
+`apps/server/src/feedback/webhook.ts`: an `https` address without credentials
+and a secret that isn't empty once trimmed. It then sets
+`FEEDBACK_WEBHOOK_URL` and `FEEDBACK_WEBHOOK_SECRET` together in `zolvery.env`
+on the box. The secret goes in single quotes, so that Compose passes it on
+unchanged. A secret with a line break or other control character, or with a
+backslash at its end or before a single quote, is refused. `deploy` doesn't
+contact the receiver. If the receiver refuses a delivery,
+`docker logs zolvery-zolvery-1` shows `Feedback webhook answered 401` or
+another status.
+
+Only `--feedback-webhook on` looks for the parameter, so other deploys work
+without it. The settings are kept, replaced, and removed like the AI key:
+later deploys keep them, `--env` files must leave both out,
+`--feedback-webhook on` replaces them, and `--feedback-webhook off` removes
+them. To replace the secret, add `--overwrite` to the command above. The box
+refuses one setting without the other. `status` shows whether the webhook is
+on, from the first deploy after this was added. The credentials that run
+`deploy` need `ssm:DescribeParameters` and `ssm:GetParameter` for the parameter.
+
+The server signs each screenshot link with its storage key, which works only
+from the box (see [STORAGE.md](STORAGE.md)). A receiver elsewhere gets 403 for
+those links.
+
+`node --test box/zolvery/feedback-webhook.test.mjs` checks this switch
+without AWS or Docker.
+
 ## Sign in with Apple
 
 Zolvery offers Sign in with Apple through its Cognito pool once

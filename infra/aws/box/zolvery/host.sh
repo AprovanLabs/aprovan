@@ -376,12 +376,13 @@ set_plain() {
 # The sets of settings deploy.sh manages together: the flag and file name,
 # then the prefix of their settings.
 APPLE_KEYS="apns:APNS apple-signin:APPLE_SIGNIN"
-KEY_SETS="$APPLE_KEYS fcm:FCM"
+KEY_SETS="$APPLE_KEYS fcm:FCM feedback-webhook:FEEDBACK_WEBHOOK"
 # The settings of prefix $1, as alternatives for a pattern.
 group_names() {
   case "$1" in
     APNS) echo 'APNS_(KEY_ID|PRIVATE_KEY)' ;;
     FCM) echo 'FCM_(SERVICE_ACCOUNT|ANDROID_APP_ID|ANDROID_API_KEY)' ;;
+    FEEDBACK_WEBHOOK) echo 'FEEDBACK_WEBHOOK_(URL|SECRET)' ;;
     *) echo "$1_(CLIENT_ID|KEY_ID|PRIVATE_KEY)" ;;
   esac
 }
@@ -389,12 +390,17 @@ group_label() {
   case "$1" in
     APNS) echo "iPhone notifications" ;;
     FCM) echo "Android notifications (FCM)" ;;
+    FEEDBACK_WEBHOOK) echo "Feedback webhook" ;;
     *) echo "Sign in with Apple key" ;;
   esac
 }
 # True when env file $1 holds the settings of prefix $2.
 group_on() {
-  if [ "$2" = FCM ]; then [ -n "$(setting "$1" FCM_SERVICE_ACCOUNT)" ]; else [ -n "$(setting "$1" "$2_KEY_ID")" ]; fi
+  case "$2" in
+    FCM) [ -n "$(setting "$1" FCM_SERVICE_ACCOUNT)" ] ;;
+    FEEDBACK_WEBHOOK) [ -n "$(setting "$1" FEEDBACK_WEBHOOK_URL)" ] && [ -n "$(setting "$1" FEEDBACK_WEBHOOK_SECRET)" ] ;;
+    *) [ -n "$(setting "$1" "$2_KEY_ID")" ] ;;
+  esac
 }
 # Replaces the settings of prefix $2 in env file $1 with those in file $3, or
 # removes them when $3 holds none.
@@ -419,6 +425,26 @@ fcm_ready() {
   if ! [[ ${#account} -le 4096 && $((${#account} % 4)) -eq 0 && "$account" =~ ^[A-Za-z0-9+/]+={0,2}$ &&
     "$app" =~ ^1:[0-9]{1,20}:android:[0-9a-f]{1,64}$ && "$api" =~ ^AIza[A-Za-z0-9_-]{35}$ ]]; then
     die "bad settings for --fcm. Nothing changed"
+  fi
+}
+# Refuses, before anything changes, feedback webhook settings that are partial
+# or malformed. The secret is one line in single quotes, as deploy.sh writes it.
+feedback_ready() {
+  local from=zolvery.env url secret
+  [ ! -f "$1/feedback-webhook" ] || from="$1/feedback-webhook"
+  url="$(setting "$from" FEEDBACK_WEBHOOK_URL)"
+  secret="$(setting "$from" FEEDBACK_WEBHOOK_SECRET)"
+  [ -n "$url$secret" ] || return 0
+  if [ -z "$url" ] || [ -z "$secret" ]; then
+    die "--feedback-webhook needs FEEDBACK_WEBHOOK_URL and FEEDBACK_WEBHOOK_SECRET together. Nothing changed"
+  fi
+  local q="'" body
+  body="${secret#"$q"}" body="${body%"$q"}"
+  if ! [[ "$url" =~ ^https://[A-Za-z0-9._-]+(:[0-9]+)?([/?][A-Za-z0-9._~:/?&=%+,-]*)?$ &&
+    "$secret" == "$q"?*"$q" && "$body" != *\\ && "$body" != *[[:cntrl:]]* && ${#body} -le 8192 ]] ||
+    # Inside the quotes, each single quote follows one backslash.
+    [[ "${body//"\\$q"/}" == *"$q"* || "$body" == *"\\\\$q"* ]]; then
+    die "bad settings for --feedback-webhook. Nothing changed"
   fi
 }
 # Refuses Apple settings Zolvery would not start with. $1 is the deploy's folder.
@@ -542,6 +568,7 @@ case "${1:-}" in
     fi
     apple_ready "$in"
     fcm_ready "$in"
+    feedback_ready "$in"
     analytics_ready "$in"
     move=0 again=0
     [ ! -f moving ] || again=1

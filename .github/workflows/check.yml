@@ -47,7 +47,7 @@ jobs:
         run: >
           pnpm --filter @aprovan/registry-ui exec vitest run
           -t '^(?!.*derives permalink from appId when omitted)'
-      - run: node --test infra/aws/mfa/mfa.test.mjs infra/aws/login/login.test.mjs infra/aws/alerts/relay.test.mjs infra/aws/lahilo/edge.test.mjs infra/aws/naming.test.mjs infra/aws/box/zolvery/fcm.test.mjs
+      - run: node --test infra/aws/mfa/mfa.test.mjs infra/aws/login/login.test.mjs infra/aws/alerts/relay.test.mjs infra/aws/lahilo/edge.test.mjs infra/aws/naming.test.mjs infra/aws/box/zolvery/fcm.test.mjs infra/aws/box/zolvery/feedback-webhook.test.mjs
 
   # Avian builds its own pinned Registry, so it runs beside the rest.
   avian:
